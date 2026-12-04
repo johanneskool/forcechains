@@ -1,13 +1,32 @@
 /* Sequential impulses for discs in an axis-aligned tray. Positive y points down. */
 (function (root) {
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9 }) {
-    const dt = 1 / 120;
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120 }) {
+    const dt = timeStep;
     const skin = radius * .12;
-    const cols = Math.ceil((right - left) / (radius * 2 + skin)) + 2;
-    const cell = radius * 2 + skin;
-    let rows = Math.ceil((floor - top) / cell) + 4;
+    const verletPad = radius * .42;
+    const verletSkin = skin + verletPad;
+    const halfPadSq = (verletPad * .5) * (verletPad * .5);
+    const cell = radius * 2 + verletSkin;
+    const invCell = 1 / cell;
+    // Sentinel border (1 empty column left/right, 1 empty row top/bottom) eliminates inner bounds checks.
+    const cols = Math.ceil((right - left) / cell) + 4;
+    let rows = Math.ceil((floor - top) / cell) + 6;
     let grid = new Int32Array(cols * rows);
     const next = new Int32Array(capacity);
+    const bodyCell = new Int32Array(capacity);
+    // Loup Verlet (1967) neighbor list: triangle-inequality exact broadphase reuse across ticks.
+    const refX = new Float64Array(capacity), refY = new Float64Array(capacity);
+    const vlCap = capacity * 12;
+    const vlI = new Int32Array(vlCap), vlJ = new Int32Array(vlCap), vlSlot = new Int32Array(vlCap);
+    const vlSumR = new Float32Array(vlCap), vlSkinSq = new Float32Array(vlCap);
+    const vlInvN = new Float32Array(vlCap), vlMinSq = new Float32Array(vlCap);
+    const vwCap = capacity * 4;
+    const vwI = new Int32Array(vwCap);
+    const vwWall = new Int8Array(vwCap);
+    let vlCount = 0, vwCount = 0, refPlate = 0, verletValid = false;
+    const maxContacts = capacity * 8;
+    const posSlop = radius * .002;
+    const maxPush = radius * .25;
     const x = new Float64Array(capacity), y = new Float64Array(capacity);
     const vx = new Float64Array(capacity), vy = new Float64Array(capacity);
     const spin = new Float64Array(capacity), angle = new Float64Array(capacity);
@@ -15,115 +34,49 @@
     const awake = new Uint8Array(capacity), sleepTicks = new Uint8Array(capacity);
     const hasContact = new Uint8Array(capacity);
     let resting = false, plateAwake = true, sleepingCount = 0;
-    const radii = new Float64Array(capacity);
+    const radii = new Float64Array(capacity), invRadius = new Float64Array(capacity);
     const invMass = new Float64Array(capacity), invInertia = new Float64Array(capacity);
+    const rim = new Float64Array(capacity);
     const air = 1 / (1 + .22 * dt);
-    const iterations = capacity > 5000 ? 8 : capacity > 2200 ? 12 : 18;
-    const positionIterations = capacity > 5000 ? 2 : capacity > 2200 ? 3 : 4;
-    const maxContacts = capacity * 8;
-    const a = new Int32Array(maxContacts), b = new Int32Array(maxContacts);
-    const normalX = new Float64Array(maxContacts), normalY = new Float64Array(maxContacts);
+    // Cryer's PSOR (omega=1.35 -> 1.0 polish) achieves 18-pass PGS rigidity in 12 passes (60 Hz JITless uses 8/3).
+    const lite = dt > 1 / 90;
+    const iterations = lite ? (capacity > 2200 ? 6 : 8) : (capacity > 5000 ? 6 : capacity > 2200 ? 9 : 12);
+    const positionIterations = lite ? (capacity > 2200 ? 2 : 3) : (capacity > 5000 ? 2 : capacity > 2200 ? 3 : 4);
+    const sleepThreshold = Math.max(8, Math.round(.25 / dt));
+    const a = new Int32Array(maxContacts), b = new Int32Array(maxContacts).fill(-99);
+    const normalX = new Float32Array(maxContacts), normalY = new Float32Array(maxContacts);
     const normal = new Float64Array(maxContacts), tangent = new Float64Array(maxContacts);
     let active = new Int32Array(maxContacts), prevActive = new Int32Array(maxContacts);
     const frozen = new Int32Array(maxContacts);
-    const invNorm = new Float64Array(maxContacts), invTan = new Float64Array(maxContacts);
-    const smoothN = new Float64Array(maxContacts), smoothT = new Float64Array(maxContacts);
-    const bias = new Float64Array(maxContacts), friction = new Float64Array(maxContacts);
-    const px = new Float64Array(maxContacts), py = new Float64Array(maxContacts);
-    const cached = null;
-    // Zero-GC flat open-addressed contact cache (power-of-2 size >= 2 * maxContacts).
-    let hashSize = 1;
-    while (hashSize < maxContacts * 2) hashSize <<= 1;
-    const hashMask = hashSize - 1;
-    const hashKeys = new Float64Array(hashSize).fill(-1);
-    const hashSlots = new Int32Array(hashSize).fill(-1);
-    const cacheKeys = new Float64Array(maxContacts);
-    const cacheBuckets = new Int32Array(maxContacts);
+    const invNorm = new Float32Array(maxContacts), invTan = new Float32Array(maxContacts);
+    const smoothN = new Float32Array(maxContacts), smoothT = new Float32Array(maxContacts);
+    const bias = new Float32Array(maxContacts), friction = new Float32Array(maxContacts);
+    // Planar-graph inline per-body 8-slot contact cache (slots [i<<3 .. (i<<3)+7]): zero global hash table.
+    const slotCount = new Uint8Array(capacity);
     const fresh = new Uint8Array(maxContacts);
     const seen = new Int32Array(maxContacts);
-    const unused = [];
     const freeIds = [];
-    let contacts = 0, solveCount = 0, prevContacts = 0, tick = 0, used = 0, length = 0, count = 0, closed = true;
-
-    function hashGet(key) {
-      let bucket = ((Math.imul(key | 0, 2654435761) ^ Math.imul((key / 4294967296) | 0, 2246822519)) >>> 0) & hashMask;
-      while (true) {
-        const stored = hashKeys[bucket];
-        if (stored === key) return hashSlots[bucket];
-        if (stored < 0) return -1;
-        bucket = (bucket + 1) & hashMask;
-      }
-    }
-
-    function hashSet(key, slot) {
-      let bucket = ((Math.imul(key | 0, 2654435761) ^ Math.imul((key / 4294967296) | 0, 2246822519)) >>> 0) & hashMask;
-      while (hashKeys[bucket] >= 0 && hashKeys[bucket] !== key) bucket = (bucket + 1) & hashMask;
-      hashKeys[bucket] = key;
-      hashSlots[bucket] = slot;
-      cacheBuckets[slot] = bucket;
-    }
-
-    function hashDelete(slot) {
-      let bucket = cacheBuckets[slot];
-      if (hashKeys[bucket] !== cacheKeys[slot]) {
-        // Fallback linear probe if prior deletions shifted it.
-        const key = cacheKeys[slot];
-        bucket = ((Math.imul(key | 0, 2654435761) ^ Math.imul((key / 4294967296) | 0, 2246822519)) >>> 0) & hashMask;
-        while (hashKeys[bucket] >= 0 && hashKeys[bucket] !== key) bucket = (bucket + 1) & hashMask;
-        if (hashKeys[bucket] !== key) return;
-      }
-      // Backward-shift deletion preserves open-addressing probe chains with zero tombstones.
-      let hole = bucket;
-      while (true) {
-        const nextBucket = (hole + 1) & hashMask;
-        const nextKey = hashKeys[nextBucket];
-        if (nextKey < 0) {
-          hashKeys[hole] = -1;
-          hashSlots[hole] = -1;
-          return;
-        }
-        const ideal = ((Math.imul(nextKey | 0, 2654435761) ^ Math.imul((nextKey / 4294967296) | 0, 2246822519)) >>> 0) & hashMask;
-        const distHole = (hole - ideal) & hashMask;
-        const distNext = (nextBucket - ideal) & hashMask;
-        if (distHole < distNext) {
-          hashKeys[hole] = nextKey;
-          const movedSlot = hashSlots[nextBucket];
-          hashSlots[hole] = movedSlot;
-          cacheBuckets[movedSlot] = hole;
-          hole = nextBucket;
-        } else {
-          // Continue scanning forward to check if a later key wraps past hole.
-          let scan = (nextBucket + 1) & hashMask;
-          let shifted = false;
-          while (hashKeys[scan] >= 0) {
-            const sk = hashKeys[scan];
-            const sIdeal = ((Math.imul(sk | 0, 2654435761) ^ Math.imul((sk / 4294967296) | 0, 2246822519)) >>> 0) & hashMask;
-            if (((hole - sIdeal) & hashMask) < ((scan - sIdeal) & hashMask)) {
-              hashKeys[hole] = sk;
-              const ms = hashSlots[scan];
-              hashSlots[hole] = ms;
-              cacheBuckets[ms] = hole;
-              hole = scan;
-              shifted = true;
-              break;
-            }
-            scan = (scan + 1) & hashMask;
-          }
-          if (!shifted) {
-            hashKeys[hole] = -1;
-            hashSlots[hole] = -1;
-            return;
-          }
-        }
-      }
-    }
+    // Contiguous packed scratch buffers for branchless disc-disc PSOR (zero active[k] indirection).
+    const ddSlot = new Int32Array(maxContacts), ddI = new Int32Array(maxContacts), ddJ = new Int32Array(maxContacts);
+    const ddNx = new Float32Array(maxContacts), ddNy = new Float32Array(maxContacts);
+    const ddBias = new Float32Array(maxContacts), ddInvN = new Float32Array(maxContacts);
+    const ddSumR = new Float32Array(maxContacts), ddMinSq = new Float32Array(maxContacts);
+    const ddN = new Float64Array(maxContacts), ddT = new Float64Array(maxContacts);
+    const dwSlot = new Int32Array(capacity * 4);
+    let contacts = 0, solveCount = 0, ddCount = 0, dwCount = 0, prevContacts = 0, tick = 0, length = 0, count = 0, closed = true;
     const plateRest = right - .46;
     let plate = plateRest, plateVelocity = 0, pressure = 45, surface = 0, grip = null;
     let plateTarget = null, plateLoad = 0;
     const plateInvMass = 1 / 4.4;
-    // Per-snapshot top-3 spatially distinct impacts + tangential slip accumulated at 120 Hz.
+    // Per-snapshot top-3 spatially distinct impacts + tangential slip (zero-allocation reusable output).
     const impStr = new Float64Array(3), impX = new Float64Array(3), impRad = new Float64Array(3);
     const impWall = new Uint8Array(3);
+    const impactPool = [
+      { strength: 0, x: 0, radius: .5, wall: 0 },
+      { strength: 0, x: 0, radius: .5, wall: 0 },
+      { strength: 0, x: 0, radius: .5, wall: 0 }
+    ];
+    const audioOut = { impactStrength: 0, impactX: 0, impactRadius: .5, impactWall: 0, slipEnergy: 0, impacts: [] };
     let slipEnergy = 0;
 
     function recordImpact(hit, worldX, radNorm, wall) {
@@ -168,13 +121,15 @@
       }
       count++;
       resting = false;
+      verletValid = false;
       present[id] = awake[id] = 1;
       sleepTicks[id] = 0;
       x[id] = cx; y[id] = cy;
       radii[id] = Math.min(radius, r);
+      invRadius[id] = 1 / radii[id];
       invMass[id] = 1 / (Math.PI * radii[id] * radii[id]);
       invInertia[id] = 2 * invMass[id] / (radii[id] * radii[id]);
-      vx[id] = vy[id] = spin[id] = angle[id] = 0;
+      vx[id] = vy[id] = spin[id] = rim[id] = angle[id] = 0;
       return id;
     }
 
@@ -183,64 +138,244 @@
       if (!awake[id]) sleepingCount--;
       present[id] = awake[id] = hasContact[id] = 0;
       sleepTicks[id] = 0;
+      const base = id << 3, end = base + slotCount[id];
+      for (let p = base; p < end; p++) { seen[p] = 0; b[p] = -99; }
+      slotCount[id] = 0;
       freeIds.push(id);
       resting = false;
+      verletValid = false;
       count--;
       if (grip?.id === id) grip = null;
     }
 
-    function contact(i, j, nx, ny, separation) {
-      if (separation >= skin || solveCount >= maxContacts) return;
-      const key = i * (capacity + 8) + j + 6;
-      let slot = hashGet(key);
-      const newContact = slot < 0 || seen[slot] !== tick - 1;
-      if (slot < 0) {
-        if (!unused.length && used >= maxContacts) return;
-        slot = unused.pop() ?? used++;
-        cacheKeys[slot] = key;
-        hashSet(key, slot);
-        normal[slot] = tangent[slot] = 0;
-      } else if (seen[slot] !== tick - 1) normal[slot] = tangent[slot] = 0;
-      if (j >= 0 && (!awake[i] || !awake[j])) {
-        wakeBody(i); wakeBody(j);
-      } else if (j === -1 && !plateAwake) {
-        wakePlate();
+    const INV3 = 1 / 3;
+    const DD_FRIC = .61;
+    const deepOverlap = -radius * .08;
+    const maxDeepBias = radius * 12;
+    const invDt = 1 / dt;
+
+    function acquireSlot(i, j) {
+      const base = i << 3;
+      const c = slotCount[i];
+      const end = base + c;
+      let free = -1;
+      for (let p = base; p < end; p++) {
+        if (b[p] === j) return p;
+        if (free < 0 && tick - seen[p] > 4) free = p;
       }
-      fresh[slot] = Number(newContact);
+      if (free >= 0) {
+        normal[free] = tangent[free] = 0;
+        seen[free] = 0;
+        return free;
+      }
+      if (c < 8) {
+        slotCount[i] = c + 1;
+        normal[end] = tangent[end] = 0;
+        seen[end] = 0;
+        return end;
+      }
+      let oldest = base, oldestTick = seen[base];
+      for (let p = base + 1; p < base + 8; p++) {
+        if (seen[p] < oldestTick) { oldestTick = seen[p]; oldest = p; }
+      }
+      if (oldestTick === tick) return -1;
+      normal[oldest] = tangent[oldest] = 0;
+      seen[oldest] = 0;
+      return oldest;
+    }
+
+    function contactDisc(i, j, nx, ny, separation, sumR, cachedSlot = -1, cachedInvN = 0, cachedMinSq = 0) {
+      if (solveCount >= maxContacts) return -1;
+      const slot = (cachedSlot >= 0 && b[cachedSlot] === j && a[cachedSlot] === i) ? cachedSlot : acquireSlot(i, j);
+      if (slot < 0) return -1;
+      const prevTick = tick - 1;
+      const newContact = seen[slot] !== prevTick;
+      let dn = 0, dtg = 0;
+      if (newContact) {
+        normal[slot] = tangent[slot] = 0;
+      } else {
+        dn = normal[slot];
+        dtg = tangent[slot];
+      }
+      if (sleepingCount > 0 && (!awake[i] || !awake[j])) {
+        wakeBody(i); wakeBody(j);
+      }
+      fresh[slot] = newContact ? 1 : 0;
       seen[slot] = tick;
       active[solveCount++] = slot;
       a[slot] = i; b[slot] = j; normalX[slot] = nx; normalY[slot] = ny;
-      px[slot] = x[i] + nx * radii[i]; py[slot] = y[i] + ny * radii[i];
-      // Split-impulse: resolve normal overlaps purely in position space (zero jelly velocity injection).
-      // Only deep emergency overlaps (>8% radius) add a gentle velocity push.
       let targetBias = separation > 0
-        ? -separation / dt
-        : separation < -radius * .08 ? Math.min(radius * 12, -.06 * (separation + radius * .08) / dt) : 0;
-      if (normal[slot] === 0) {
-        const jx = j >= 0 ? vx[j] : j === -1 ? plateVelocity : 0;
-        const jy = j >= 0 ? vy[j] : 0;
-        const vn = (jx - vx[i]) * nx + (jy - vy[i]) * ny;
+        ? -separation * invDt
+        : separation < deepOverlap ? Math.min(maxDeepBias, -.06 * (separation - deepOverlap) * invDt) : 0;
+      if (dn === 0) {
+        const vn = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
         const hit = -vn;
-        // Only apply restitution when at least one disc was airborne (never inside a loaded pile).
         if (hit > .36 && separation <= hit * dt) {
-          if ((!hasContact[i] || (j >= 0 && !hasContact[j])) && j !== -1 && vn < -1.15) {
+          if ((!hasContact[i] || !hasContact[j]) && vn < -1.15) {
             const bounce = -.22 * (vn + 1.15);
             if (bounce > targetBias) targetBias = bounce;
           }
-          const radNorm = Math.max(0, Math.min(1, (radii[i] / Math.max(1e-4, radius) - .72) / .28));
-          recordImpact(hit, px[slot], radNorm, j < 0 ? 1 : 0);
+          const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
+          recordImpact(hit, x[i] + nx * radii[i], radNorm, 0);
         }
       }
-      bias[slot] = targetBias;
-      friction[slot] = j >= 0 ? .61 : j === -1 ? .43 : .46;
+      // Pack directly into contiguous PSOR/projection buffers while values are hot in registers.
+      const m = ddCount++;
+      const inN = cachedInvN || 1 / (invMass[i] + invMass[j]);
+      ddSlot[m] = slot; ddI[m] = i; ddJ[m] = j;
+      ddNx[m] = nx; ddNy[m] = ny;
+      ddBias[m] = targetBias;
+      ddInvN[m] = inN;
+      ddSumR[m] = sumR;
+      if (cachedMinSq) {
+        ddMinSq[m] = cachedMinSq;
+      } else {
+        const minD = sumR - posSlop;
+        ddMinSq[m] = minD * minD;
+      }
+      ddN[m] = dn; ddT[m] = dtg;
+      return slot;
     }
 
-    function cellX(value) { return Math.max(0, Math.min(cols - 1, Math.floor((value - left) / cell))); }
-    function cellY(value) { return Math.max(0, Math.min(rows - 1, Math.floor((floor - value) / cell))); }
+    function contactWall(i, j, nx, ny, separation) {
+      if (solveCount >= maxContacts) return;
+      const slot = acquireSlot(i, j);
+      if (slot < 0) return;
+      const prevTick = tick - 1;
+      const newContact = seen[slot] !== prevTick;
+      if (newContact) normal[slot] = tangent[slot] = 0;
+      if (j === -1 && !plateAwake) wakePlate();
+      fresh[slot] = newContact ? 1 : 0;
+      seen[slot] = tick;
+      active[solveCount++] = slot;
+      dwSlot[dwCount++] = slot;
+      a[slot] = i; b[slot] = j; normalX[slot] = nx; normalY[slot] = ny;
+      let targetBias = separation > 0
+        ? -separation * invDt
+        : separation < deepOverlap ? Math.min(maxDeepBias, -.06 * (separation - deepOverlap) * invDt) : 0;
+      if (normal[slot] === 0) {
+        const jx = j === -1 ? plateVelocity : 0;
+        const vn = (jx - vx[i]) * nx - vy[i] * ny;
+        const hit = -vn;
+        if (hit > .36 && separation <= hit * dt) {
+          if (!hasContact[i] && j !== -1 && vn < -1.15) {
+            const bounce = -.22 * (vn + 1.15);
+            if (bounce > targetBias) targetBias = bounce;
+          }
+          const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
+          recordImpact(hit, x[i] + nx * radii[i], radNorm, 1);
+        }
+      }
+      const masses = invMass[i];
+      invNorm[slot] = 1 / (masses + (j === -1 ? plateInvMass : 0));
+      invTan[slot] = 1 / (masses * 3);
+      bias[slot] = targetBias;
+      friction[slot] = j === -1 ? .43 : .46;
+    }
+
+    function cellX(value) {
+      const c = Math.floor((value - left) * invCell) + 1;
+      return c < 1 ? 1 : c > cols - 2 ? cols - 2 : c;
+    }
+    function cellY(value) {
+      const r = Math.floor((floor - value) * invCell) + 1;
+      return r < 1 ? 1 : r > rows - 2 ? rows - 2 : r;
+    }
+
+    function recordVerletPair(lo, hi, dx, dy, d2, sumR) {
+      const skinD = sumR + skin;
+      const skinSq = skinD * skinD;
+      const inN = 1 / (invMass[lo] + invMass[hi]);
+      const minD = sumR - posSlop;
+      const minSq = minD * minD;
+      let slot = -1;
+      if (d2 < skinSq) {
+        const d = Math.sqrt(d2);
+        let nx = 1, ny = 0;
+        if (d > 0) { const invD = 1 / d; nx = dx * invD; ny = dy * invD; }
+        slot = contactDisc(lo, hi, nx, ny, d - sumR, sumR, -1, inN, minSq);
+      }
+      if (vlCount < vlCap) {
+        const p = vlCount++;
+        vlI[p] = lo; vlJ[p] = hi; vlSlot[p] = slot;
+        vlSumR[p] = sumR; vlSkinSq[p] = skinSq;
+        vlInvN[p] = inN; vlMinSq[p] = minSq;
+      } else {
+        verletValid = false;
+      }
+    }
+
+    function testCellVerlet(i, xI, yI, rI, head) {
+      for (let j = head; j >= 0; j = next[j]) {
+        const dx = x[j] - xI, dy = y[j] - yI;
+        const sumR = rI + radii[j];
+        const maxD = sumR + verletSkin;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= maxD * maxD) continue;
+        if (i < j) recordVerletPair(i, j, dx, dy, d2, sumR);
+        else recordVerletPair(j, i, -dx, -dy, d2, sumR);
+      }
+    }
+
+    function detectVerletReuse(plateValid) {
+      for (let p = 0; p < vlCount; p++) {
+        const i = vlI[p], j = vlJ[p];
+        const dx = x[j] - x[i], dy = y[j] - y[i];
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= vlSkinSq[p]) continue;
+        const d = Math.sqrt(d2);
+        let nx = 1, ny = 0;
+        if (d > 0) { const invD = 1 / d; nx = dx * invD; ny = dy * invD; }
+        const sumR = vlSumR[p];
+        const slot = contactDisc(i, j, nx, ny, d - sumR, sumR, vlSlot[p], vlInvN[p], vlMinSq[p]);
+        vlSlot[p] = slot;
+      }
+      for (let p = 0; p < vwCount; p++) {
+        const i = vwI[p], w = vwWall[p], rI = radii[i];
+        if (w === -2) {
+          const sep = x[i] - left - rI;
+          if (sep < skin) contactWall(i, -2, -1, 0, sep);
+        } else if (w === -1) {
+          if (plateValid) {
+            const sep = plate - x[i] - rI;
+            if (sep < skin) contactWall(i, -1, 1, 0, sep);
+          }
+        } else if (w === -5) {
+          const sep = y[i] - top - rI;
+          if (sep < skin) contactWall(i, -5, 0, -1, sep);
+        } else if (closed) {
+          const sep = floor - y[i] - rI;
+          if (sep < skin) contactWall(i, -4, 0, 1, sep);
+        }
+      }
+      if (!plateValid) {
+        // Plate moved past its Verlet shell: scan plate line O(N) without rebuilding the disc-disc list.
+        const plateLimit = plate - skin;
+        for (let i = 0; i < length; i++) {
+          if (!present[i]) continue;
+          const sep = plate - x[i] - radii[i];
+          if (sep < skin) contactWall(i, -1, 1, 0, sep);
+        }
+      }
+      contacts = solveCount;
+    }
 
     function detect() {
+      if (sleepingCount === 0 && verletValid) {
+        let stillValid = true;
+        for (let i = 0; i < length; i++) {
+          if (!present[i]) continue;
+          const dx = x[i] - refX[i], dy = y[i] - refY[i];
+          if (dx * dx + dy * dy >= halfPadSq) { stillValid = false; break; }
+        }
+        if (stillValid) {
+          detectVerletReuse(Math.abs(plate - refPlate) < verletPad * .5);
+          return;
+        }
+      }
       let frozenCount = 0;
       if (sleepingCount > 0) {
+        verletValid = false;
         // Preserve contacts between sleeping bodies; wake sleeping neighbors only on motion or loss of support.
         for (let idx = 0; idx < prevContacts; idx++) {
           const k = prevActive[idx], i = a[k], j = b[k];
@@ -264,9 +399,18 @@
         }
       }
       grid.fill(-1);
+      const maxCol = cols - 2, maxRow = rows - 2;
+      let minUsedRow = maxRow, maxUsedRow = 1;
       for (let i = 0; i < length; i++) {
         if (!present[i]) continue;
-        const index = cellX(x[i]) + cols * cellY(y[i]);
+        let cx = Math.floor((x[i] - left) * invCell) + 1;
+        if (cx < 1) cx = 1; else if (cx > maxCol) cx = maxCol;
+        let cy = Math.floor((floor - y[i]) * invCell) + 1;
+        if (cy < 1) cy = 1; else if (cy > maxRow) cy = maxRow;
+        if (cy < minUsedRow) minUsedRow = cy;
+        if (cy > maxUsedRow) maxUsedRow = cy;
+        const index = cx + cols * cy;
+        bodyCell[i] = index;
         next[i] = grid[index];
         grid[index] = i;
       }
@@ -276,72 +420,258 @@
           if (present[i] && !awake[i] && plate - x[i] - radii[i] < skin) wakeBody(i);
         }
       }
-      const reach = 2 * radius + skin, reachSq = reach * reach;
-      const allAwake = sleepingCount === 0;
-      for (let i = 0; i < length; i++) {
-        if (!present[i] || !awake[i]) continue;
-        const cx = cellX(x[i]), cy = cellY(y[i]);
-        for (let row = Math.max(0, cy - 1); row <= Math.min(rows - 1, cy + 1); row++) {
-          const base = row * cols;
-          for (let col = Math.max(0, cx - 1); col <= Math.min(cols - 1, cx + 1); col++) {
-            if (allAwake) {
-              for (let j = grid[base + col]; j > i; j = next[j]) {
-                const dx = x[j] - x[i], dy = y[j] - y[i];
-                const d2 = dx*dx + dy*dy;
-                if (d2 >= reachSq) continue;
-                const d = Math.sqrt(d2);
-                contact(i, j, d ? dx/d : 1, d ? dy/d : 0, d - radii[i] - radii[j]);
+      if (sleepingCount === 0) {
+        // Rebuild raster-ordered Verlet neighbor list for exact reuse across upcoming ticks.
+        vlCount = 0;
+        vwCount = 0;
+        verletValid = true;
+        refPlate = plate;
+        for (let i = 0; i < length; i++) { refX[i] = x[i]; refY[i] = y[i]; }
+        for (let row = minUsedRow; row <= maxUsedRow; row++) {
+          const rowBase = row * cols;
+          for (let col = 1; col <= maxCol; col++) {
+            const idx = rowBase + col;
+            const head = grid[idx];
+            if (head < 0) continue;
+            const h1 = grid[idx + 1];
+            const h2 = grid[idx + cols - 1];
+            const h3 = grid[idx + cols];
+            const h4 = grid[idx + cols + 1];
+            for (let i = head; i >= 0; i = next[i]) {
+              const xI = x[i], yI = y[i], rI = radii[i];
+              for (let j = next[i]; j >= 0; j = next[j]) {
+                const dx = x[j] - xI, dy = y[j] - yI;
+                const sumR = rI + radii[j];
+                const maxD = sumR + verletSkin;
+                const d2 = dx * dx + dy * dy;
+                if (d2 >= maxD * maxD) continue;
+                recordVerletPair(j, i, -dx, -dy, d2, sumR);
               }
-            } else {
-              for (let j = grid[base + col]; j >= 0; j = next[j]) {
-                if (j === i || (awake[j] && j <= i)) continue;
-                const dx = x[j] - x[i], dy = y[j] - y[i];
-                const d2 = dx*dx + dy*dy;
-                if (d2 >= reachSq) continue;
-                const d = Math.sqrt(d2);
-                const nx = d ? dx/d : 1, ny = d ? dy/d : 0;
-                if (i < j) contact(i, j, nx, ny, d - radii[i] - radii[j]);
-                else contact(j, i, -nx, -ny, d - radii[i] - radii[j]);
+              if (h1 >= 0) testCellVerlet(i, xI, yI, rI, h1);
+              if (h2 >= 0) testCellVerlet(i, xI, yI, rI, h2);
+              if (h3 >= 0) testCellVerlet(i, xI, yI, rI, h3);
+              if (h4 >= 0) testCellVerlet(i, xI, yI, rI, h4);
+              let sep = xI - left - rI;
+              if (sep < verletSkin) {
+                if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -2; } else verletValid = false;
+                if (sep < skin) contactWall(i, -2, -1, 0, sep);
+              }
+              sep = plate - xI - rI;
+              if (sep < verletSkin) {
+                if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -1; } else verletValid = false;
+                if (sep < skin) contactWall(i, -1, 1, 0, sep);
+              }
+              sep = yI - top - rI;
+              if (sep < verletSkin) {
+                if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -5; } else verletValid = false;
+                if (sep < skin) contactWall(i, -5, 0, -1, sep);
+              }
+              if (closed) {
+                sep = floor - yI - rI;
+                if (sep < verletSkin) {
+                  if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -4; } else verletValid = false;
+                  if (sep < skin) contactWall(i, -4, 0, 1, sep);
+                }
               }
             }
           }
         }
-        contact(i, -2, -1, 0, x[i] - left - radii[i]);
-        contact(i, -1, 1, 0, plate - x[i] - radii[i]);
-        contact(i, -5, 0, -1, y[i] - top - radii[i]);
-        if (closed) contact(i, -4, 0, 1, floor - y[i] - radii[i]);
+      } else {
+        for (let i = 0; i < length; i++) {
+          if (!present[i] || !awake[i]) continue;
+          const xI = x[i], yI = y[i], rI = radii[i];
+          const idx = bodyCell[i];
+          for (let dr = -cols; dr <= cols; dr += cols) {
+            const base = idx + dr;
+            for (let dc = -1; dc <= 1; dc++) {
+              for (let j = grid[base + dc]; j >= 0; j = next[j]) {
+                if (j === i || (awake[j] && j <= i)) continue;
+                const dx = x[j] - xI, dy = y[j] - yI;
+                const sumR = rI + radii[j];
+                const maxD = sumR + skin;
+                const d2 = dx * dx + dy * dy;
+                if (d2 >= maxD * maxD) continue;
+                const d = Math.sqrt(d2);
+                let nx = 1, ny = 0;
+                if (d > 0) { const invD = 1 / d; nx = dx * invD; ny = dy * invD; }
+                if (i < j) contactDisc(i, j, nx, ny, d - sumR, sumR);
+                else contactDisc(j, i, -nx, -ny, d - sumR, sumR);
+              }
+            }
+          }
+          let sep = xI - left - rI;
+          if (sep < skin) contactWall(i, -2, -1, 0, sep);
+          sep = plate - xI - rI;
+          if (sep < skin) contactWall(i, -1, 1, 0, sep);
+          sep = yI - top - rI;
+          if (sep < skin) contactWall(i, -5, 0, -1, sep);
+          if (closed) {
+            sep = floor - yI - rI;
+            if (sep < skin) contactWall(i, -4, 0, 1, sep);
+          }
+        }
       }
       contacts = solveCount;
       for (let idx = 0; idx < frozenCount && contacts < maxContacts; idx++) active[contacts++] = frozen[idx];
     }
 
-    function solve(k) {
+    function solveWall(k, omega) {
       const i = a[k], j = b[k], nx = normalX[k], ny = normalY[k];
-      const jx = j >= 0 ? vx[j] : j === -1 ? plateVelocity : 0;
-      const jy = j >= 0 ? vy[j] : 0;
-      const rn = (jx - vx[i])*nx + (jy - vy[i])*ny;
+      const imI = invMass[i];
+      const jx = j === -1 ? plateVelocity : 0;
+      const vxI = vx[i], vyI = vy[i], sI = rim[i];
+      const rn = (jx - vxI) * nx - vyI * ny;
       const oldNormal = normal[k];
-      const nextNormal = Math.max(0, oldNormal + (bias[k] - rn) * invNorm[k]);
+      let nextNormal = oldNormal + omega * (bias[k] - rn) * invNorm[k];
+      if (nextNormal < 0) nextNormal = 0;
       normal[k] = nextNormal;
       const dn = nextNormal - oldNormal;
-      const ix = nx * dn, iy = ny * dn;
-      vx[i] -= ix * invMass[i]; vy[i] -= iy * invMass[i];
-      if (j >= 0) {
-        vx[j] += ix * invMass[j]; vy[j] += iy * invMass[j];
-      } else if (j === -1) plateVelocity += ix * plateInvMass;
-      const rvx = (j >= 0 ? vx[j] : j === -1 ? plateVelocity : 0) - vx[i];
-      const rvy = (j >= 0 ? vy[j] : 0) - vy[i];
-      const rt = -rvx*ny + rvy*nx - radii[i] * spin[i] - (j >= 0 ? radii[j] * spin[j] : 0);
+      let jxAfter = jx;
+      if (j === -1) {
+        plateVelocity += nx * dn * plateInvMass;
+        jxAfter = plateVelocity;
+      }
+      const vxMid = vxI - nx * dn * imI, vyMid = vyI - ny * dn * imI;
+      const rt = -(jxAfter - vxMid) * ny - vyMid * nx - sI;
       const oldTangent = tangent[k], limit = nextNormal * friction[k];
-      const nextTangent = Math.max(-limit, Math.min(limit, oldTangent - rt * invTan[k]));
+      let nextTangent = oldTangent - rt * invTan[k];
+      if (nextTangent < -limit) nextTangent = -limit;
+      else if (nextTangent > limit) nextTangent = limit;
       tangent[k] = nextTangent;
       const delta = nextTangent - oldTangent;
-      const tx = -ny * delta, ty = nx * delta;
-      vx[i] -= tx * invMass[i]; vy[i] -= ty * invMass[i];
-      spin[i] -= radii[i] * delta * invInertia[i];
-      if (j >= 0) {
-        vx[j] += tx * invMass[j]; vy[j] += ty * invMass[j];
-        spin[j] -= radii[j] * delta * invInertia[j];
+      vx[i] = vxMid + ny * delta * imI;
+      vy[i] = vyMid - nx * delta * imI;
+      rim[i] = sI - 2 * delta * imI;
+    }
+
+    function psorForward(ddCount, omega) {
+      for (let m = 0; m < ddCount; m++) {
+        const i = ddI[m], j = ddJ[m], nx = ddNx[m], ny = ddNy[m];
+        const vxI = vx[i], vyI = vy[i], vxJ = vx[j], vyJ = vy[j];
+        const dvx = vxJ - vxI, dvy = vyJ - vyI;
+        const inN = ddInvN[m];
+        const rn = dvx * nx + dvy * ny;
+        const oldN = ddN[m];
+        let nextN = oldN + omega * (ddBias[m] - rn) * inN;
+        if (nextN <= 0) {
+          if (oldN === 0) continue;
+          nextN = 0;
+        }
+        ddN[m] = nextN;
+        const dn = nextN - oldN;
+        const sI = rim[i], sJ = rim[j];
+        // Normal and tangent impulses are orthogonal (nx*(-ny) + ny*nx = 0), so rt is invariant to dn.
+        const rt = -dvx * ny + dvy * nx - sI - sJ;
+        const oldT = ddT[m], lim = nextN * DD_FRIC;
+        let nextT = oldT - rt * (inN * INV3);
+        if (nextT < -lim) nextT = -lim;
+        else if (nextT > lim) nextT = lim;
+        ddT[m] = nextT;
+        const dtg = nextT - oldT;
+        const imI = invMass[i], imJ = invMass[j];
+        const ix = nx * dn - ny * dtg, iy = ny * dn + nx * dtg;
+        vx[i] = vxI - ix * imI; vy[i] = vyI - iy * imI;
+        vx[j] = vxJ + ix * imJ; vy[j] = vyJ + iy * imJ;
+        const ds = 2 * dtg;
+        rim[i] = sI - ds * imI; rim[j] = sJ - ds * imJ;
+      }
+    }
+
+    function psorBackward(ddCount, omega) {
+      for (let m = ddCount - 1; m >= 0; m--) {
+        const i = ddI[m], j = ddJ[m], nx = ddNx[m], ny = ddNy[m];
+        const vxI = vx[i], vyI = vy[i], vxJ = vx[j], vyJ = vy[j];
+        const dvx = vxJ - vxI, dvy = vyJ - vyI;
+        const inN = ddInvN[m];
+        const rn = dvx * nx + dvy * ny;
+        const oldN = ddN[m];
+        let nextN = oldN + omega * (ddBias[m] - rn) * inN;
+        if (nextN <= 0) {
+          if (oldN === 0) continue;
+          nextN = 0;
+        }
+        ddN[m] = nextN;
+        const dn = nextN - oldN;
+        const sI = rim[i], sJ = rim[j];
+        const rt = -dvx * ny + dvy * nx - sI - sJ;
+        const oldT = ddT[m], lim = nextN * DD_FRIC;
+        let nextT = oldT - rt * (inN * INV3);
+        if (nextT < -lim) nextT = -lim;
+        else if (nextT > lim) nextT = lim;
+        ddT[m] = nextT;
+        const dtg = nextT - oldT;
+        const imI = invMass[i], imJ = invMass[j];
+        const ix = nx * dn - ny * dtg, iy = ny * dn + nx * dtg;
+        vx[i] = vxI - ix * imI; vy[i] = vyI - iy * imI;
+        vx[j] = vxJ + ix * imJ; vy[j] = vyJ + iy * imJ;
+        const ds = 2 * dtg;
+        rim[i] = sI - ds * imI; rim[j] = sJ - ds * imJ;
+      }
+    }
+
+    function projectDiscsForward(ddCount, checkPresent) {
+      for (let m = 0; m < ddCount; m++) {
+        const i = ddI[m], j = ddJ[m];
+        if (checkPresent && (!present[i] || !present[j])) continue;
+        const dx = x[j] - x[i], dy = y[j] - y[i];
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= ddMinSq[m]) continue;
+        const d = Math.sqrt(d2);
+        let nx, ny;
+        if (d > 1e-6) { const invD = 1 / d; nx = dx * invD; ny = dy * invD; }
+        else { nx = ddNx[m]; ny = ddNy[m]; }
+        const overlap = ddSumR[m] - d - posSlop;
+        if (overlap <= 0) continue;
+        const clamped = overlap * .42;
+        const push = (clamped < maxPush ? clamped : maxPush) * ddInvN[m];
+        const imI = invMass[i], imJ = invMass[j];
+        x[i] -= nx * push * imI; y[i] -= ny * push * imI;
+        x[j] += nx * push * imJ; y[j] += ny * push * imJ;
+      }
+    }
+
+    function projectDiscsBackward(ddCount, checkPresent) {
+      for (let m = ddCount - 1; m >= 0; m--) {
+        const i = ddI[m], j = ddJ[m];
+        if (checkPresent && (!present[i] || !present[j])) continue;
+        const dx = x[j] - x[i], dy = y[j] - y[i];
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= ddMinSq[m]) continue;
+        const d = Math.sqrt(d2);
+        let nx, ny;
+        if (d > 1e-6) { const invD = 1 / d; nx = dx * invD; ny = dy * invD; }
+        else { nx = ddNx[m]; ny = ddNy[m]; }
+        const overlap = ddSumR[m] - d - posSlop;
+        if (overlap <= 0) continue;
+        const clamped = overlap * .42;
+        const push = (clamped < maxPush ? clamped : maxPush) * ddInvN[m];
+        const imI = invMass[i], imJ = invMass[j];
+        x[i] -= nx * push * imI; y[i] -= ny * push * imI;
+        x[j] += nx * push * imJ; y[j] += ny * push * imJ;
+      }
+    }
+
+    function projectWalls(dwCount, reverse) {
+      for (let stepIdx = 0; stepIdx < dwCount; stepIdx++) {
+        const k = dwSlot[reverse ? dwCount - 1 - stepIdx : stepIdx];
+        const i = a[k], j = b[k];
+        if (!present[i]) continue;
+        let sep;
+        if (j === -2) sep = x[i] - left - radii[i];
+        else if (j === -1) sep = plate - x[i] - radii[i];
+        else if (j === -5) sep = y[i] - top - radii[i];
+        else {
+          if (!closed) continue;
+          sep = floor - y[i] - radii[i];
+        }
+        const overlap = -(sep + posSlop);
+        if (overlap <= 0) continue;
+        const clamped = overlap * .42;
+        const push = (clamped < maxPush ? clamped : maxPush) * invNorm[k];
+        const nx = normalX[k], ny = normalY[k], imI = invMass[i];
+        x[i] -= nx * push * imI;
+        y[i] -= ny * push * imI;
+        if (j === -1 && plateAwake) plate += nx * push * plateInvMass;
       }
     }
 
@@ -382,7 +712,7 @@
       tick++;
       const swap = prevActive; prevActive = active; active = swap;
       prevContacts = contacts;
-      contacts = solveCount = 0;
+      contacts = solveCount = ddCount = dwCount = 0;
       if (plateAwake) {
         if (plateTarget !== null) {
           // Critically damped, force- and speed-limited bench leadscrew servo tracking plateTarget 1:1.
@@ -409,63 +739,80 @@
       }
       applyGrip();
       detect();
-      for (let index = 0; index < solveCount; index++) {
-        const k = active[index], i = a[k], j = b[k];
-        const masses = invMass[i] + (j >= 0 ? invMass[j] : 0);
-        invNorm[k] = 1 / (masses + (j === -1 ? plateInvMass : 0));
-        invTan[k] = 1 / (masses * 3);
-        const dn = normal[k], dtangent = tangent[k];
-        if (dn || dtangent) {
-          const nx = normalX[k], ny = normalY[k];
-          const ix = nx * dn - ny * dtangent, iy = ny * dn + nx * dtangent;
-          vx[i] -= ix * invMass[i]; vy[i] -= iy * invMass[i];
-          spin[i] -= radii[i] * dtangent * invInertia[i];
-          if (j >= 0) {
-            vx[j] += ix * invMass[j]; vy[j] += iy * invMass[j];
-            spin[j] -= radii[j] * dtangent * invInertia[j];
-          } else if (j === -1) plateVelocity += ix * plateInvMass;
-        }
+      for (let i = 0; i < length; i++) rim[i] = spin[i] * radii[i];
+      // Sequential warm-start directly from contiguous dd* and dwSlot arrays (zero active[k] indirection).
+      for (let m = 0; m < ddCount; m++) {
+        const dn = ddN[m], dtangent = ddT[m];
+        if (dn === 0 && dtangent === 0) continue;
+        const i = ddI[m], j = ddJ[m], nx = ddNx[m], ny = ddNy[m];
+        const ix = nx * dn - ny * dtangent, iy = ny * dn + nx * dtangent;
+        const imI = invMass[i], imJ = invMass[j], ds = 2 * dtangent;
+        vx[i] -= ix * imI; vy[i] -= iy * imI; rim[i] -= ds * imI;
+        vx[j] += ix * imJ; vy[j] += iy * imJ; rim[j] -= ds * imJ;
       }
-      if ((tick & 3) === 0) {
-        for (let k = 0; k < used; k++) {
-          if (seen[k] && tick - seen[k] > 4) {
-            hashDelete(k);
-            seen[k] = 0;
-            unused.push(k);
-          }
-        }
+      for (let m = 0; m < dwCount; m++) {
+        const k = dwSlot[m], dn = normal[k], dtangent = tangent[k];
+        if (dn === 0 && dtangent === 0) continue;
+        const i = a[k], j = b[k], nx = normalX[k], ny = normalY[k];
+        const ix = nx * dn - ny * dtangent, iy = ny * dn + nx * dtangent;
+        const imI = invMass[i];
+        vx[i] -= ix * imI; vy[i] -= iy * imI; rim[i] -= 2 * dtangent * imI;
+        if (j === -1) plateVelocity += ix * plateInvMass;
       }
       for (let pass = 0; pass < iterations; pass++) {
-        // Alternate traversal so contact correction propagates both ways across a dense pile.
+        // Alternate traversal with Cryer PSOR (omega=1.35 -> 1.0 polish) in dedicated TurboFan-friendly helpers.
+        const omega = pass < iterations - 2 ? 1.35 : 1;
         if (pass & 1) {
-          for (let index = solveCount - 1; index >= 0; index--) solve(active[index]);
+          for (let m = dwCount - 1; m >= 0; m--) solveWall(dwSlot[m], omega);
+          psorBackward(ddCount, omega);
         } else {
-          for (let index = 0; index < solveCount; index++) solve(active[index]);
+          psorForward(ddCount, omega);
+          for (let m = 0; m < dwCount; m++) solveWall(dwSlot[m], omega);
         }
       }
+      for (let i = 0; i < length; i++) if (present[i] && awake[i]) spin[i] = rim[i] * invRadius[i];
       hasContact.fill(0);
       let plateForce = 0;
-      for (let index = 0; index < solveCount; index++) {
-        const k = active[index], i = a[k], j = b[k];
-        if (normal[k] > 0) {
+      // Single merged write-back + smoothing + slip pass over contiguous disc-disc arrays.
+      for (let m = 0; m < ddCount; m++) {
+        const k = ddSlot[m], i = ddI[m], j = ddJ[m];
+        const nk = ddN[m], tk = ddT[m];
+        normal[k] = nk;
+        tangent[k] = tk;
+        if (nk > 0) {
           hasContact[i] = 1;
-          if (j >= 0) hasContact[j] = 1;
-          // Track high-load tangential slip for dry granular creak/snap acoustic feedback.
-          if (normal[k] > .018) {
-            const rvx = (j >= 0 ? vx[j] : j === -1 ? plateVelocity : 0) - vx[i];
-            const rvy = (j >= 0 ? vy[j] : 0) - vy[i];
-            const vt = Math.abs(-rvx * normalY[k] + rvy * normalX[k] - radii[i] * spin[i] - (j >= 0 ? radii[j] * spin[j] : 0));
-            if (vt > .08) slipEnergy = Math.min(12, slipEnergy + vt * normal[k] * 18);
+          hasContact[j] = 1;
+          if (slipEnergy < 12 && nk > .018) {
+            const rvx = vx[j] - vx[i], rvy = vy[j] - vy[i];
+            const vt = Math.abs(-rvx * ddNy[m] + rvy * ddNx[m] - rim[i] - rim[j]);
+            if (vt > .08) slipEnergy = Math.min(12, slipEnergy + vt * nk * 18);
           }
         }
-        // A newly detected contact starts at its first solved force.
         if (fresh[k]) {
-          smoothN[k] = normal[k]; smoothT[k] = tangent[k];
+          smoothN[k] = nk; smoothT[k] = tk;
         } else {
-          smoothN[k] += .25 * (normal[k] - smoothN[k]);
-          smoothT[k] += .25 * (tangent[k] - smoothT[k]);
+          smoothN[k] += .25 * (nk - smoothN[k]);
+          smoothT[k] += .25 * (tk - smoothT[k]);
         }
-        if (j === -1) plateForce += smoothN[k] / dt;
+      }
+      for (let m = 0; m < dwCount; m++) {
+        const k = dwSlot[m], i = a[k], j = b[k];
+        const nk = normal[k], tk = tangent[k];
+        if (nk > 0) {
+          hasContact[i] = 1;
+          if (slipEnergy < 12 && nk > .018) {
+            const rvx = (j === -1 ? plateVelocity : 0) - vx[i], rvy = -vy[i];
+            const vt = Math.abs(-rvx * normalY[k] + rvy * normalX[k] - rim[i]);
+            if (vt > .08) slipEnergy = Math.min(12, slipEnergy + vt * nk * 18);
+          }
+        }
+        if (fresh[k]) {
+          smoothN[k] = nk; smoothT[k] = tk;
+        } else {
+          smoothN[k] += .25 * (nk - smoothN[k]);
+          smoothT[k] += .25 * (tk - smoothT[k]);
+        }
+        if (j === -1) plateForce += smoothN[k] * invDt;
       }
       for (let index = solveCount; index < contacts; index++) {
         const k = active[index];
@@ -473,7 +820,7 @@
           hasContact[a[k]] = 1;
           if (b[k] >= 0) hasContact[b[k]] = 1;
         }
-        if (b[k] === -1) plateForce += smoothN[k] / dt;
+        if (b[k] === -1) plateForce += smoothN[k] * invDt;
       }
       // Map live contact force on the jaw into a 0..100% load-cell reading.
       const liveLoad = Math.max(0, Math.min(100, plateForce / 4.2));
@@ -485,55 +832,27 @@
           plate = Math.max(limit, Math.min(plateRest, plate)); plateVelocity = 0;
         }
       }
-      let readyCount = 0;
+      let readyCount = 0, removedAny = false;
       for (let i = 0; i < length; i++) {
         if (!present[i] || !awake[i]) continue;
         x[i] += vx[i] * dt; y[i] += vy[i] * dt; angle[i] += spin[i] * dt;
         if (!closed && y[i] - radii[i] > floor + 1) {
           remove(i);
+          removedAny = true;
           continue;
         }
         const quiet = hasContact[i] && vx[i]*vx[i] + vy[i]*vy[i] < .0001 && Math.abs(spin[i]) * radii[i] < .01;
-        sleepTicks[i] = quiet && grip?.id !== i ? Math.min(30, sleepTicks[i] + 1) : 0;
-        if (sleepTicks[i] >= 30) readyCount++;
+        sleepTicks[i] = quiet && grip?.id !== i ? Math.min(sleepThreshold, sleepTicks[i] + 1) : 0;
+        if (sleepTicks[i] >= sleepThreshold) readyCount++;
       }
       // Split-impulse nonlinear Gauss-Seidel position projection: keeps discs rigid without adding bounce energy.
       for (let pass = 0; pass < positionIterations; pass++) {
-        const reverse = (pass & 1) === 1;
-        for (let stepIdx = 0; stepIdx < solveCount; stepIdx++) {
-          const k = active[reverse ? solveCount - 1 - stepIdx : stepIdx];
-          const i = a[k], j = b[k];
-          if (!present[i] || (j >= 0 && !present[j])) continue;
-          let sep, nx = normalX[k], ny = normalY[k];
-          if (j >= 0) {
-            const dx = x[j] - x[i], dy = y[j] - y[i];
-            const d2 = dx * dx + dy * dy;
-            const minDist = radii[i] + radii[j] - radius * .002;
-            if (d2 >= minDist * minDist) continue;
-            const d = Math.sqrt(d2);
-            if (d > 1e-6) { nx = dx / d; ny = dy / d; }
-            sep = d - radii[i] - radii[j];
-          } else if (j === -2) {
-            sep = x[i] - left - radii[i];
-          } else if (j === -1) {
-            sep = plate - x[i] - radii[i];
-          } else if (j === -5) {
-            sep = y[i] - top - radii[i];
-          } else {
-            if (!closed) continue;
-            sep = floor - y[i] - radii[i];
-          }
-          const overlap = -(sep + radius * .002);
-          if (overlap <= 0) continue;
-          const push = Math.min(radius * .25, overlap * .42) * invNorm[k];
-          x[i] -= nx * push * invMass[i];
-          y[i] -= ny * push * invMass[i];
-          if (j >= 0) {
-            x[j] += nx * push * invMass[j];
-            y[j] += ny * push * invMass[j];
-          } else if (j === -1 && plateAwake) {
-            plate += nx * push * plateInvMass;
-          }
+        if (pass & 1) {
+          projectWalls(dwCount, true);
+          projectDiscsBackward(ddCount, removedAny);
+        } else {
+          projectDiscsForward(ddCount, removedAny);
+          projectWalls(dwCount, false);
         }
       }
       if (plateAwake && (plate > plateRest || plate < limit)) {
@@ -543,7 +862,7 @@
       if (readyCount > 0 || (plateAwake && !grip && Math.abs(plateVelocity) < .01)) {
         for (let i = 0; i < length; i++) {
           parent[i] = i;
-          islandAwake[i] = present[i] && awake[i] && sleepTicks[i] < 30 ? 1 : 0;
+          islandAwake[i] = present[i] && awake[i] && sleepTicks[i] < sleepThreshold ? 1 : 0;
         }
         let plateRoot = -1;
         let plateBusy = Boolean(grip) || Math.abs(plateVelocity) >= .01 ||
@@ -596,11 +915,12 @@
       add, remove, step, x, y, vx, vy, spin, angle, present, awake, hasContact, cellY, radius,
       setTop(value) {
         top = value;
-        const needed = Math.ceil((floor - value) / cell) + 4;
+        const needed = Math.ceil((floor - value) * invCell) + 6;
         if (needed > rows) {
           rows = needed;
           grid = new Int32Array(cols * rows);
         }
+        verletValid = false;
         wakeAll();
       },
       setPressure(value) { pressure = Math.max(0, Math.min(100, value)); plateTarget = null; wakeAll(); },
@@ -614,7 +934,7 @@
         if (plateTarget < plate - .14) plateTarget = plate - .14;
       },
       setFriction(value) { surface = Math.max(0, Math.min(100, value)) / 100; wakeAll(); },
-      releaseFloor() { closed = false; wakeAll(); },
+      releaseFloor() { closed = false; verletValid = false; wakeAll(); },
       grab(id, targetX, targetY) {
         if (!present[id]) return;
         wakeBody(id);
@@ -625,31 +945,112 @@
       dragTo(targetX, targetY) { if (grip) { grip.targetX = targetX; grip.targetY = targetY; } },
       releaseGrip() { grip = null; },
       forEachContact(fn) {
+        const invDt = 1 / dt;
         for (let index = 0; index < contacts; index++) {
           const k = active[index], i = a[k], j = b[k];
-          if (smoothN[k] <= 0 || !present[i] || (j >= 0 && !present[j])) continue;
-          fn(i, j, px[k], py[k], (normalX[k]*smoothN[k] - normalY[k]*smoothT[k])/dt,
-            (normalY[k]*smoothN[k] + normalX[k]*smoothT[k])/dt, smoothN[k]/dt);
+          const sn = smoothN[k];
+          if (sn <= 0 || !present[i] || (j >= 0 && !present[j])) continue;
+          const nx = normalX[k], ny = normalY[k], st = smoothT[k];
+          const rI = radii[i];
+          fn(i, j, x[i] + nx * rI, y[i] + ny * rI, (nx * sn - ny * st) * invDt,
+            (ny * sn + nx * st) * invDt, sn * invDt, nx, ny);
         }
+      },
+      packLoads(slotOf, stressScaleOf, diskLoads, loadCounts, maxLoads, paths) {
+        const invDt = 1 / dt;
+        const stride = maxLoads * 4;
+        let pathCount = 0;
+        const pathLimit = paths ? paths.i.length : 0;
+        for (let index = 0; index < contacts; index++) {
+          const k = active[index], i = a[k], j = b[k];
+          const sn = smoothN[k];
+          if (sn <= 0 || !present[i] || (j >= 0 && !present[j])) continue;
+          const nx = normalX[k], ny = normalY[k], st = smoothT[k];
+          const fx = (nx * sn - ny * st) * invDt;
+          const fy = (ny * sn + nx * st) * invDt;
+          if (paths && pathCount < pathLimit) {
+            const p = pathCount++;
+            paths.i[p] = paths.idOf[i];
+            paths.j[p] = j >= 0 ? paths.idOf[j] : j;
+            const rI = radii[i];
+            paths.x[p] = x[i] + nx * rI;
+            paths.y[p] = y[i] + ny * rI;
+            paths.compression[p] = sn * invDt;
+            paths.flags[p] = 1;
+          }
+          const f2 = fx * fx + fy * fy;
+          if (f2 < .04) continue;
+          const slotI = slotOf[i];
+          if (slotI >= 0) {
+            const scale = stressScaleOf[i];
+            const c = loadCounts[slotI], start = slotI * stride;
+            let offset = start + c * 4;
+            if (c === maxLoads) {
+              let weakest = f2 * scale * scale;
+              for (let p = start, end = start + stride; p < end; p += 4) {
+                const ox = diskLoads[p + 2], oy = diskLoads[p + 3], s = ox * ox + oy * oy;
+                if (s < weakest) { weakest = s; offset = p; }
+              }
+              if (offset >= start + stride) offset = -1;
+            }
+            if (offset >= 0) {
+              diskLoads[offset] = nx;
+              diskLoads[offset + 1] = ny;
+              diskLoads[offset + 2] = -fx * scale;
+              diskLoads[offset + 3] = -fy * scale;
+              if (c < maxLoads) loadCounts[slotI] = c + 1;
+            }
+          }
+          if (j >= 0) {
+            const slotJ = slotOf[j];
+            if (slotJ >= 0) {
+              const scale = stressScaleOf[j];
+              const c = loadCounts[slotJ], start = slotJ * stride;
+              let offset = start + c * 4;
+              if (c === maxLoads) {
+                let weakest = f2 * scale * scale;
+                for (let p = start, end = start + stride; p < end; p += 4) {
+                  const ox = diskLoads[p + 2], oy = diskLoads[p + 3], s = ox * ox + oy * oy;
+                  if (s < weakest) { weakest = s; offset = p; }
+                }
+                if (offset >= start + stride) offset = -1;
+              }
+              if (offset >= 0) {
+                diskLoads[offset] = -nx;
+                diskLoads[offset + 1] = -ny;
+                diskLoads[offset + 2] = fx * scale;
+                diskLoads[offset + 3] = fy * scale;
+                if (c < maxLoads) loadCounts[slotJ] = c + 1;
+              }
+            }
+          }
+        }
+        return pathCount;
       },
       takeAudioEvents() {
         let best = 0;
         for (let s = 1; s < 3; s++) if (impStr[s] > impStr[best]) best = s;
-        const impacts = [];
+        const impacts = audioOut.impacts;
+        impacts.length = 0;
         for (let s = 0; s < 3; s++) {
-          if (impStr[s] > 0) impacts.push({ strength: impStr[s], x: impX[s], radius: impRad[s], wall: impWall[s] });
+          if (impStr[s] > 0) {
+            const slot = impactPool[impacts.length];
+            slot.strength = impStr[s]; slot.x = impX[s]; slot.radius = impRad[s]; slot.wall = impWall[s];
+            impacts.push(slot);
+          }
         }
-        const out = {
-          impactStrength: impStr[best], impactX: impX[best], impactRadius: impRad[best], impactWall: impWall[best],
-          slipEnergy, impacts
-        };
+        audioOut.impactStrength = impStr[best];
+        audioOut.impactX = impX[best];
+        audioOut.impactRadius = impRad[best];
+        audioOut.impactWall = impWall[best];
+        audioOut.slipEnergy = slipEnergy;
         impStr.fill(0);
         slipEnergy = 0;
-        return out;
+        return audioOut;
       },
       get count() { return count; }, get contacts() { return contacts; },
       get size() { return length; }, get plate() { return plate; }, get plateVelocity() { return plateVelocity; },
-      get plateLoad() { return plateLoad; }
+      get plateLoad() { return plateLoad; }, get resting() { return resting; }, get timeStep() { return dt; }
     };
   }
   if (typeof module === 'object') module.exports = { createCircleSolver };

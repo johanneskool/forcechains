@@ -12,7 +12,8 @@ yieldChannel.port1.onmessage = () => {
 };
 const available = [];
 const pointerTargets = [];
-const dt = forceModel.timeStep;
+let dt = forceModel.timeStep;
+let quietLimit = 30;
 let layout = forcePhysicsSnapshot;
 
 function snapshot() {
@@ -41,17 +42,21 @@ function snapshot() {
     values[base + 3] = item ? item.wall : 0;
   }
   values[21] = simulation.plateLoad ?? 0;
-  let offset = headerSize;
-  for (const disk of disks) {
-    const position = disk.body.getPosition(), velocity = disk.body.getLinearVelocity();
-    values[offset] = disk.id;
-    values[offset+1] = position.x;
-    values[offset+2] = position.y;
-    values[offset+3] = velocity.x;
-    values[offset+4] = velocity.y;
-    values[offset+5] = disk.radius;
-    values[offset+6] = disk.angle;
-    offset += diskStride;
+  if (simulation.writeDisks) {
+    simulation.writeDisks(values, headerSize, diskStride);
+  } else {
+    let offset = headerSize;
+    for (const disk of disks) {
+      const position = disk.body.getPosition(), velocity = disk.body.getLinearVelocity();
+      values[offset] = disk.id;
+      values[offset+1] = position.x;
+      values[offset+2] = position.y;
+      values[offset+3] = velocity.x;
+      values[offset+4] = velocity.y;
+      values[offset+5] = disk.radius;
+      values[offset+6] = disk.angle;
+      offset += diskStride;
+    }
   }
   loads.set(simulation.diskLoads.subarray(0, disks.length * simulation.maxLoads * 4));
   counts.set(simulation.loadCounts.subarray(0, disks.length));
@@ -103,7 +108,7 @@ function pump() {
   const now = performance.now();
   debt = Math.min(6 * dt, debt + (now - last) * speed / 1000);
   last = now;
-  const budget = now + 12;
+  const budget = now + (dt > .012 ? 20 : 12);
   const due = Math.floor(debt / dt);
   let stepped = 0;
   while (stepped < due) {
@@ -122,11 +127,12 @@ function pump() {
   }
   if (stepped) {
     needsSnapshot = true;
-    const moving = simulation.push || Math.abs(simulation.piston.getLinearVelocity().x) > .015 ||
-      simulation.disks.some(disk => disk.body.getLinearVelocity().lengthSquared() > .000225 ||
-        Math.abs(disk.body.getAngularVelocity()) * disk.radius > .015 || !simulation.hasContact(disk.index));
+    const moving = simulation.isMoving ? simulation.isMoving()
+      : (simulation.push || Math.abs(simulation.piston.getLinearVelocity().x) > .015 ||
+        simulation.disks.some(disk => disk.body.getLinearVelocity().lengthSquared() > .000225 ||
+          Math.abs(disk.body.getAngularVelocity()) * disk.radius > .015 || !simulation.hasContact(disk.index)));
     quietTicks = moving ? 0 : quietTicks + stepped;
-    if (quietTicks >= 30) {
+    if (quietTicks >= quietLimit) {
       running = false;
       debt = 0;
     }
@@ -151,6 +157,8 @@ self.onmessage = ({ data }) => {
     timer = null;
     layout = forcePhysicsSnapshot.forCapacity(data.options?.capacity || forcePhysicsSnapshot.capacity);
     simulation = forceCircleExperiment.createCircleExperiment(data.options);
+    dt = simulation.timeStep || data.options?.timeStep || forceModel.timeStep;
+    quietLimit = Math.max(8, Math.round(.25 / dt));
     speed = data.speed;
     includeContacts = Boolean(data.options.pathsEnabled);
     simulation.setPaths(includeContacts);

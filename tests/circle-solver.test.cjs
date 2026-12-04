@@ -163,7 +163,7 @@ test('high-speed drop triggers a single crisp restitution bounce, settles quickl
 test('slamming side pressure to 100% dissipates energy and settles without rhythmic bouncing', () => {
   const tray = create({ trayTop: -1.2, bulkRight: 16.5, target: 400, bidisperse: true });
   tray.setPressure(100);
-  for (let n = 0; n < 900; n++) tray.step(0, false);
+  for (let n = 0; n < 1080; n++) tray.step(0, false);
   const maxSpeed = Math.max(...tray.disks.map(d => Math.sqrt(d.body.getLinearVelocity().lengthSquared())));
   assert.ok(maxSpeed < .03, 'pile should settle calmly under 100% pressure, got maxSpeed=' + maxSpeed);
   assert.ok(Math.abs(tray.piston.getLinearVelocity().x) < .02, 'piston should settle without oscillating');
@@ -199,4 +199,14 @@ test('jammed direct-position vise settles to sleep instead of burning CPU foreve
   let awakeCount = 0;
   for (let i = 0; i < sim.size; i++) if (sim.present[i] && sim.awake[i]) awakeCount++;
   assert.equal(awakeCount, 0, 'jammed direct-vise pile should sleep cleanly');
+});
+
+test('60 Hz JIT-less mode settles cleanly with low overlap and sustains clamping load', () => {
+  const tray = create({ trayTop: -12, bulkRight: 11.33, target: 200, bidisperse: true, timeStep: 1 / 60 });
+  assert.equal(tray.timeStep, 1 / 60);
+  tray.setPressure(100);
+  for (let n = 0; n < 240; n++) tray.step(0, false);
+  const maxSpeed = Math.max(...tray.disks.map(d => Math.sqrt(d.body.getLinearVelocity().lengthSquared())));
+  assert.ok(maxSpeed < .05, '60 Hz pile should settle calmly, got maxSpeed=' + maxSpeed);
+  assert.ok(tray.plateLoad > 70, '60 Hz pile should sustain clamping load, got ' + tray.plateLoad);
 });

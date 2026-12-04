@@ -64,12 +64,12 @@ ${color}
     vertex = '#version 300 es\n' + vertex.replace('attribute', 'layout(location=0) in')
       .replace('uniform vec4 rectangle;', `layout(location=1) in vec4 rectangle;
         layout(location=2) in vec3 info;
-        flat out vec3 discInfo;
+        flat out vec4 discInfo;
         flat out int slot;`)
       .replace('varying highp', 'out highp')
-      .replace('point = corner;', 'point = corner; discInfo = vec3(info.x, float(int(info.y) & 31), info.z); slot = int(info.y) >> 5;');
+      .replace('point = corner;', 'point = corner; float a2 = 2. * info.z; discInfo = vec4(info.x, float(int(info.y) & 31), cos(a2), sin(a2)); slot = int(info.y) >> 5;');
     fragment = '#version 300 es\n' + fragment.replace('varying vec2 point;', `in vec2 point;
-        flat in vec3 discInfo;
+        flat in vec4 discInfo;
         flat in int slot;
         out vec4 outputColor;`)
       .replace(/uniform vec4 loads\[\d+\];/, 'uniform highp sampler2D loadTexture;')
@@ -170,8 +170,7 @@ ${color}
         float majorLine = 1. - smoothstep(.008, .022, min(majorCell.x, majorCell.y));
         vec2 minorCell = abs(fract(world * 4. + .5) - .5);
         float minorLine = 1. - smoothstep(.022, .055, min(minorCell.x, minorCell.y));
-        float crossMark = (1. - smoothstep(.010, .024, min(majorCell.x, majorCell.y)))
-          * (1. - smoothstep(.09, .14, max(majorCell.x, majorCell.y)));
+        float crossMark = majorLine * (1. - smoothstep(.09, .14, max(majorCell.x, majorCell.y)));
         vec3 lineTint = mix(vec3(96., 128., 122.) / 255., vec3(42., 54., 50.) / 255., filters.x * .55);
         base = mix(base, lineTint, minorLine * .09 + majorLine * .20 + crossMark * .28);
         // Subtle top-to-bottom optical diffuser rim vignette inside the cell walls.
@@ -186,8 +185,8 @@ ${color}
     const begin = fragment.indexOf('      float coverage');
     const beginStress = fragment.indexOf('      vec2 stress');
     const endStress = fragment.indexOf('      float magnitude');
-    const fieldFragment = fragment.slice(0, begin) + fragment.slice(beginStress, endStress) +
-      'outputColor = vec4(stress, 0., 1.); }';
+    const fieldFragment = fragment.slice(0, begin) + '      if (dot(point, point) > 1.15) discard;\n' +
+      fragment.slice(beginStress, endStress) + 'outputColor = vec4(stress, 0., 1.); }';
     const atlasSample = `
         vec2 tileOrigin = vec2(float(slot % ${columns}), float(slot / ${columns})) * ${tile}.;
         vec2 local = clamp((point * .5 + .5) * ${tile}., vec2(.5), vec2(${tile - .5}));
@@ -195,46 +194,54 @@ ${color}
           texture(stressTexture, (tileOrigin + local) / vec2(${width}., ${height}.)).rg;`;
     const displayFragment = fragment.slice(0, beginStress)
       .replace('(.98 - length(point))', '(1. - length(point))')
-      .replace('uniform vec3 filters;', '')
       .replace('uniform highp sampler2D loadTexture;', `uniform highp sampler2D stressTexture;
+        uniform sampler2D backdropTexture;
+        uniform vec4 camera;
+        uniform vec2 sceneSize;
+        uniform vec3 bounds;
         uniform bool scene;
-        uniform bool lens;
-        ${sceneBackground}`) + `
+        uniform bool lens;`) + `
 ${atlasSample}
         ${color.replace('texture2D(', 'texture(')}
         vec3 light = lens ? sqrt(max(vec3(0.), intensity)) : vec3(0.);
         float radius = length(point);
         float stressCoverage = clamp((.98 - radius) * discInfo.x + .5, 0., 1.);
         if (scene) {
-          vec2 world = worldPoint();
-          vec3 base = trayColor(world);
           float bevel = clamp((radius - .905) / .095, 0., 1.);
-          float worldR = discInfo.x / max(1., camera.x);
-          // Refract the backlit optical bench grid through the polycarbonate body and curved bevel.
-          vec2 refractOffset = point * ((.075 + .36 * bevel * bevel) * worldR);
-          vec3 through = trayColor(world - refractOffset);
+          // Single hardware-bilinear tap into cached optical-bench FBO (zero per-pixel procedural grid ALU).
+          vec2 pxShift = point * ((.075 + .36 * bevel * bevel) * discInfo.x);
+          vec3 through = texture(backdropTexture, (gl_FragCoord.xy + vec2(-pxShift.x, pxShift.y)) / sceneSize).rgb;
           vec3 glass = through * 1.12 + vec3(14., 22., 24.) / 255.;
           if (bevel > 0.) {
             float tilt = bevel * 1.42;
             float nz = cos(tilt);
             vec2 reflected = point * (2. * nz * sin(tilt) / max(.001, radius));
-            float lightBand = (clamp((world.x - .67) / max(.1, bounds.x - .67), 0., 1.) - .5) * .2;
+            float worldX = (gl_FragCoord.x - camera.z) / camera.x;
+            float lightBand = (clamp((worldX - .67) / max(.1, bounds.x - .67), 0., 1.) - .5) * .2;
             vec2 strip = vec2(reflected.x + .32 * reflected.y + .48 + lightBand, reflected.y + .55);
             vec2 bounce = reflected - vec2(.35,.67);
+            float f1 = 1. - nz;
+            float f2 = f1 * f1;
             float brightness = 30. + 178. * exp(-dot(strip*strip, vec2(47.62,2.273)))
-              + 76. * exp(-dot(bounce*bounce,vec2(5.,12.5))) + 58. * (.04 + .96 * pow(1.-nz,5.));
+              + 76. * exp(-dot(bounce*bounce,vec2(5.,12.5))) + 58. * (.04 + .96 * f2 * f2 * f1);
             vec3 rimColor = (vec3(brightness) + vec3(4.,44.,36.) * bevel*(1.-bevel)) / 255.;
             glass = mix(glass, rimColor, .35 + .65 * sqrt(bevel));
           }
-          float ca = cos(discInfo.z), sa = sin(discInfo.z);
-          vec2 local = vec2(ca * point.x + sa * point.y, -sa * point.x + ca * point.y);
-          float grain = .014 * (local.x * local.x - local.y * local.y) / max(.001, dot(local, local))
-            * smoothstep(.2, .9, radius);
+          // Double-angle identity with cos(2a)/sin(2a) hoisted to vertex shader: zero per-pixel trig.
+          vec2 p2 = point * point;
+          float grain = .014 * ((p2.x - p2.y) * discInfo.z + 2. * point.x * point.y * discInfo.w)
+            / max(.001, p2.x + p2.y) * smoothstep(.2, .9, radius);
           // Subtle inner caustic rim so unstressed translucent discs pop crisply against the stage.
           float innerRim = smoothstep(.78, .96, radius) * (1. - bevel) * .065;
           vec3 body = glass + grain + vec3(innerRim * .85, innerRim, innerRim * 1.05);
           body += light * stressCoverage * (1. - body);
-          outputColor = vec4(mix(base, body, coverage), 1.);
+          // Skip unrefracted backdrop tap on the ~90% opaque interior fragments.
+          if (coverage < 1.) {
+            vec3 bg = texelFetch(backdropTexture, clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(sceneSize) - 1), 0).rgb;
+            outputColor = vec4(mix(bg, body, coverage), 1.);
+          } else {
+            outputColor = vec4(body, 1.);
+          }
         } else {
           outputColor = vec4(stressCoverage * light, 1.);
         }
@@ -301,17 +308,23 @@ ${atlasSample}
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 28, 16);
     gl.vertexAttribDivisor(2, 1);
-    if (directReady) bindSpectrum(direct);
+    if (directReady) {
+      bindSpectrum(direct);
+      gl.uniform1i(gl.getUniformLocation(direct, 'backdropTexture'), 3);
+    }
     bindSpectrum(display);
     gl.uniform1i(gl.getUniformLocation(display, 'stressTexture'), 1);
-    function sceneUniforms(p) {
-      return ['camera','sceneSize','bounds','filters'].map(name => gl.getUniformLocation(p, name));
+    gl.uniform1i(gl.getUniformLocation(display, 'backdropTexture'), 3);
+    function sceneUniforms(p, includeFilters = false) {
+      const names = includeFilters ? ['camera', 'sceneSize', 'bounds', 'filters'] : ['camera', 'sceneSize', 'bounds'];
+      return names.map(name => gl.getUniformLocation(p, name));
     }
     return {
       field, display, direct: directReady ? direct : null, vao, quad, texture, framebuffer, width, height, tile, columns,
       scene: backgroundReady ? {
         program: background, vao: gl.createVertexArray(),
-        backgroundUniforms: sceneUniforms(background), displayUniforms: sceneUniforms(display)
+        backgroundUniforms: sceneUniforms(background, true), displayUniforms: sceneUniforms(display),
+        fbo: gl.createFramebuffer(), texture: null, w: 0, h: 0, key: ''
       } : null,
       directUniforms: directReady ? {
         scene: gl.getUniformLocation(direct, 'scene'),
@@ -340,8 +353,10 @@ ${atlasSample}
       screenFragments += Math.PI * disk.radius * disk.radius * pixelsPerArea;
       const start = slot * maxLoads * 4;
       let changed = loads !== atlas.previousCounts[slot];
-      for (let i = start; i < start + loads * 4; i++) {
-        changed ||= Math.abs(diskLoads[i] - atlas.previousLoads[i]) > .02;
+      if (!changed) {
+        for (let i = start; i < start + loads * 4; i++) {
+          if (Math.abs(diskLoads[i] - atlas.previousLoads[i]) > .02) { changed = true; break; }
+        }
       }
       if (!changed) continue;
       if (!moving && !forceAtlas && atlas.direct && count >= 192) {
@@ -417,10 +432,39 @@ ${atlasSample}
     forceAtlas = scene?.mode === 'Atlas';
     const atlasMode = atlas && (!lens || ((scene?.mode !== 'Direct' || !atlas.direct) && updateAtlas(experiment, sx * sy * resolution * resolution, scene?.moving)));
     if (sceneActive) {
-      gl.useProgram(atlas.scene.program);
-      gl.bindVertexArray(atlas.scene.vao);
-      setSceneUniforms(atlas.scene.backgroundUniforms);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      const sc = atlas.scene;
+      if (sc.w !== pixelWidth || sc.h !== pixelHeight) {
+        if (sc.texture) gl.deleteTexture(sc.texture);
+        gl.activeTexture(gl.TEXTURE3);
+        sc.texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, sc.texture);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, pixelWidth, pixelHeight);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sc.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sc.texture, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.activeTexture(gl.TEXTURE0);
+        sc.w = pixelWidth; sc.h = pixelHeight; sc.key = '';
+      }
+      const bgBase = lens ? filters.baseline : .85;
+      const nextKey = `${pixelWidth},${pixelHeight},${(sx*resolution).toFixed(3)},${(sy*resolution).toFixed(3)},${(ox*resolution).toFixed(2)},${(oy*resolution).toFixed(2)},${scene.right.toFixed(4)},${scene.floor.toFixed(3)},${(scene.top ?? -1e4).toFixed(3)},${bgBase.toFixed(4)}`;
+      if (nextKey !== sc.key) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sc.fbo);
+        gl.useProgram(sc.program);
+        gl.bindVertexArray(sc.vao);
+        setSceneUniforms(sc.backgroundUniforms);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        sc.key = nextKey;
+      }
+      // Hardware DMA blit of cached polariscope diffuser backdrop: zero fragment shader cost per frame.
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sc.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(0, 0, pixelWidth, pixelHeight, 0, 0, pixelWidth, pixelHeight, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
     } else gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(atlasMode ? atlas.display : atlas?.direct || program);
     if (atlasMode || atlas?.direct) {
@@ -458,12 +502,14 @@ ${atlasSample}
         if (disk.hidden) continue;
         const count = loadCounts[disk.slot];
         if (!sceneActive && !count && filters.baseline < .002) continue;
-        const {x,y} = disk.body.getPosition();
+        const {x,y} = disk.position || disk.body.getPosition();
         const r = disk.radius;
         const src = disk.slot * maxLoads * 4;
         const left = 2*(x*sx+ox)/width-1;
         const top = 1-2*(y*sy+oy)/height;
         const rx = 2*r*sx/width, ry = -2*r*sy/height;
+        const arx = rx < 0 ? -rx : rx, ary = ry < 0 ? -ry : ry;
+        if (left + arx < -1 || left - arx > 1 || top + ary < -1 || top - ary > 1) continue;
         const pixelRadius = Math.min(sx,sy)*r*resolution;
         if (batch) {
           const offset = slot++ * 7;
@@ -504,7 +550,12 @@ ${atlasSample}
       gl.deleteProgram(atlas.field);
       gl.deleteProgram(atlas.display);
       if (atlas.direct) gl.deleteProgram(atlas.direct);
-      if (atlas.scene) { gl.deleteProgram(atlas.scene.program); gl.deleteVertexArray(atlas.scene.vao); }
+      if (atlas.scene) {
+        gl.deleteProgram(atlas.scene.program);
+        gl.deleteVertexArray(atlas.scene.vao);
+        if (atlas.scene.texture) gl.deleteTexture(atlas.scene.texture);
+        if (atlas.scene.fbo) gl.deleteFramebuffer(atlas.scene.fbo);
+      }
       gl.deleteVertexArray(atlas.vao);
       gl.deleteBuffer(atlas.quad);
       gl.deleteTexture(atlas.texture);

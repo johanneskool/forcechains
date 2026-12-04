@@ -1,7 +1,12 @@
 /* global forceModel, forceOptics, forcePaths, forceAudio */
 const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
 const query = new URLSearchParams(location.search);
-let targetDiscs = Math.max(20, Math.min(10000, Math.round(Number(query.get('discs'))) || 800));
+// Detect JIT-less hardened browsers (e.g. GrapheneOS Vanadium, Lockdown Mode) and compact phone viewports.
+const jitless = typeof WebAssembly === 'undefined';
+const compactScreen = Math.min(innerWidth, innerHeight) < 620;
+const defaultDiscs = jitless ? (compactScreen ? 200 : 360) : (compactScreen ? 400 : 800);
+const physicsTimeStep = jitless ? 1 / 60 : timeStep;
+let targetDiscs = Math.max(20, Math.min(10000, Math.round(Number(query.get('discs'))) || defaultDiscs));
 let trayCapacity = Math.ceil(Math.max(maxDiscs, targetDiscs + 40) / 16) * 16;
 const meterEl = document.querySelector('#worker-meter');
 const meterRequested = query.get('meter') === '1';
@@ -60,7 +65,7 @@ const opticsCircularButton = document.querySelector('#optics-circular');
 const controlsMenu = document.querySelector('#controls-menu');
 const readout = document.querySelector('.readout');
 const topTools = document.querySelector('.top-tools');
-const archLayout = { top: -11, right: chamber.right, target: 800 };
+const archLayout = { top: -11, right: chamber.right, target: Math.min(800, defaultDiscs) };
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
 let archJamTick = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
@@ -156,7 +161,7 @@ function requestFrame(redrawBoard = true) {
 function resize(fresh = false) {
   const rect = boardRect = board.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
-  ratio = Math.min(devicePixelRatio || 1, 2.5);
+  ratio = Math.min(devicePixelRatio || 1, compactScreen || jitless ? 1.75 : 2.5);
   const newWidth = Math.round(rect.width * ratio);
   const newHeight = Math.round(rect.height * ratio);
   const floorInset = Math.max(10, rect.bottom - readout.getBoundingClientRect().top + 8) * ratio;
@@ -249,7 +254,7 @@ function workerUpdated(result) {
       meterStart = now;
       meterTick = tick;
     } else if (now - meterStart >= 350) {
-      const speed = (tick - meterTick) * timeStep * 1000 / (now - meterStart);
+      const speed = (tick - meterTick) * (experiment.timeStep || physicsTimeStep) * 1000 / (now - meterStart);
       meter.textContent = speed.toFixed(2) + '× physics · ' + Math.round(experiment.debt * 1000) + ' ms clock debt';
       meterStart = now;
       meterTick = tick;
@@ -293,7 +298,7 @@ function reset(demo = false) {
     stage.classList?.toggle('gpu-scene', gpuScene);
   }
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity,
-    speed: timeMultiplier, pathsEnabled, bidisperse };
+    speed: timeMultiplier, pathsEnabled, bidisperse, timeStep: physicsTimeStep };
   const makeFallback = () => {
     experiment = forceCircleExperiment.createCircleExperiment(options);
     experiment.setPaths(pathsEnabled);
@@ -781,9 +786,10 @@ function render(now) {
     const before = experiment.disks.length;
     let stepsRun = 0;
     // Carry unpaid fixed steps into the next active frame.
-    accumulator = Math.min(8 * timeStep, accumulator + elapsed * timeMultiplier);
+    const stepDt = experiment.timeStep || physicsTimeStep;
+    accumulator = Math.min(8 * stepDt, accumulator + elapsed * timeMultiplier);
     const budget = Math.min(12, Math.max(5, frameInterval * .65));
-    const steps = Math.min(Math.floor(accumulator / timeStep),
+    const steps = Math.min(Math.floor(accumulator / stepDt),
       Math.max(1, Math.floor(budget / estimatedTickMs)), experiment.push ? 8 : framesLeft);
     const started = performance.now();
     const deadline = started + budget;
@@ -793,7 +799,7 @@ function render(now) {
       experiment.step(0, sample);
       stepsRun++;
       localTick++;
-      accumulator -= timeStep;
+      accumulator -= stepDt;
       if (framesLeft > 0) framesLeft--;
       if (sample || performance.now() >= deadline) break;
     }
@@ -1246,7 +1252,7 @@ for (const btn of scaleButtons) {
     if (!meter) meterEl.hidden = true;
     syncScaleButtons();
     const url = new URL(location.href);
-    if (next === 800) url.searchParams.delete('discs');
+    if (next === defaultDiscs) url.searchParams.delete('discs');
     else url.searchParams.set('discs', String(next));
     history.replaceState(null, '', url);
     reset(false);

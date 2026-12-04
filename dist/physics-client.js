@@ -13,7 +13,13 @@ function createThreadedCircleExperiment(options, updated, failed) {
   const flags = new Uint8Array(layout.maxContacts).fill(1);
   let snapshot, previousBuffer, contacts = 0, push = null, floorClosed = true, running = true;
   let tick = 0, debt = 0;
+  const impactPool = [
+    { strength: 0, x: 0, radius: .5, wall: 0 },
+    { strength: 0, x: 0, radius: .5, wall: 0 },
+    { strength: 0, x: 0, radius: .5, wall: 0 }
+  ];
   const audioEvents = { slipEnergy: 0, impacts: [] };
+  const audioOut = { slipEnergy: 0, impacts: [] };
   let platePosition = options.bulkRight - forceModel.pistonHalfWidth;
   let plateVelocity = 0, plateLoad = 0;
   const platePoint = { x: platePosition, y: 0 }, plateMotion = { x: 0, y: 0 };
@@ -35,16 +41,19 @@ function createThreadedCircleExperiment(options, updated, failed) {
     for (let s = 0; s < 3; s++) {
       const base = 9 + s * 4;
       if (values[base] > 0) {
-        audioEvents.impacts.push({ strength: values[base], x: values[base + 1], radius: values[base + 2], wall: values[base + 3] });
+        const slot = impactPool[audioEvents.impacts.length];
+        slot.strength = values[base]; slot.x = values[base + 1]; slot.radius = values[base + 2]; slot.wall = values[base + 3];
+        audioEvents.impacts.push(slot);
       }
     }
     plateLoad = values[21];
     frameStamp++;
-    disks.length = count;
+    const prevLen = disks.length;
+    if (prevLen > count) disks.length = count;
     let offset = layout.headerSize;
     for (let slot = 0; slot < count; slot++) {
       const id = values[offset];
-      let disk = byId.get(id);
+      let disk = slot < prevLen && disks[slot].id === id ? disks[slot] : byId.get(id);
       if (!disk) {
         const position = { x: 0, y: 0 };
         const velocity = { x: 0, y: 0, lengthSquared() { return this.x*this.x + this.y*this.y; } };
@@ -85,6 +94,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
   worker.postMessage({ type: 'initialize', generation, options, speed: options.speed, buffers }, buffers);
   return {
     threaded: true, disks, homeRight: options.bulkRight, maxLoads: layout.maxLoads,
+    timeStep: options.timeStep || forceModel.timeStep,
     contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contacts; } },
     piston: {
       getPosition() { platePoint.x = platePosition; return platePoint; },
@@ -109,10 +119,12 @@ function createThreadedCircleExperiment(options, updated, failed) {
     releaseGrip(time) { push = null; send('release', { time }); },
     setPaths(enabled) { send('paths', { enabled }); },
     takeAudioEvents() {
-      const copy = { slipEnergy: audioEvents.slipEnergy, impacts: audioEvents.impacts.slice() };
+      audioOut.slipEnergy = audioEvents.slipEnergy;
+      audioOut.impacts.length = 0;
+      for (let s = 0; s < audioEvents.impacts.length; s++) audioOut.impacts.push(audioEvents.impacts[s]);
       audioEvents.slipEnergy = 0;
       audioEvents.impacts.length = 0;
-      return copy;
+      return audioOut;
     },
     dispose() { worker.terminate(); },
     get diskLoads() { return snapshot?.loads ?? blankLoads; },

@@ -1,6 +1,6 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep }) {
     const { chamber, pistonHalfWidth, maxDiscs } = root.forceModel;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
     const maxLoads = 16;
@@ -10,14 +10,19 @@
     const rows = Math.ceil(target / columns);
     const radius = Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
-      capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius
+      capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius,
+      timeStep: timeStep || root.forceModel.timeStep || 1 / 120
     });
     const disks = [], byId = new Array(capacity);
+    const slotOf = new Int32Array(capacity).fill(-1);
+    const idOf = new Int32Array(capacity);
+    const stressScaleOf = new Float32Array(capacity);
     const diskLoads = new Float32Array(capacity * maxLoads * 4);
     const loadCounts = new Uint8Array(capacity);
     const i = new Int32Array(capacity * 4), j = new Int32Array(i.length);
     const x = new Float64Array(i.length), y = new Float64Array(i.length);
     const compression = new Float64Array(i.length), flags = new Uint8Array(i.length);
+    const pathBuffers = { idOf, i, j, x, y, compression, flags };
     let nextId = 0, contactCount = 0, push = null, floorClosed = true, pathsEnabled = true;
 
     function add(px, py) {
@@ -37,12 +42,18 @@
         getAngularVelocity() { return solver.spin[index]; },
         isAwake() { return Boolean(solver.awake[index]); }
       };
+      const id = nextId++;
+      const slot = disks.length;
+      const stressScale = -2 / (Math.PI * actualRadius);
       const disk = {
-        id: nextId++, index, slot: disks.length, radius: actualRadius, body,
-        stressScale: -2 / (Math.PI * actualRadius), get angle() { return solver.angle[index]; }
+        id, index, slot, radius: actualRadius, body,
+        stressScale, get angle() { return solver.angle[index]; }
       };
       disks.push(disk);
       byId[index] = disk;
+      slotOf[index] = slot;
+      idOf[index] = id;
+      stressScaleOf[index] = stressScale;
       return disk;
     }
 
@@ -51,59 +62,24 @@
       add(chamber.left + radius * (1.03 + 1.97*column + .985*(row%2)),
         chamber.floor - radius * (.985 + 1.707*row));
     }
-    for (let n = 0; n < 75; n++) solver.step();
+    const warmupSteps = Math.max(20, Math.round(75 * (1 / 120) / solver.timeStep));
+    for (let n = 0; n < warmupSteps; n++) solver.step();
     solver.takeAudioEvents();
 
-    function pack(disk, px, py, fx, fy) {
-      if (!disk) return;
-      const scale = disk.stressScale;
-      const slot = disk.slot, count = loadCounts[slot];
-      const start = slot * maxLoads * 4;
-      let offset = start + count * 4;
-      if (count === maxLoads) {
-        let weakest = (fx*fx + fy*fy) * scale * scale;
-        for (let k = start; k < start + maxLoads * 4; k += 4) {
-          const oldX = diskLoads[k+2], oldY = diskLoads[k+3], strength = oldX*oldX + oldY*oldY;
-          if (strength < weakest) { weakest = strength; offset = k; }
-        }
-        if (offset >= start + maxLoads * 4) return;
-      }
-      const dx = px - solver.x[disk.index], dy = py - solver.y[disk.index];
-      const length = Math.sqrt(dx*dx + dy*dy);
-      if (length < .0001) return;
-      diskLoads[offset] = dx / length;
-      diskLoads[offset+1] = dy / length;
-      diskLoads[offset+2] = fx * scale;
-      diskLoads[offset+3] = fy * scale;
-      if (count < maxLoads) loadCounts[slot]++;
-    }
-
-    function record(a, b, px, py, fx, fy, force) {
-      const first = byId[a], second = b >= 0 ? byId[b] : null;
-      if (pathsEnabled && contactCount < i.length) {
-        const k = contactCount++;
-        i[k] = first.id; j[k] = second?.id ?? b;
-        x[k] = px; y[k] = py; compression[k] = force; flags[k] = 1;
-      }
-      if (fx*fx + fy*fy >= .04) {
-        pack(first, px, py, -fx, -fy);
-        pack(second, px, py, fx, fy);
-      }
-    }
-
     function refreshLoads() {
-      contactCount = 0;
       loadCounts.fill(0);
-      solver.forEachContact(record);
+      contactCount = solver.packLoads(slotOf, stressScaleOf, diskLoads, loadCounts, maxLoads, pathsEnabled ? pathBuffers : null);
     }
 
     function detach(disk) {
       if (push?.disk === disk) push = null;
       byId[disk.index] = null;
+      slotOf[disk.index] = -1;
       const last = disks.pop();
       if (last !== disk) {
         disks[disk.slot] = last;
         last.slot = disk.slot;
+        slotOf[last.index] = last.slot;
       }
     }
 
@@ -150,7 +126,35 @@
       dragTo(point) { solver.dragTo(point.x, point.y); },
       releaseGrip() { solver.releaseGrip(); push = null; },
       takeAudioEvents: solver.takeAudioEvents,
+      writeDisks(values, startOffset, stride) {
+        const sx = solver.x, sy = solver.y, svx = solver.vx, svy = solver.vy, sang = solver.angle;
+        let offset = startOffset;
+        for (let k = 0, n = disks.length; k < n; k++) {
+          const d = disks[k], idx = d.index;
+          values[offset] = d.id;
+          values[offset + 1] = sx[idx];
+          values[offset + 2] = sy[idx];
+          values[offset + 3] = svx[idx];
+          values[offset + 4] = svy[idx];
+          values[offset + 5] = d.radius;
+          values[offset + 6] = sang[idx];
+          offset += stride;
+        }
+      },
+      isMoving() {
+        if (push) return true;
+        if (solver.resting) return false;
+        if (Math.abs(solver.plateVelocity) > .015) return true;
+        const svx = solver.vx, svy = solver.vy, ssp = solver.spin, shc = solver.hasContact;
+        for (let k = 0, n = disks.length; k < n; k++) {
+          const d = disks[k], idx = d.index;
+          const vx = svx[idx], vy = svy[idx];
+          if (vx * vx + vy * vy > .000225 || Math.abs(ssp[idx]) * d.radius > .015 || !shc[idx]) return true;
+        }
+        return false;
+      },
       get plateLoad() { return solver.plateLoad; },
+      get timeStep() { return solver.timeStep; },
       get push() { return push; }, get floorClosed() { return floorClosed; }
     };
   }
