@@ -1,0 +1,1269 @@
+/* global forceModel, forceOptics, forcePaths, forceAudio */
+const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
+const query = new URLSearchParams(location.search);
+let targetDiscs = Math.max(20, Math.min(10000, Math.round(Number(query.get('discs'))) || 800));
+let trayCapacity = Math.ceil(Math.max(maxDiscs, targetDiscs + 40) / 16) * 16;
+const meterEl = document.querySelector('#worker-meter');
+const meterRequested = query.get('meter') === '1';
+let meter = meterRequested || targetDiscs > 2000 ? meterEl : null;
+let meterStart, meterTick;
+const board = document.querySelector('#board');
+const ctx = board.getContext('2d');
+const opticalLayer = document.querySelector('#optical-layer');
+let renderGpuOptics = createGpuOptics(opticalLayer, trayCapacity);
+const stage = document.querySelector('.experiment');
+let gpuScene = Boolean(renderGpuOptics?.drawsScene);
+stage.classList?.toggle('gpu-scene', gpuScene);
+const sceneOptions = { right: 0, floor: chamber.floor, lens: true };
+const texture = document.createElement('canvas');
+const textureSize = 64;
+const motionSizes = [14, 20, 28, 36];
+let motionLevel = 1;
+let refinementIndex = 0;
+const removeHoldMs = 650;
+const dragSlop = 8;
+let opticsInterval = 1000 / 30;
+let frameInterval = 1000 / 60;
+const atlasColumns = 24;
+let tileOwners = new Array(trayCapacity);
+let tileSizes = new Uint8Array(trayCapacity);
+const cpuStress = new WeakMap();
+let stressRevision = 0;
+let opticsDirty = true;
+let boardDirty = true;
+let previousOpticalMotion;
+let lastOpticsAt = -Infinity;
+
+
+const exposure = texture.getContext('2d');
+const image = exposure.createImageData(textureSize, textureSize);
+const motionImages = motionSizes.map(size => exposure.createImageData(size, size));
+const lensButton = document.querySelector('#lens');
+const pathsButton = document.querySelector('#paths');
+const pathCaption = document.querySelector('#path-caption');
+let pathsEnabled = false;
+let pathSnapshot;
+let lastPathsAt = -Infinity;
+const count = document.querySelector('#count');
+const floorButton = document.querySelector('#floor');
+const dropButton = document.querySelector('#drop');
+const pushButton = document.querySelector('#push');
+const liftButton = document.querySelector('#lift');
+const hint = document.querySelector('#hint');
+const resetButton = document.querySelector('#reset');
+const archButton = document.querySelector('#arch');
+const soundButton = document.querySelector('#sound');
+const grainMixedButton = document.querySelector('#grain-mixed');
+const grainUniformButton = document.querySelector('#grain-uniform');
+const opticsPlaneButton = document.querySelector('#optics-plane');
+const opticsCircularButton = document.querySelector('#optics-circular');
+const controlsMenu = document.querySelector('#controls-menu');
+const readout = document.querySelector('.readout');
+const topTools = document.querySelector('.top-tools');
+const archLayout = { top: -11, right: chamber.right, target: 800 };
+const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
+let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
+let archJamTick = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
+let lastPistonX = Infinity;
+try {
+  hint.classList.toggle('dismissed', localStorage.getItem('force-chains-hint') === 'seen');
+} catch { /* Storage is optional. */ }
+let pushMode = true;
+const filterAngle = document.querySelector('#filter-angle');
+const angleValue = document.querySelector('#angle-value');
+let filters;
+const pressure = document.querySelector('#pressure');
+const pressureValue = document.querySelector('#pressure-value');
+const friction = document.querySelector('#friction');
+const frictionValue = document.querySelector('#friction-value');
+const tempo = document.querySelector('#tempo');
+const tempoValue = document.querySelector('#tempo-value');
+const notice = document.querySelector('#notice');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let lens = true;
+let experiment;
+let selected;
+let gesture;
+let floating = [];
+let scale, scaleX, offsetX, offsetY, trayTop, trayRight, housingRight, topToolsOffset = 58;
+let preferredCssScale;
+let trayPattern, pistonPaint, pistonGlowPaint, leftJawPaint, rightPostPaint;
+let archPulled = 0;
+let framesLeft;
+let accumulator = 0;
+let estimatedTickMs = 1;
+let quietTicks = 0;
+let boardRect;
+let lastFrame = 0;
+let scheduled = false;
+let ratio = 1;
+let timeMultiplier = 1;
+
+function syncSlider(input) {
+  input.style.setProperty('--attr-min', input.min || '0');
+  input.style.setProperty('--attr-max', input.max || '100');
+  input.style.setProperty('--control-value', input.value);
+}
+
+function panAt(x) {
+  const span = Math.max(.1, trayRight - chamber.left);
+  return Math.max(-1, Math.min(1, ((x - chamber.left) / span) * 2 - 1));
+}
+
+function sampleAudioTelemetry() {
+  if (!audio?.enabled || !experiment) return;
+  const events = experiment.takeAudioEvents?.() ?? null;
+  const disks = experiment.disks;
+  const total = disks.length;
+  if (!total || !simulationMoving()) {
+    audio.updateFlow(0, 0, null, 0);
+    return;
+  }
+  let moving = 0, speedSum = 0;
+  for (let i = 0; i < total; i++) {
+    const disk = disks[i];
+    if (disk.hidden) continue;
+    const v = disk.body.getLinearVelocity();
+    const speed = Math.sqrt(v.x * v.x + v.y * v.y);
+    if (speed > .09) {
+      moving++;
+      speedSum += speed;
+    }
+  }
+  audio.updateFlow(moving ? speedSum / moving : 0, moving, events, panAt);
+}
+
+function updateCount() {
+  if (experiment?.threaded && !hasSnapshot) {
+    count.textContent = '';
+    count.dataset.count = '';
+    return;
+  }
+  let size = 0;
+  for (const disk of experiment.disks) if (!disk.hidden) size++;
+  count.dataset.count = size;
+  count.textContent = size.toLocaleString('en') + (size === 1 ? ' disc' : ' discs');
+}
+
+function requestFrame(redrawBoard = true) {
+  boardDirty ||= redrawBoard;
+  if (!scheduled) {
+    scheduled = true;
+    requestAnimationFrame(render);
+  }
+}
+
+function resize(fresh = false) {
+  const rect = boardRect = board.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  ratio = Math.min(devicePixelRatio || 1, 2.5);
+  const newWidth = Math.round(rect.width * ratio);
+  const newHeight = Math.round(rect.height * ratio);
+  const floorInset = Math.max(10, rect.bottom - readout.getBoundingClientRect().top + 8) * ratio;
+  topToolsOffset = Math.max(44, topTools.getBoundingClientRect().bottom - rect.top + 24);
+  if (!fresh && scale && board.width === newWidth && board.height === newHeight) return;
+  if (board.width !== newWidth) board.width = newWidth;
+  if (board.height !== newHeight) board.height = newHeight;
+  if (fresh) preferredCssScale = undefined;
+  const previous = fresh ? null : experiment;
+
+  let occupiedTop = chamber.floor - height;
+  let occupiedRight = previous?.homeRight ?? chamber.right;
+  for (const disk of previous?.disks || []) {
+    const pos = disk.body.getPosition();
+    occupiedTop = Math.min(occupiedTop, pos.y - disk.radius - .03);
+    occupiedRight = Math.max(occupiedRight, pos.x + disk.radius + .03);
+  }
+  if (showingArchDemo) {
+    occupiedTop = Math.min(archLayout.top, occupiedTop);
+    occupiedRight = archLayout.right;
+  }
+  const leftMargin = Math.round(14 * ratio);
+  const rightBay = Math.round(Math.min(48, Math.max(28, rect.width * .055)) * ratio);
+  const usableWidth = Math.max(1, newWidth - leftMargin - rightBay);
+  const fit = Math.min(usableWidth / (occupiedRight - chamber.left),
+    Math.max(1, newHeight - floorInset) / (chamber.floor - occupiedTop));
+  preferredCssScale ??= fit / ratio;
+  scaleX = scale = Math.min(preferredCssScale * ratio, fit);
+  const sideInset = showingArchDemo
+    ? Math.max(leftMargin, (newWidth - (archLayout.right - chamber.left) * scaleX - rightBay * .5) / 2)
+    : leftMargin;
+  offsetX = sideInset - chamber.left * scaleX;
+  offsetY = board.height - floorInset - chamber.floor * scale;
+  trayTop = showingArchDemo ? archLayout.top : -offsetY / scale;
+  trayRight = showingArchDemo ? archLayout.right : chamber.left + usableWidth / scale;
+  housingRight = trayRight + rightBay / scale;
+  leftJawPaint = rightPostPaint = null;
+  if (previous?.setTrayBounds(trayTop, trayRight)) {
+    quietTicks = 0;
+    framesLeft = Math.max(framesLeft, 420);
+  }
+  pathSnapshot = null;
+  stressRevision++;
+  opticsDirty = true;
+  requestFrame();
+}
+
+function simulationMoving() {
+  return experiment.threaded ? experiment.running : Boolean(framesLeft || experiment.push);
+}
+
+function overlaysMoving() {
+  const x = experiment.piston.getPosition().x;
+  return !gpuScene || Math.abs(x - lastPistonX) > 1e-4 || pathsEnabled ||
+    Boolean(floating.length || (selected && (gesture?.mode !== 'push' || !gesture.moved)));
+}
+
+function syncViseLoad() {
+  if (!directVise || !experiment) return false;
+  const level = Math.max(0, Math.min(100, Math.round(experiment.plateLoad ?? 0)));
+  const previous = Number(pressure.value);
+  if (level === previous) return false;
+  if (gesture?.mode === 'pressure' && ((level === 0 && previous !== 0) || (level === 100 && previous !== 100) ||
+      (previous < 50 && level >= 50) || (previous > 50 && level <= 50))) {
+    vibrate(6);
+    audio?.detent(level);
+  }
+  pressure.value = level;
+  syncSlider(pressure);
+  pressureValue.textContent = level + '%';
+  return true;
+}
+
+function workerUpdated(result) {
+  if (result?.full) {
+    notice.textContent = 'Tray full. Remove a disc first.';
+    notice.hidden = false;
+    return;
+  }
+  hasSnapshot = true;
+  const loadChanged = syncViseLoad();
+  sampleAudioTelemetry();
+  if (meter && experiment.threaded) {
+    meter.hidden = false;
+    const now = performance.now(), tick = experiment.tick;
+    if (!experiment.running) {
+      meter.textContent = 'Physics resting';
+      meterStart = undefined;
+    } else if (meterStart === undefined) {
+      meterStart = now;
+      meterTick = tick;
+    } else if (now - meterStart >= 350) {
+      const speed = (tick - meterTick) * timeStep * 1000 / (now - meterStart);
+      meter.textContent = speed.toFixed(2) + '× physics · ' + Math.round(experiment.debt * 1000) + ' ms clock debt';
+      meterStart = now;
+      meterTick = tick;
+    }
+  }
+  if (selected && !experiment.disks.includes(selected)) selected = null;
+  stressRevision++;
+  opticsDirty = true;
+  if (Number(count.dataset.count) !== experiment.disks.length) {
+    refinementIndex = 0;
+    pathSnapshot = null;
+    updateCount();
+  }
+  maybeOpenArchFloor();
+  requestFrame(overlaysMoving() || loadChanged);
+}
+
+function reset(demo = false) {
+  showingArchDemo = demo;
+  hasSnapshot = false;
+  directVise = false;
+  if (gesture && board.hasPointerCapture(gesture.pointer)) board.releasePointerCapture(gesture.pointer);
+  archJamTick = null;
+  archPulled = 0;
+  localTick = 0;
+  floorOpenedAt = null;
+  lastPlateTap = -Infinity;
+  pathSnapshot = null;
+  resize(true);
+  experiment?.dispose?.();
+  meterStart = undefined;
+  const target = demo ? archLayout.target : targetDiscs;
+  const neededCapacity = Math.ceil(Math.max(maxDiscs, target + 40) / 16) * 16;
+  if (neededCapacity > trayCapacity) {
+    renderGpuOptics?.dispose?.();
+    trayCapacity = neededCapacity;
+    tileOwners = new Array(trayCapacity);
+    tileSizes = new Uint8Array(trayCapacity);
+    renderGpuOptics = createGpuOptics(opticalLayer, trayCapacity);
+    gpuScene = Boolean(renderGpuOptics?.drawsScene);
+    stage.classList?.toggle('gpu-scene', gpuScene);
+  }
+  const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity,
+    speed: timeMultiplier, pathsEnabled, bidisperse };
+  const makeFallback = () => {
+    experiment = forceCircleExperiment.createCircleExperiment(options);
+    experiment.setPaths(pathsEnabled);
+    framesLeft = 420;
+  };
+  if (typeof Worker !== 'undefined') {
+    try {
+      experiment = createThreadedCircleExperiment(options, workerUpdated, () => {
+        makeFallback();
+        workerUpdated();
+      });
+    } catch {
+      makeFallback();
+    }
+  } else {
+    makeFallback();
+  }
+  stressRevision++;
+  tileOwners.fill(null);
+  lastOpticsAt = -Infinity;
+  refinementIndex = 0;
+  gesture = selected = null;
+  floating = [];
+  framesLeft = experiment.threaded ? 0 : 420;
+  resetButton.hidden = !demo;
+  floorButton.disabled = false;
+  floorButton.textContent = 'Open floor';
+  filterAngle.value = 90;
+  updateFilters();
+  pressure.value = defaultPressure;
+  friction.value = defaultFriction;
+  syncSlider(pressure);
+  syncSlider(friction);
+  syncSlider(tempo);
+  frictionValue.textContent = defaultFriction + '%';
+  pressureValue.textContent = defaultPressure + '%';
+  notice.hidden = true;
+  accumulator = 0;
+  quietTicks = 0;
+  lastFrame = 0;
+  updateCount();
+  requestFrame();
+}
+
+function roundedRect(x, y, w, h, radius, fill, stroke) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+}
+
+function plateHandle(plateX) {
+  const css = ratio / scale;
+  const size = 40 * css;
+  const minimumY = trayTop + topToolsOffset * css;
+  return {
+    x: Math.max(chamber.left + size * .65, Math.min(plateX - size * .18, trayRight - size * .42)),
+    y: Math.min(chamber.floor - size * .75, Math.max(minimumY, trayTop + (chamber.floor - trayTop) * .55)),
+    size
+  };
+}
+
+function drawActuator(plateX, handle, stanchionX) {
+  const level = Number(pressure.value) / 100;
+  const start = plateX + pistonHalfWidth, end = stanchionX;
+  const span = end - start;
+  if (span <= .05) return;
+  const y = handle.y, radius = Math.min(handle.size * .18, .28);
+  // Central dark leadscrew rod + live amber load-cell bar (visible even when pile is jammed).
+  roundedRect(start - .03, y - radius * .36, span + .06, radius * .72, radius * .22, '#2d332c', '#575d52');
+  if (directVise && span > .15) {
+    ctx.beginPath();
+    const pitch = Math.max(.09, radius * .48);
+    for (let tx = start + pitch; tx < end - pitch * .5; tx += pitch) {
+      ctx.moveTo(tx, y - radius * .30);
+      ctx.lineTo(tx - pitch * .32, y + radius * .30);
+    }
+    ctx.strokeStyle = '#757d6e99';
+    ctx.lineWidth = Math.max(.016, radius * .09);
+    ctx.stroke();
+  }
+  if (level > .01) {
+    const loadW = Math.max(.04, span * level);
+    roundedRect(end - loadW, y - radius * .22, loadW, radius * .44, radius * .15,
+      `hsl(${44 - level * 14} ${72 + 20 * level}% ${52 + 12 * level}% / ${.38 + .5 * level})`);
+  }
+  // End mounting collars at piston back and outer stanchion.
+  const collarW = Math.min(.10, span * .12);
+  roundedRect(start, y - radius * .92, collarW, radius * 1.84, radius * .2, '#626758', '#989b87');
+  roundedRect(end - collarW, y - radius * .92, collarW, radius * 1.84, radius * .2, '#626758', '#989b87');
+
+  // Continuous helical tension spring spanning the full bay from piston to stanchion.
+  const springStart = start + collarW * .85, springEnd = end - collarW * .85;
+  const springSpan = springEnd - springStart;
+  if (springSpan <= .04) return;
+  const turns = Math.min(11, Math.max(3, Math.floor(springSpan / (radius * .95))));
+  const step = springSpan / turns;
+  const wireWidth = Math.max(.028, radius * .22);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // Back coil pass for subtle 3D depth.
+  ctx.beginPath();
+  for (let turn = 0; turn < turns; turn++) {
+    ctx.moveTo(springStart + (turn + .25) * step, y - radius);
+    ctx.lineTo(springStart + (turn + .75) * step, y + radius);
+  }
+  ctx.strokeStyle = `hsl(${46 - level * 14} ${18 + 38 * level}% ${28 + 10 * level}%)`;
+  ctx.lineWidth = wireWidth * 1.05;
+  ctx.stroke();
+  // Front coil pass warming into amber as side pressure rises.
+  ctx.beginPath();
+  ctx.moveTo(springStart, y);
+  for (let turn = 0; turn < turns; turn++) {
+    ctx.lineTo(springStart + (turn + .25) * step, y - radius);
+    ctx.moveTo(springStart + (turn + .75) * step, y + radius);
+    ctx.lineTo(springStart + (turn + 1) * step, turn + 1 === turns ? y : y - radius);
+  }
+  ctx.strokeStyle = `hsl(${54 - level * 20} ${24 + 68 * level}% ${50 + 18 * level}%)`;
+  ctx.lineWidth = wireWidth;
+  ctx.stroke();
+}
+
+function drawShutter(now, jawWidth) {
+  const progress = floorOpenedAt === null ? 0 : reduceMotion.matches ? 1 :
+    Math.max(0, Math.min(1, (now - floorOpenedAt) / 270));
+  const open = progress < 1 ? 1 - (1 - progress) ** 3 : 1;
+  const width = trayRight - chamber.left;
+  const lip = Math.max(.12, 5 * ratio / scale);
+  // Subtle recessed floor rail tracks under the left/right stanchions.
+  roundedRect(chamber.left - jawWidth, chamber.floor - .01, jawWidth + .06, lip + .04, .03, '#2d322b', '#696f62');
+  roundedRect(trayRight - .06, chamber.floor - .01, housingRight - trayRight + .06, lip + .04, .03, '#2d322b', '#696f62');
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(chamber.left, chamber.floor - .02, width, lip * 2);
+  ctx.clip();
+  const segment = width / 14;
+  for (let i = 0; i < 14; i++) {
+    const shift = (i < 7 ? -1 : 1) * open * width * .54;
+    roundedRect(chamber.left + i * segment + shift, chamber.floor, segment - .018, lip,
+      .028, i % 2 ? '#444a40' : '#53594c', '#8b8e7b');
+  }
+  ctx.restore();
+}
+
+function drawChamber(now) {
+  if (!gpuScene && !trayPattern) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 64;
+    const g = tile.getContext('2d');
+    g.strokeStyle = 'rgba(116, 152, 144, 0.20)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(0, .5); g.lineTo(64, .5);
+    g.moveTo(.5, 0); g.lineTo(.5, 64);
+    g.stroke();
+    g.strokeStyle = 'rgba(116, 152, 144, 0.08)';
+    for (let k = 16; k < 64; k += 16) {
+      g.beginPath();
+      g.moveTo(0, k + .5); g.lineTo(64, k + .5);
+      g.moveTo(k + .5, 0); g.lineTo(k + .5, 64);
+      g.stroke();
+    }
+    trayPattern = ctx.createPattern(tile, 'repeat');
+    trayPattern.setTransform(new DOMMatrix().scale(1 / 64));
+  }
+  if (!gpuScene) {
+    const cx = (chamber.left + trayRight) / 2, cy = trayTop + (chamber.floor - trayTop) * .56;
+    const rad = Math.max(trayRight - chamber.left, chamber.floor - trayTop) * .72;
+    const bg = ctx.createRadialGradient(cx, cy, .2, cx, cy, rad);
+    const bright = lens ? filters.baseline * .58 : .5;
+    bg.addColorStop(0, `rgb(${Math.round(44 + 78 * bright)}, ${Math.round(62 + 74 * bright)}, ${Math.round(60 + 68 * bright)})`);
+    bg.addColorStop(1, `rgb(${Math.round(20 + 54 * bright)}, ${Math.round(28 + 58 * bright)}, ${Math.round(28 + 54 * bright)})`);
+    ctx.fillStyle = bg;
+    ctx.fillRect(chamber.left, trayTop, trayRight - chamber.left, chamber.floor - trayTop);
+    ctx.fillStyle = trayPattern;
+    ctx.fillRect(chamber.left, trayTop, trayRight - chamber.left, chamber.floor - trayTop);
+  }
+  const jawWidth = Math.max(.14, 10 * ratio / scale);
+  const stanchionX = housingRight - jawWidth;
+  ctx.lineWidth = .026;
+  const x = experiment.piston.getPosition().x;
+  lastPistonX = x;
+  const handle = plateHandle(x);
+  // Subtle recessed dark press bay behind the piston.
+  ctx.fillStyle = '#0e120f99';
+  ctx.fillRect(x + pistonHalfWidth, trayTop, stanchionX - (x + pistonHalfWidth), chamber.floor - trayTop);
+  drawActuator(x, handle, stanchionX);
+  drawShutter(now, jawWidth);
+
+  // Exterior anodized left vise jaw (flush to chamber.left, never overlapping discs).
+  if (!leftJawPaint) {
+    leftJawPaint = ctx.createLinearGradient(chamber.left - jawWidth, 0, chamber.left, 0);
+    leftJawPaint.addColorStop(0, '#32372f');
+    leftJawPaint.addColorStop(.72, '#5a6050');
+    leftJawPaint.addColorStop(1, '#9d9d86');
+  }
+  roundedRect(chamber.left - jawWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, leftJawPaint, '#7d816f');
+
+  // Matching exterior right press stanchion anchoring the actuator spring.
+  if (!rightPostPaint) {
+    rightPostPaint = ctx.createLinearGradient(stanchionX, 0, housingRight, 0);
+    rightPostPaint.addColorStop(0, '#7c806d');
+    rightPostPaint.addColorStop(.35, '#4b5144');
+    rightPostPaint.addColorStop(1, '#2a2f28');
+  }
+  roundedRect(stanchionX, trayTop, jawWidth, chamber.floor - trayTop, .04, rightPostPaint, '#757968');
+
+  ctx.lineWidth = .028;
+  ctx.save();
+  ctx.translate(x, 0);
+  if (!pistonPaint) {
+    pistonPaint = ctx.createLinearGradient(-pistonHalfWidth, 0, pistonHalfWidth, 0);
+    pistonPaint.addColorStop(0, '#9d997a');
+    pistonPaint.addColorStop(.21, '#676b55');
+    pistonPaint.addColorStop(1, '#373f34');
+  }
+  roundedRect(-pistonHalfWidth, trayTop, 2 * pistonHalfWidth, chamber.floor - trayTop, .09, pistonPaint, '#838671');
+  if (gesture?.mode === 'pressure') {
+    if (!pistonGlowPaint) {
+      pistonGlowPaint = ctx.createLinearGradient(-pistonHalfWidth, 0, -pistonHalfWidth + .14, 0);
+      pistonGlowPaint.addColorStop(0, 'rgba(255, 224, 150, 0.58)');
+      pistonGlowPaint.addColorStop(1, 'rgba(255, 224, 150, 0)');
+    }
+    roundedRect(-pistonHalfWidth, trayTop, .14, chamber.floor - trayTop, .05, pistonGlowPaint);
+  }
+  ctx.restore();
+  const { x: gripX, y: gripY, size } = handle;
+  const active = gesture?.mode === 'pressure';
+  roundedRect(gripX - size / 2, gripY - size * .36, size, size * .72, size * .18,
+    active ? '#6d5227' : '#3a3728', active ? '#ffdb91' : '#a69a6e');
+  if (active) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 ' + size * .31 + 'px system-ui';
+    const badgeX = Math.max(chamber.left + size * .58, gripX - size * 1.18);
+    roundedRect(badgeX - size * .49, gripY - size * .31, size * .98, size * .62,
+      size * .24, '#1b1812eb', '#d4a359');
+    ctx.fillStyle = '#ffdf9b';
+    ctx.fillText(pressure.value + '%', badgeX, gripY);
+  }
+  for (const mark of [-.14, 0, .14]) {
+    roundedRect(gripX + mark * size - size * .024, gripY - size * .17,
+      size * .048, size * .34, size * .024, active ? '#ffe9ba' : '#efd29a');
+  }
+}
+
+// A plane face with a narrow polished bevel under a long, off-axis light.
+const glassSize = 128;
+const glassOffsets = [-.10, -.05, 0, .05, .10];
+function createGlassFace(g, lightOffset, band) {
+  const size = glassSize;
+  const image = g.createImageData(size, size);
+  const faceBrightness = 22 + 166 * Math.exp(-((.48 + lightOffset) ** 2) / .021 - .55 ** 2 / .44)
+    + 64 * Math.exp(-(.35 ** 2) / .20 - .67 ** 2 / .08) + 46 * .04;
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      const x = (2 * col + 1) / size - 1;
+      const y = (2 * row + 1) / size - 1;
+      const radiusSquared = x*x + y*y;
+      if (radiusSquared >= 1) continue;
+      const i = 4 * (row * size + col);
+      if (radiusSquared <= .855625) {
+        image.data[i] = image.data[i+1] = image.data[i+2] = faceBrightness;
+        image.data[i+3] = 14;
+        continue;
+      }
+      const radius = Math.sqrt(radiusSquared);
+      const bevel = Math.max(0, (radius - .925) / .075);
+      const tilt = bevel * 1.42;
+      const normalZ = Math.cos(tilt);
+      const radialReflection = 2 * normalZ * Math.sin(tilt) / Math.max(.001, radius);
+      const rx = x * radialReflection;
+      const ry = y * radialReflection;
+      const strip = Math.exp(-((rx + .32 * ry + .48 + lightOffset) ** 2) / .021
+        - ((ry + .55) ** 2) / .44);
+      const bounce = Math.exp(-((rx - .35) ** 2) / .20 - ((ry - .67) ** 2) / .08);
+      const fresnel = .04 + .96 * (1 - normalZ) ** 5;
+      const edge = bevel * (1 - bevel);
+      const brightness = 22 + 166 * strip + 64 * bounce + 46 * fresnel;
+      image.data[i] = brightness;
+      image.data[i+1] = brightness + 37 * edge;
+      image.data[i+2] = brightness + 25 * edge;
+      const coverage = Math.min(1, (1-radius) * size / 2);
+      image.data[i+3] = 255 * coverage * (.055 + .88 * Math.sqrt(bevel));
+    }
+  }
+  g.putImageData(image, band * size, 0);
+}
+
+let glassSprites;
+function getGlassSprites() {
+  if (!glassSprites) {
+    glassSprites = document.createElement('canvas');
+    glassSprites.width = glassSize * glassOffsets.length;
+    glassSprites.height = glassSize;
+    const context = glassSprites.getContext('2d');
+    glassOffsets.forEach((offset, band) => createGlassFace(context, offset, band));
+  }
+  return glassSprites;
+}
+function drawDisk(disk, x, y, raised = 0, opacity = 1) {
+  const r = disk.radius * (1 + raised * .18);
+  const decorated = raised || opacity !== 1;
+  if (decorated) {
+    ctx.save();
+    ctx.globalAlpha = opacity;
+  }
+  const lightBand = Math.max(0, Math.min(glassOffsets.length - 1, Math.floor((x - chamber.left) / (trayRight - chamber.left) * glassOffsets.length)));
+  ctx.drawImage(getGlassSprites(), lightBand * glassSize, 0, glassSize, glassSize, x - r, y - r, 2 * r, 2 * r);
+  if (!raised && disk.angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(disk.angle);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * .93, -.28, .28);
+    ctx.lineWidth = r * .045;
+    ctx.strokeStyle = '#ffffff19';
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (raised) {
+    ctx.beginPath();
+    ctx.arc(x, y, r * .98, 0, 2 * Math.PI);
+    ctx.strokeStyle = '#ffda89';
+    ctx.lineWidth = .035;
+    ctx.stroke();
+  }
+  if (decorated) ctx.restore();
+}
+
+function updateOpticalTiles(now) {
+  const moving = simulationMoving();
+  const started = performance.now();
+  const tileImage = moving ? motionImages[motionLevel] : image;
+  const size = tileImage.width;
+  if (texture.width !== textureSize * atlasColumns) {
+    texture.width = textureSize * atlasColumns;
+    texture.height = textureSize * Math.ceil(trayCapacity / atlasColumns);
+  }
+  for (let index = refinementIndex; index < experiment.disks.length; index++) {
+    const disk = experiment.disks[index];
+    const count = experiment.loadCounts[index];
+    if (disk.hidden || (!count && filters.baseline < .002)) {
+      tileOwners[index] = null;
+      continue;
+    }
+    let cached = cpuStress.get(disk);
+    if (count && (cached?.revision !== stressRevision || cached.size !== size)) {
+      const reuse = cached?.size === size ? cached.stress : undefined;
+      cached = { revision: stressRevision, size, stress: forceOptics.computePackedStress(size, experiment.diskLoads, disk.slot * experiment.maxLoads * 4, count, reuse) };
+      cpuStress.set(disk, cached);
+    }
+    forceOptics.renderPolarized(tileImage.data, size, count ? cached.stress : null, filters);
+    exposure.putImageData(tileImage, index % atlasColumns * textureSize, Math.floor(index / atlasColumns) * textureSize);
+    tileOwners[index] = disk;
+    tileSizes[index] = size;
+    if (index + 1 < experiment.disks.length && performance.now() - started >= 3) {
+      refinementIndex = index + 1;
+      if (moving) lastOpticsAt = now - opticsInterval / 2;
+      return;
+    }
+  }
+  refinementIndex = 0;
+  if (moving) {
+    const cost = performance.now() - started;
+    if ((cost > 5 || frameInterval > 24) && motionLevel > 0) motionLevel--;
+    else if (cost < 2 && frameInterval < 19 && motionLevel < motionImages.length - 1) motionLevel++;
+    opticsInterval = frameInterval > 24 ? 1000 / 18 : 1000 / 30;
+  }
+  opticsDirty = false;
+  lastOpticsAt = now;
+}
+
+function drawForces(now) {
+  if (renderGpuOptics) {
+    if (!opticsDirty) return;
+    const resolution = renderGpuOptics.hasStressAtlas ? 1 : Math.min(1, 1.5 / ratio);
+    sceneOptions.right = trayRight;
+    sceneOptions.top = trayTop;
+    sceneOptions.lens = lens;
+    sceneOptions.moving = simulationMoving();
+    if (renderGpuOptics(ctx, experiment, filters, scaleX, scale, offsetX, offsetY, resolution, gpuScene ? sceneOptions : null)) {
+      opticsDirty = Boolean(renderGpuOptics.pending);
+      return;
+    }
+    disableGpuOptics();
+    // The fallback composites onto the board during its next redraw.
+    requestFrame();
+    return;
+  }
+  if (opticsDirty && now - lastOpticsAt >= opticsInterval - 1) updateOpticalTiles(now);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (const disk of experiment.disks) {
+    const slot = disk.slot;
+    if (disk.hidden || tileOwners[slot] !== disk) continue;
+    const size = tileSizes[slot];
+    const { x, y } = disk.body.getPosition();
+    const r = disk.radius;
+    ctx.drawImage(texture, slot % atlasColumns * textureSize, Math.floor(slot / atlasColumns) * textureSize, size, size,
+      x - r, y - r, 2 * r, 2 * r);
+  }
+  ctx.restore();
+}
+
+function disableGpuOptics() {
+  opticalLayer.hidden = true;
+  renderGpuOptics = null;
+  gpuScene = false;
+  stage.classList?.remove('gpu-scene');
+  refinementIndex = 0;
+  opticsDirty = true;
+}
+opticalLayer.hidden = !renderGpuOptics;
+opticalLayer.addEventListener('webglcontextlost', () => {
+  disableGpuOptics();
+  requestFrame();
+});
+
+function drawPaths(now) {
+  const moving = simulationMoving();
+  if (!pathSnapshot || (pathSnapshot.moving && !moving) || (moving && now - lastPathsAt >= 100)) {
+    pathSnapshot = forcePaths.analyze(experiment);
+    pathSnapshot.moving = moving;
+    lastPathsAt = now;
+    let caption = 'Gold shows strong contacts. Dashes show weaker contacts.';
+    if (!experiment.floorClosed) caption = pathSnapshot.route.length
+      ? 'Blue shows one continuous load path across the tray.'
+      : 'No continuous load path across the tray.';
+    if (pathCaption.textContent !== caption) pathCaption.textContent = caption;
+  }
+  ctx.save();
+  ctx.lineCap = 'round';
+  function stroke(edges, color, width, dash = []) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    for (const edge of edges) {
+      const start = edge.a?.radius ? edge.a.body.getPosition() : edge.point;
+      const end = edge.b?.radius ? edge.b.body.getPosition() : edge.point;
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+    }
+    ctx.stroke();
+  }
+  stroke(pathSnapshot.sides, '#dddac8aa', .033, [.045, .12]);
+  stroke(pathSnapshot.chains, '#352817', .12);
+  stroke(pathSnapshot.chains, '#ffcb68', .061);
+  stroke(pathSnapshot.route, '#15303c', .16);
+  stroke(pathSnapshot.route, '#8ce9ff', .09);
+  ctx.restore();
+}
+
+pathsButton.addEventListener('click', () => {
+  pathsEnabled = !pathsEnabled;
+  pathsButton.setAttribute('aria-pressed', String(pathsEnabled));
+  pathCaption.hidden = !pathsEnabled;
+  experiment.setPaths?.(pathsEnabled);
+  pathSnapshot = null;
+  requestFrame();
+});
+
+function trayIsMoving() {
+  if (Math.abs(experiment.piston.getLinearVelocity().x) > .015) return true;
+  return experiment.disks.some(disk => {
+    if (!disk.body.isAwake()) return false;
+    return disk.body.getLinearVelocity().lengthSquared() > .000225 ||
+      Math.abs(disk.body.getAngularVelocity()) * disk.radius > .015 ||
+      !experiment.hasContact(disk.index);
+  });
+}
+
+function render(now) {
+  scheduled = false;
+  if (lastFrame) frameInterval += .15 * (Math.min(100, now - lastFrame) - frameInterval);
+  const elapsed = lastFrame ? Math.min(.1, (now - lastFrame) / 1000) : 1 / 60;
+  lastFrame = now;
+  if (!experiment.threaded && (framesLeft || experiment.push)) {
+    const before = experiment.disks.length;
+    let stepsRun = 0;
+    // Carry unpaid fixed steps into the next active frame.
+    accumulator = Math.min(8 * timeStep, accumulator + elapsed * timeMultiplier);
+    const budget = Math.min(12, Math.max(5, frameInterval * .65));
+    const steps = Math.min(Math.floor(accumulator / timeStep),
+      Math.max(1, Math.floor(budget / estimatedTickMs)), experiment.push ? 8 : framesLeft);
+    const started = performance.now();
+    const deadline = started + budget;
+    let sample;
+    while (stepsRun < steps) {
+      sample = stepsRun + 1 === steps || performance.now() + Math.max(1, estimatedTickMs) >= deadline;
+      experiment.step(0, sample);
+      stepsRun++;
+      localTick++;
+      accumulator -= timeStep;
+      if (framesLeft > 0) framesLeft--;
+      if (sample || performance.now() >= deadline) break;
+    }
+    if (stepsRun) {
+      const actual = (performance.now() - started) / stepsRun;
+      estimatedTickMs = Math.max(.05, .75 * estimatedTickMs + .25 * actual);
+
+      stressRevision++;
+      opticsDirty = true;
+      boardDirty ||= overlaysMoving() || syncViseLoad();
+      sampleAudioTelemetry();
+      maybeOpenArchFloor();
+    }
+    if (stepsRun && !experiment.push && !gesture) {
+      const moving = trayIsMoving();
+      quietTicks = moving ? 0 : quietTicks + stepsRun;
+      if (quietTicks >= 30) framesLeft = 0;
+      else if (!framesLeft && moving) framesLeft = 120;
+    }
+    if (experiment.disks.length !== before) {
+      pathSnapshot = null;
+      refinementIndex = 0;
+      if (!experiment.disks.includes(selected)) selected = null;
+      updateCount();
+    }
+  }
+  if (!framesLeft && !experiment.push) accumulator = 0;
+  if (!scale) return;
+  const moving = simulationMoving();
+  if (moving !== previousOpticalMotion) {
+    previousOpticalMotion = moving;
+    refinementIndex = 0;
+    opticsDirty = true;
+  }
+  const holding = selected && gesture?.mode === 'push' && !gesture.moved;
+  const holdProgress = holding ? Math.min(1, Math.max(0, (now - gesture.started - 140) / (removeHoldMs - 140))) : 0;
+  if (holding && !experiment.disks.includes(selected)) {
+    selected = null;
+  } else if (holdProgress >= 1) {
+    gesture.mode = 'removed';
+    remove(selected);
+  }
+  if ((lens || gpuScene) && renderGpuOptics) drawForces(now);
+  const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
+  if (boardDirty || floating.length || holding || shutterMoving ||
+      (lens && !renderGpuOptics && opticsDirty && now - lastOpticsAt >= opticsInterval - 1)) {
+    boardDirty = false;
+    paintBoard(now, holdProgress);
+  }
+  if (shutterMoving || floating.length || (!experiment.threaded && simulationMoving()) || (holding && selected) || (lens && opticsDirty)) requestFrame(false);
+  else lastFrame = 0;
+}
+
+function paintBoard(now, holdProgress) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, board.width, board.height);
+  ctx.setTransform(scaleX, 0, 0, scale, offsetX, offsetY);
+  drawChamber(now);
+  if (!gpuScene) for (const disk of experiment.disks) {
+    if (disk.hidden) continue;
+    const { x, y } = disk.body.getPosition();
+    drawDisk(disk, x, y);
+  }
+  if (lens && !renderGpuOptics) drawForces(now);
+  if (pathsEnabled) drawPaths(now);
+  if (selected) {
+    const { x, y } = selected.body.getPosition();
+    const lift = gesture?.mode === 'lift' ? Math.min(1, Math.max(0, gesture.rise / gesture.threshold)) : 0;
+    if (gesture?.mode !== 'push') {
+      ctx.beginPath();
+      ctx.arc(x, y, selected.radius + .08, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffdb91';
+      ctx.lineWidth = .046;
+      ctx.stroke();
+    }
+    if (holdProgress > 0) {
+      ctx.beginPath();
+      ctx.arc(x, y, selected.radius + .08, -Math.PI / 2, (holdProgress * 2 - .5) * Math.PI);
+      ctx.strokeStyle = '#ff9168';
+      ctx.lineWidth = .105;
+      ctx.stroke();
+    }
+    if (lift > 0 && !reduceMotion.matches) {
+      drawDisk(selected, x, y - lift * .64, lift, .65 + lift * .25);
+    }
+  }
+  floating = floating.filter(entry => {
+    const progress = (now - entry.start) / 240;
+    if (progress >= 1) return false;
+    const ease = 1 - (1 - Math.max(0, progress)) ** 3;
+    drawDisk(entry.disk, entry.x, entry.y - entry.lift - ease * .85, ease, 1 - ease);
+    return true;
+  });
+}
+
+function animateLift(disk, lift = 0) {
+  if (reduceMotion.matches) return;
+  const { x, y } = disk.body.getPosition();
+  floating.push({ disk, x, y, lift, start: performance.now() });
+}
+
+function remove(disk, lift = 0) {
+  quietTicks = 0;
+  pathSnapshot = null;
+  refinementIndex = 0;
+  animateLift(disk, lift);
+  disk.hidden = true;
+  resetButton.hidden = false;
+  if (!experiment.floorClosed) {
+    archPulled++;
+    notice.textContent = `Arch game · ${archPulled} pulled`;
+    notice.hidden = false;
+  }
+  vibrate(10);
+  audio?.lift(panAt(disk.body.getPosition().x));
+  experiment.remove(disk);
+  stressRevision++;
+  opticsDirty = true;
+  selected = null;
+  framesLeft = 420;
+  updateCount();
+  requestFrame();
+}
+
+function dismissHint() {
+  if (hint.classList.contains('dismissed')) return;
+  hint.classList.add('dismissed');
+  try { localStorage.setItem('force-chains-hint', 'seen'); } catch { /* Storage is optional. */ }
+}
+
+function vibrate(milliseconds) {
+  if (!reduceMotion.matches) navigator.vibrate?.(milliseconds);
+}
+
+function setPressure(value, feel = false) {
+  directVise = false;
+  quietTicks = 0;
+  estimatedTickMs = Math.max(estimatedTickMs, 2);
+  const level = Math.max(0, Math.min(100, Math.round(value)));
+  const previous = Number(pressureValue.textContent.slice(0, -1));
+  if (feel && ((level === 0 && previous !== 0) || (level === 100 && previous !== 100) ||
+      (previous < 50 && level >= 50) || (previous > 50 && level <= 50))) {
+    vibrate(6);
+    audio?.detent(level);
+  }
+  pressure.value = level;
+  syncSlider(pressure);
+  if (level === previous) return;
+  if (level < 100) archJamTick = null;
+  pressureValue.textContent = level + '%';
+  experiment.setPressure(level);
+  framesLeft = Math.max(framesLeft, 720);
+  requestFrame();
+}
+
+function drop(x) {
+  quietTicks = 0;
+  const disk = experiment.drop(x);
+  notice.hidden = Boolean(disk);
+  if (!disk) {
+    notice.textContent = 'Tray full. Remove a disc first.';
+    return;
+  }
+  audio?.clink(.38, .45, panAt(x ?? (chamber.left + trayRight) / 2));
+  framesLeft = 600;
+  stressRevision++;
+  opticsDirty = true;
+  updateCount();
+  requestFrame();
+}
+
+function boardPoint(event) {
+  const rect = boardRect;
+  return {
+    x: ((event.clientX - rect.left) * ratio - offsetX) / scaleX,
+    y: ((event.clientY - rect.top) * ratio - offsetY) / scale
+  };
+}
+
+function pick({ x, y }, slop) {
+  let best = null;
+  let nearest = Infinity;
+  for (const disk of experiment.disks) {
+    if (disk.hidden) continue;
+    const pos = disk.body.getPosition();
+    const dx = pos.x - x, dy = pos.y - y;
+    const distance = dx*dx + dy*dy;
+    if (distance <= (disk.radius + slop) ** 2 && distance < nearest) {
+      nearest = distance;
+      best = disk;
+    }
+  }
+  return best;
+}
+
+board.addEventListener('pointerdown', event => {
+  if (gesture || event.button !== 0) return;
+  boardRect = board.getBoundingClientRect();
+  quietTicks = 0;
+  const point = boardPoint(event);
+  const plateX = experiment.piston.getPosition().x;
+  const handle = plateHandle(plateX);
+  const onHandle = Math.abs(point.y - handle.y) <= handle.size * .6 &&
+    Math.abs(point.x - handle.x) <= handle.size * .6;
+  const onPlate = onHandle || Math.abs(point.x - plateX) < pistonHalfWidth;
+  const disk = onHandle ? null : pick(point, onPlate ? 0 : (event.pointerType === 'touch' ? 10 : 4) * ratio / scale);
+  const inOpening = !disk && point.x > chamber.left && point.x < plateX && point.y < trayTop + 1.8;
+  if (!onPlate && !disk && !inOpening) return;
+  selected = disk;
+  let mode = 'drop';
+  if (onPlate && !disk) mode = 'pressure';
+  else if (disk) mode = pushMode ? 'push' : 'lift';
+  gesture = { pointer: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now(),
+    mode, onHandle, startPoint: point, grabOffsetX: plateX - point.x, initialPressure: Number(pressure.value),
+    threshold: Math.max(18, .63 * scale / ratio), rise: 0, moved: false };
+
+  board.setPointerCapture(event.pointerId);
+  requestFrame(mode !== 'push');
+});
+
+function trackPointer(event) {
+  gesture.rise = gesture.y - event.clientY;
+  const sideways = event.clientX - gesture.x;
+  gesture.moved ||= Math.hypot(gesture.rise, sideways) > (gesture.mode === 'push' ? 3 : dragSlop);
+  if (gesture.mode === 'pressure' && gesture.moved) {
+    dismissHint();
+    directVise = true;
+    quietTicks = 0;
+    archJamTick = null;
+    experiment.setPlateTarget?.(boardPoint(event).x + gesture.grabOffsetX - pistonHalfWidth);
+    framesLeft = Math.max(framesLeft, 420);
+  } else if (gesture.mode === 'push' && gesture.moved) {
+    dismissHint();
+    if (!experiment.push && selected) {
+      experiment.grab(selected, gesture.startPoint);
+    }
+    if (experiment.threaded) {
+      const samples = event.getCoalescedEvents?.();
+      experiment.dragSamples((event.type === 'pointerup' ? [event] : samples?.length ? samples : [event]).map(sample => ({
+        ...boardPoint(sample), time: performance.timeOrigin + sample.timeStamp
+      })));
+    } else {
+      experiment.dragTo(boardPoint(event));
+      framesLeft = Math.max(framesLeft, 420);
+    }
+  }
+}
+
+board.addEventListener('contextmenu', event => {
+  if (gesture?.mode === 'push' || gesture?.mode === 'removed') event.preventDefault();
+});
+
+board.addEventListener('pointermove', event => {
+  if (gesture?.pointer !== event.pointerId) return;
+  trackPointer(event);
+  requestFrame(overlaysMoving() || gesture?.mode === 'pressure');
+});
+
+function endPointer(event) {
+  if (gesture?.pointer !== event.pointerId) return;
+  if (event.type === 'pointerup') {
+    trackPointer(event);
+    if (gesture.mode === 'pressure' && gesture.onHandle && !gesture.moved) {
+      if (event.timeStamp - lastPlateTap <= 330) {
+        setPressure(Number(pressure.value) >= 80 ? 0 : 100, true);
+        dismissHint();
+        lastPlateTap = -Infinity;
+      } else lastPlateTap = event.timeStamp;
+    }
+    if (selected && gesture.mode === 'lift' && (!gesture.moved || gesture.rise >= gesture.threshold)) {
+      remove(selected, gesture.moved ? .64 : 0);
+      notice.hidden = true;
+    } else if (gesture.mode === 'drop' && !gesture.moved) {
+      drop(boardPoint(event).x);
+    }
+  }
+  if (gesture.mode === 'pressure' && directVise) {
+    experiment.lockVise?.();
+  }
+  if (gesture.mode === 'push' && experiment.push) {
+    experiment.releaseGrip(performance.timeOrigin + event.timeStamp);
+    framesLeft = Math.max(framesLeft, 420);
+  }
+  gesture = selected = null;
+  requestFrame();
+}
+
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  board.addEventListener(event, endPointer);
+}
+
+const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+board.addEventListener('keydown', event => {
+  if (gesture) return;
+  const direction = directions[event.key];
+  if (!direction && !['Enter', ' ', 'Escape'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === 'Escape') {
+    selected = null;
+  } else if (!selected) {
+    selected = experiment.disks.find(disk => disk.id === 33) || experiment.disks[0];
+  } else if (!direction && !event.repeat) {
+    remove(selected);
+  } else if (direction) {
+    const origin = selected.body.getPosition();
+    const [dx, dy] = direction;
+    let nearest = Infinity;
+    let choice = selected;
+    for (const disk of experiment.disks) {
+      if (disk.hidden) continue;
+      const pos = disk.body.getPosition();
+      const along = (pos.x - origin.x) * dx + (pos.y - origin.y) * dy;
+      const across = Math.abs((pos.x - origin.x) * dy - (pos.y - origin.y) * dx);
+      if (along < Math.max(.04, selected.radius * .3)) continue;
+      const distance = along + across * 2;
+      if (distance < nearest) {
+        nearest = distance;
+        choice = disk;
+      }
+    }
+    selected = choice;
+  }
+  requestFrame();
+});
+board.addEventListener('blur', () => {
+  if (!gesture) selected = null;
+  requestFrame();
+});
+
+function updateFilters() {
+  const degrees = Number(filterAngle.value);
+  const fixedAngle = 22 * Math.PI / 180;
+  angleValue.value = degrees + '°';
+  filterAngle.setAttribute('aria-valuetext', degrees + ' degrees');
+  syncSlider(filterAngle);
+  filters = forceOptics.polarizers(fixedAngle, fixedAngle + degrees * Math.PI / 180, circularOptics);
+  refinementIndex = 0;
+  opticsDirty = true;
+  requestFrame(!renderGpuOptics);
+}
+
+filterAngle.addEventListener('input', updateFilters);
+
+lensButton.addEventListener('click', () => {
+  lens = !lens;
+  opticalLayer.hidden = (!lens && !gpuScene) || !renderGpuOptics;
+  opticsDirty = true;
+  lensButton.setAttribute('aria-pressed', lens);
+  filterAngle.disabled = !lens;
+  requestFrame();
+});
+function setPushMode(enabled) {
+  pushMode = enabled;
+  pushButton.setAttribute('aria-pressed', enabled);
+  liftButton.setAttribute('aria-pressed', !enabled);
+
+}
+
+pushButton.addEventListener('click', () => setPushMode(true));
+liftButton.addEventListener('click', () => setPushMode(false));
+resetButton.addEventListener('click', () => reset());
+function releaseFloor() {
+  if (!experiment.floorClosed) return;
+  archJamTick = null;
+  floorOpenedAt = performance.now();
+  resetButton.hidden = false;
+  vibrate(10);
+  audio?.shutter();
+  quietTicks = 0;
+  estimatedTickMs = Math.max(estimatedTickMs, 2);
+  pathSnapshot = null;
+  experiment.releaseFloor();
+  stressRevision++;
+  opticsDirty = true;
+  floorButton.disabled = true;
+  floorButton.textContent = 'Floor open';
+  archPulled = 0;
+  notice.textContent = 'Floor open · pull dark unloaded discs without collapsing the arch';
+  notice.hidden = false;
+  framesLeft = Math.max(framesLeft, 850);
+  requestFrame();
+}
+
+function maybeOpenArchFloor() {
+  if (archJamTick !== null && (experiment.threaded ? experiment.tick : localTick) >= archJamTick) releaseFloor();
+}
+
+floorButton.addEventListener('click', releaseFloor);
+soundButton?.addEventListener('click', () => {
+  const active = audio ? audio.setEnabled(!audio.enabled) : false;
+  soundButton.setAttribute('aria-pressed', String(active));
+});
+function setGrainMix(mixed) {
+  if (bidisperse === mixed) return;
+  bidisperse = mixed;
+  grainMixedButton?.setAttribute('aria-pressed', String(mixed));
+  grainUniformButton?.setAttribute('aria-pressed', String(!mixed));
+  reset(showingArchDemo);
+}
+grainMixedButton?.addEventListener('click', () => setGrainMix(true));
+grainUniformButton?.addEventListener('click', () => setGrainMix(false));
+function setCircularOptics(enabled) {
+  if (circularOptics === enabled) return;
+  circularOptics = enabled;
+  opticsPlaneButton?.setAttribute('aria-pressed', String(!enabled));
+  opticsCircularButton?.setAttribute('aria-pressed', String(enabled));
+  updateFilters();
+}
+opticsPlaneButton?.addEventListener('click', () => setCircularOptics(false));
+opticsCircularButton?.addEventListener('click', () => setCircularOptics(true));
+// Auto-unlock default-on Web Audio silently on the user's very first gesture.
+const unlockAudio = () => audio?.unlock();
+window.addEventListener('pointerdown', unlockAudio, { capture: true, once: true });
+window.addEventListener('keydown', unlockAudio, { capture: true, once: true });
+archButton.addEventListener('click', () => {
+  reset(true);
+  controlsMenu.hidePopover?.();
+  setPressure(100);
+  archJamTick = (experiment.threaded ? experiment.tick : localTick) + 36;
+});
+dropButton.addEventListener('click', () => drop());
+pressure.addEventListener('input', () => setPressure(Number(pressure.value)));
+friction.addEventListener('input', () => {
+  quietTicks = 0;
+  estimatedTickMs = Math.max(estimatedTickMs, 2);
+  experiment.setFriction(Number(friction.value));
+  frictionValue.textContent = friction.value + '%';
+  syncSlider(friction);
+  framesLeft = 420;
+  requestFrame();
+});
+tempo.addEventListener('input', () => {
+  timeMultiplier = Number(tempo.value);
+  tempoValue.textContent = timeMultiplier.toLocaleString('en') + '×';
+  syncSlider(tempo);
+  experiment.setRate?.(timeMultiplier);
+});
+const scaleButtons = Array.from(document.querySelectorAll('.scale-presets button'));
+function syncScaleButtons() {
+  for (const btn of scaleButtons) {
+    btn.setAttribute('aria-pressed', String(Number(btn.dataset.discs) === targetDiscs));
+  }
+}
+for (const btn of scaleButtons) {
+  btn.addEventListener('click', () => {
+    const next = Number(btn.dataset.discs);
+    if (!next || next === targetDiscs) return;
+    targetDiscs = next;
+    meter = meterRequested || targetDiscs > 2000 ? meterEl : null;
+    if (!meter) meterEl.hidden = true;
+    syncScaleButtons();
+    const url = new URL(location.href);
+    if (next === 800) url.searchParams.delete('discs');
+    else url.searchParams.set('discs', String(next));
+    history.replaceState(null, '', url);
+    reset(false);
+  });
+}
+syncScaleButtons();
+const scaleLink = document.querySelector('#disc-mode');
+if (targetDiscs === 1000) {
+  scaleLink.href = './';
+  scaleLink.textContent = 'Standard tray';
+}
+setPushMode(true);
+reset();
+new ResizeObserver(() => resize()).observe(board);
+
+document.addEventListener('visibilitychange', () => {
+  lastFrame = 0;
+  audio?.setPaused(document.hidden);
+  experiment.setPaused?.(document.hidden);
+});

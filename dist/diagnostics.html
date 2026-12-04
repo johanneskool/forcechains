@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="diagnostics.css">
+  <title>Force Chains diagnostics</title>
+</head>
+<body>
+  <a href="./">Back to simulator</a>
+  <h1>Optics diagnostics</h1>
+  <p>Replay the same drag on a 1,000-disc worker simulation in Atlas and Direct modes. Keep this tab visible while the test runs.</p>
+  <p><a href="./?discs=1000&amp;meter=1">Open the live physics meter</a></p>
+  <button id="run" type="button">Run comparison</button>
+  <section><canvas id="base"></canvas><canvas id="layer"></canvas></section>
+  <pre id="result" aria-live="polite"></pre>
+  <script src="physics-geometry.js"></script>
+  <script src="optics.js"></script>
+  <script src="gpu-optics.js"></script>
+  <script src="physics-snapshot.js"></script>
+  <script src="physics-client.js"></script>
+  <script src="diagnostics.js"></script>
+</body>
+</html>

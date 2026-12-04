@@ -1,0 +1,99 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const scope = vm.createContext({ forceModel: require('../dist/physics-geometry.js') });
+for (const name of ['circle-solver', 'circle-experiment']) {
+  vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
+}
+const create = scope.forceCircleExperiment.createCircleExperiment;
+const { chamber } = scope.forceModel;
+const step = (tray, count) => { for (let n = 0; n < count; n++) tray.step(0, n + 1 === count); };
+
+test('default tray opens half full in portrait and landscape with configurable counts', () => {
+  for (const [trayTop, bulkRight, target] of [[-13.5, 11.33, 800], [-.8, 18.2, 1000], [-13, 11.33, 24]]) {
+    const tray = create({ trayTop, bulkRight, target });
+    const depth = chamber.floor - trayTop;
+    const top = Math.min(...tray.disks.map(d => d.body.getPosition().y - d.radius));
+    assert.equal(tray.disks.length, target);
+    assert.ok((chamber.floor - top) / depth > .36 && (chamber.floor - top) / depth < .57);
+    assert.ok(tray.piston.getPosition().x > bulkRight - 2);
+    assert.ok(tray.drop());
+  }
+});
+
+test('packed optical loads remain normalized after swap removal and while paths are off', () => {
+  const tray = create({ trayTop: -13.5, bulkRight: 11.33, target: 100 });
+  const removed = tray.disks[10], last = tray.disks.at(-1);
+  tray.remove(removed);
+  assert.equal(last.slot, 10);
+  assert.ok(Array.from(tray.contacts.columns.i.subarray(0, tray.contacts.size)).every(id => id !== removed.id));
+  tray.setPaths(false);
+  assert.equal(tray.contacts.size, 0);
+  for (const disk of tray.disks) {
+    for (let i = 0; i < tray.loadCounts[disk.slot]; i++) {
+      const offset = (disk.slot * tray.maxLoads + i) * 4;
+      const [x, y, fx, fy] = tray.diskLoads.subarray(offset, offset + 4);
+      assert.ok(Math.abs(x*x + y*y - 1) < 1e-6);
+      assert.ok(Number.isFinite(fx) && Number.isFinite(fy));
+    }
+  }
+  assert.ok(tray.loadCounts.some(n => n > 1));
+  tray.setPaths(true);
+  assert.ok(tray.contacts.size > 0);
+});
+
+test('changing the ceiling preserves transforms and the open floor', () => {
+  const tray = create({ trayTop: -.8, bulkRight: 18.2, target: 100 });
+  const state = () => tray.disks.map(disk => ({ ...disk.body.getPosition(), angle: disk.angle }));
+  const before = state();
+  tray.releaseFloor();
+  tray.setTrayBounds(-35);
+  assert.deepEqual(state(), before);
+  assert.equal(tray.floorClosed, false);
+  tray.setPressure(0);
+  step(tray, 650);
+  assert.equal(tray.disks.length, 0);
+});
+
+test('audio synthesizer defaults on, unlocks cleanly, and synthesizes modal clinks, snaps, and stereo flow', () => {
+  const audioCode = fs.readFileSync(require.resolve('../dist/audio.js'), 'utf8');
+  let oscCount = 0;
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+  const node = () => ({ connect() {}, start() {}, stop() {}, gain: param(), frequency: param(), Q: param(), pan: param(),
+    delayTime: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() });
+  class FakeAudioContext {
+    constructor() { this.sampleRate = 44100; this.currentTime = 1; this.state = 'running'; this.destination = {}; }
+    createDynamicsCompressor() { return node(); }
+    createGain() { return node(); }
+    createDelay() { return node(); }
+    createBiquadFilter() { return node(); }
+    createStereoPanner() { return node(); }
+    createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+    createBufferSource() { return node(); }
+    createOscillator() { oscCount++; return node(); }
+    resume() { return Promise.resolve(); }
+  }
+  const audioScope = vm.createContext({ AudioContext: FakeAudioContext, performance: { now: () => 1000 } });
+  vm.runInContext(audioCode, audioScope);
+  const audio = audioScope.forceAudio.createForceAudio(true);
+  assert.equal(audio.enabled, true);
+  assert.equal(audio.unlock(), true);
+  const before = oscCount;
+  audio.clink(.7, .4, -.3, false);
+  audio.clink(.7, .4, .3, true);
+  audio.snap(.6, .1);
+  audio.updateFlow(2.5, 40, {
+    slipEnergy: 1.5,
+    impacts: [
+      { strength: 1.6, x: 2, radius: .2, wall: 0 },
+      { strength: 1.2, x: 6, radius: .8, wall: 1 },
+      { strength: .9, x: 10, radius: .5, wall: 0 }
+    ]
+  }, x => (x - 6) / 6);
+  audio.shutter();
+  audio.lift(.1);
+  assert.ok(oscCount >= before + 16);
+  assert.equal(audio.setEnabled(false), false);
+});

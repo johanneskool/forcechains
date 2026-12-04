@@ -1,0 +1,370 @@
+/* Zero-dependency physical acoustic synthesis: Kirchhoff modal polycarbonate clinks,
+   stick-slip force-chain snaps, stereo micro-click granular cascade, and tabletop chamber. */
+(function (root) {
+  const DISC_MODES = [
+    { ratio: 1.00, gain: .110, decay: 1.00 },
+    { ratio: 1.59, gain: .062, decay: .68 },
+    { ratio: 2.14, gain: .038, decay: .46 },
+    { ratio: 2.65, gain: .022, decay: .32 }
+  ];
+  const WALL_MODES = [
+    { ratio: .76, gain: .105, decay: 1.32 },
+    { ratio: 1.44, gain: .066, decay: .86 },
+    { ratio: 2.23, gain: .042, decay: .56 },
+    { ratio: 3.12, gain: .024, decay: .38 }
+  ];
+
+  function createForceAudio(defaultEnabled = true) {
+    let ctx = null, dryBus = null, wetSend = null;
+    let clickBuffer = null, grainBuffer = null;
+    let rushGain = null, rushBody = null, rushClatter = null, rushEdge = null;
+    let enabled = Boolean(defaultEnabled), paused = false;
+    let lastAutoClink = 0, lastSnap = 0;
+
+    function ensureContext() {
+      if (ctx) return true;
+      const AudioCtx = root.AudioContext || root.webkitAudioContext;
+      if (!AudioCtx) return false;
+      ctx = new AudioCtx();
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -13;
+      limiter.knee.value = 16;
+      limiter.ratio.value = 6;
+      limiter.attack.value = .002;
+      limiter.release.value = .07;
+
+      const master = ctx.createGain();
+      master.gain.value = .72;
+      master.connect(limiter);
+      limiter.connect(ctx.destination);
+
+      dryBus = ctx.createGain();
+      dryBus.gain.value = 1;
+      dryBus.connect(master);
+
+      // Subtle 11 ms / 19 ms stereo early-reflection tabletop chamber.
+      wetSend = ctx.createGain();
+      wetSend.gain.value = .16;
+      if (typeof ctx.createDelay === 'function') {
+        const dL = ctx.createDelay(.05), dR = ctx.createDelay(.05);
+        dL.delayTime.value = .011;
+        dR.delayTime.value = .019;
+        const damp = ctx.createBiquadFilter();
+        damp.type = 'lowpass';
+        damp.frequency.value = 3100;
+        wetSend.connect(damp);
+        damp.connect(dL);
+        damp.connect(dR);
+        if (typeof ctx.createStereoPanner === 'function') {
+          const pL = ctx.createStereoPanner(), pR = ctx.createStereoPanner();
+          pL.pan.value = -.65; pR.pan.value = .65;
+          dL.connect(pL); pL.connect(master);
+          dR.connect(pR); pR.connect(master);
+        } else {
+          dL.connect(master); dR.connect(master);
+        }
+      }
+
+      const sr = ctx.sampleRate;
+      // Short broadband noise buffer for Hertzian contact transients & mechanical slide.
+      clickBuffer = ctx.createBuffer(1, Math.floor(sr * .25), sr);
+      const cData = clickBuffer.getChannelData(0);
+      let prev = 0;
+      for (let i = 0; i < cData.length; i++) {
+        const w = Math.random() * 2 - 1;
+        cData[i] = w - .42 * prev;
+        prev = w;
+      }
+
+      // 3-second stereo acrylic-tile cascade buffer (only fades in when 25+ discs tumble together).
+      const gLen = Math.floor(sr * 3);
+      grainBuffer = ctx.createBuffer(2, gLen, sr);
+      for (let ch = 0; ch < 2; ch++) {
+        const gData = grainBuffer.getChannelData(ch);
+        let lp = 0;
+        for (let i = 0; i < gLen; i++) {
+          const w = Math.random() * 2 - 1;
+          lp = lp * .82 + w * .18;
+          gData[i] = lp * .09;
+        }
+        // Scatter ~210 warm rounded acrylic-tile clacks (700-1950 Hz, 4-8 ms) rather than crispy high spikes.
+        const hits = 210;
+        for (let h = 0; h < hits; h++) {
+          const pos = Math.floor(Math.random() * (gLen - 420));
+          const amp = (.25 + .75 * Math.pow(Math.random(), 1.6)) * (Math.random() < .5 ? 1 : -1);
+          const f = (720 + Math.random() * 1250) * 2 * Math.PI / sr;
+          const dur = Math.floor((.004 + Math.random() * .0045) * sr);
+          for (let k = 0; k < dur; k++) {
+            const attack = Math.min(1, k / (sr * .0006));
+            const env = attack * Math.exp(-k / (dur * .38));
+            const pulse = Math.sin(k * f) * .72 + Math.sin(k * f * 1.59) * .28;
+            gData[pos + k] += amp * env * pulse * .42;
+          }
+        }
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = grainBuffer;
+      source.loop = true;
+
+      rushBody = ctx.createBiquadFilter();
+      rushBody.type = 'bandpass';
+      rushBody.frequency.value = 420;
+      rushBody.Q.value = 1.3;
+
+      rushClatter = ctx.createBiquadFilter();
+      rushClatter.type = 'bandpass';
+      rushClatter.frequency.value = 1250;
+      rushClatter.Q.value = 1.4;
+
+      rushEdge = ctx.createBiquadFilter();
+      rushEdge.type = 'lowpass';
+      rushEdge.frequency.value = 2800;
+      rushEdge.Q.value = .8;
+
+      const gBody = ctx.createGain(); gBody.gain.value = .45;
+      const gClatter = ctx.createGain(); gClatter.gain.value = .72;
+      const gEdge = ctx.createGain(); gEdge.gain.value = .22;
+
+      rushGain = ctx.createGain();
+      rushGain.gain.value = 0;
+
+      source.connect(rushBody); rushBody.connect(gBody); gBody.connect(rushGain);
+      source.connect(rushClatter); rushClatter.connect(gClatter); gClatter.connect(rushGain);
+      source.connect(rushEdge); rushEdge.connect(gEdge); gEdge.connect(rushGain);
+      rushGain.connect(dryBus);
+      rushGain.connect(wetSend);
+      source.start();
+      return true;
+    }
+
+    function active() {
+      if (!enabled || paused || !ctx) return false;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return ctx.state === 'running';
+    }
+
+    function route(node, pan = 0, sendWet = true) {
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = Math.max(-.78, Math.min(.78, pan));
+        node.connect(panner);
+        panner.connect(dryBus);
+        if (sendWet) panner.connect(wetSend);
+      } else {
+        node.connect(dryBus);
+        if (sendWet) node.connect(wetSend);
+      }
+    }
+
+    function clink(strength = .5, radiusRatio = .5, pan = 0, isWall = false, auto = false, delaySec = 0) {
+      if (!active()) return;
+      const nowMs = performance.now();
+      if (auto && delaySec === 0 && nowMs - lastAutoClink < 28) return;
+      if (auto && delaySec === 0) lastAutoClink = nowMs;
+
+      const t = ctx.currentTime + delaySec;
+      const s = Math.max(.04, Math.min(1, strength));
+      const rNorm = Math.max(0, Math.min(1, radiusRatio));
+      // Smaller discs ring higher; larger discs sound fuller/deeper (warm acrylic range).
+      const base = (1960 - 520 * rNorm) * (.94 + Math.random() * .12);
+      const baseDecay = .020 + .028 * s;
+      const modes = isWall ? WALL_MODES : DISC_MODES;
+
+      const voice = ctx.createGain();
+      voice.gain.value = 1;
+      route(voice, pan, true);
+
+      // 4 damped inharmonic circular-plate modes with frequency-dependent damping.
+      for (let m = 0; m < modes.length; m++) {
+        const mode = modes[m];
+        const freq = base * mode.ratio;
+        if (freq > ctx.sampleRate * .44) continue;
+        const dur = baseDecay * mode.decay;
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(.0001, t);
+        env.gain.linearRampToValueAtTime(mode.gain * s, t + .0014);
+        env.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.connect(env);
+        env.connect(voice);
+        osc.start(t);
+        osc.stop(t + dur + .004);
+      }
+
+      // Short rounded Hertzian contact tap (dry acrylic touch, not harsh crispy hiss).
+      const tap = ctx.createBufferSource();
+      tap.buffer = clickBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = Math.min(4200, base * (isWall ? 1.8 : 1.45));
+      filter.Q.value = isWall ? 2.4 : 1.8;
+      const tapGain = ctx.createGain();
+      tapGain.gain.setValueAtTime(.0001, t);
+      tapGain.gain.linearRampToValueAtTime(.22 * s, t + .0009);
+      tapGain.gain.exponentialRampToValueAtTime(.0001, t + .0055);
+      tap.connect(filter); filter.connect(tapGain); tapGain.connect(voice);
+      tap.start(t, Math.random() * .18, .01);
+    }
+
+    function snap(strength = .4, pan = 0) {
+      if (!active()) return;
+      const nowMs = performance.now();
+      if (nowMs - lastSnap < 44) return;
+      lastSnap = nowMs;
+
+      const t = ctx.currentTime;
+      const s = Math.max(.05, Math.min(1, strength));
+      const src = ctx.createBufferSource();
+      src.buffer = clickBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2600 + Math.random() * 2100;
+      bp.Q.value = 5.2;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.linearRampToValueAtTime(.16 * s, t + .0008);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + .0085);
+      src.connect(bp); bp.connect(gain); route(gain, pan, true);
+      src.start(t, Math.random() * .18, .012);
+    }
+
+    function updateFlow(avgSpeed, movingCount, events = null, panAtFn = null) {
+      if (!ctx || !rushGain) return;
+      const t = ctx.currentTime;
+      if (!enabled || paused || ctx.state !== 'running') {
+        rushGain.gain.setTargetAtTime(0, t, .03);
+        return;
+      }
+      const speedNorm = Math.min(1, avgSpeed / 5.2);
+      // Only fade in the continuous cascade bed when a true crowd (25+ discs) is actually tumbling.
+      const crowd = movingCount >= 25 ? Math.min(1, (movingCount - 24) / 220) : 0;
+      const target = crowd > 0 && avgSpeed > .22
+        ? Math.min(.28, .28 * Math.sqrt(crowd) * Math.pow(speedNorm, .9))
+        : 0;
+
+      rushBody.frequency.setTargetAtTime(340 + 220 * speedNorm, t, .06);
+      rushClatter.frequency.setTargetAtTime(1050 + 950 * speedNorm, t, .05);
+      rushEdge.frequency.setTargetAtTime(2200 + 1100 * speedNorm, t, .05);
+      rushGain.gain.setTargetAtTime(target, t, target > rushGain.gain.value ? .035 : .06);
+
+      const list = events?.impacts;
+      let fired = false;
+      if (list && list.length) {
+        const nowMs = performance.now();
+        if (nowMs - lastAutoClink >= 28) {
+          lastAutoClink = nowMs;
+          for (let s = 0; s < list.length; s++) {
+            const item = list[s];
+            if (item.strength <= .40) continue;
+            const hitStrength = Math.min(1, (item.strength - .30) / 3.2);
+            const pan = typeof panAtFn === 'function' ? panAtFn(item.x) : 0;
+            clink(hitStrength, item.radius, pan, Boolean(item.wall), false, s * .007);
+            fired = true;
+          }
+        }
+      } else if (events && events.impactStrength > .40) {
+        const hitStrength = Math.min(1, (events.impactStrength - .30) / 3.2);
+        const pan = typeof panAtFn === 'function' ? panAtFn(events.impactX) : Number(panAtFn) || 0;
+        clink(hitStrength, events.impactRadius, pan, Boolean(events.impactWall), true, 0);
+        fired = true;
+      }
+      // Only add extra stochastic clinks during true multi-disc cascades (30+ moving discs).
+      if (!fired && movingCount >= 30 && avgSpeed > .7 && Math.random() < Math.min(.38, crowd * speedNorm * .9)) {
+        clink(.14 + .28 * speedNorm * Math.random(), Math.random(), (Math.random() - .5) * 1.3, Math.random() < .15, true, 0);
+      }
+
+      // Dry high-load stick-slip snap ticks only when jammed chains genuinely creep under heavy load.
+      if (events && events.slipEnergy > 1.2 && movingCount >= 8 && Math.random() < Math.min(.35, events.slipEnergy * .08)) {
+        snap(Math.min(.65, events.slipEnergy * .10), (Math.random() - .5) * 1.1);
+      }
+    }
+
+    function shutter() {
+      if (!active()) return;
+      const t = ctx.currentTime;
+      const thud = ctx.createOscillator();
+      const thudGain = ctx.createGain();
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(185, t);
+      thud.frequency.exponentialRampToValueAtTime(58, t + .065);
+      thudGain.gain.setValueAtTime(.0001, t);
+      thudGain.gain.linearRampToValueAtTime(.26, t + .003);
+      thudGain.gain.exponentialRampToValueAtTime(.0001, t + .078);
+      thud.connect(thudGain); route(thudGain, 0, true);
+      thud.start(t); thud.stop(t + .088);
+
+      const slide = ctx.createBufferSource();
+      slide.buffer = clickBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2500, t);
+      filter.frequency.exponentialRampToValueAtTime(840, t + .15);
+      filter.Q.value = 3.2;
+      const slideGain = ctx.createGain();
+      slideGain.gain.setValueAtTime(.0001, t);
+      slideGain.gain.linearRampToValueAtTime(.16, t + .007);
+      slideGain.gain.exponentialRampToValueAtTime(.0001, t + .16);
+      slide.connect(filter); filter.connect(slideGain); route(slideGain, 0, true);
+      slide.start(t, 0, .18);
+    }
+
+    function lift(pan = 0) {
+      if (!active()) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1620, t);
+      osc.frequency.exponentialRampToValueAtTime(2280, t + .046);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.linearRampToValueAtTime(.085, t + .0035);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + .052);
+      osc.connect(gain); route(gain, pan, true);
+      osc.start(t); osc.stop(t + .06);
+    }
+
+    function detent(level = 50) {
+      if (!active()) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(920 + level * 6.2, t);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.linearRampToValueAtTime(.07, t + .0014);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + .016);
+      osc.connect(gain); route(gain, .25, false);
+      osc.start(t); osc.stop(t + .02);
+    }
+
+    return {
+      unlock() {
+        if (!enabled) return false;
+        if (!ensureContext()) return false;
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        return true;
+      },
+      setEnabled(next) {
+        enabled = Boolean(next);
+        if (enabled) {
+          if (!ensureContext()) { enabled = false; return false; }
+          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          detent(70);
+        } else if (ctx && rushGain) {
+          rushGain.gain.setTargetAtTime(0, ctx.currentTime, .025);
+        }
+        return enabled;
+      },
+      setPaused(value) {
+        paused = Boolean(value);
+        if (paused && ctx && rushGain) rushGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
+      },
+      clink, snap, updateFlow, shutter, lift, detent,
+      get enabled() { return enabled; }
+    };
+  }
+  root.forceAudio = { createForceAudio };
+})(globalThis);

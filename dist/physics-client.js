@@ -1,0 +1,124 @@
+/* global forcePhysicsSnapshot, forceModel */
+let physicsGeneration = 0;
+
+function createThreadedCircleExperiment(options, updated, failed) {
+  const worker = new Worker('physics-worker.js');
+  const layout = forcePhysicsSnapshot.forCapacity(options.capacity || forcePhysicsSnapshot.capacity);
+  const generation = ++physicsGeneration;
+  const disks = [], byId = new Map();
+  let frameStamp = 0;
+  const i = new Int32Array(layout.maxContacts), j = new Int32Array(layout.maxContacts);
+  const x = new Float64Array(layout.maxContacts), y = new Float64Array(layout.maxContacts);
+  const compression = new Float64Array(layout.maxContacts);
+  const flags = new Uint8Array(layout.maxContacts).fill(1);
+  let snapshot, previousBuffer, contacts = 0, push = null, floorClosed = true, running = true;
+  let tick = 0, debt = 0;
+  const audioEvents = { slipEnergy: 0, impacts: [] };
+  let platePosition = options.bulkRight - forceModel.pistonHalfWidth;
+  let plateVelocity = 0, plateLoad = 0;
+  const platePoint = { x: platePosition, y: 0 }, plateMotion = { x: 0, y: 0 };
+  const blankLoads = new Float32Array(layout.capacity * layout.maxLoads * 4);
+  const blankCounts = new Uint8Array(layout.capacity);
+  const send = (type, payload) => worker.postMessage({ type, generation, ...payload });
+
+  worker.onmessage = ({ data }) => {
+    if (data.generation !== generation) return;
+    if (data.full) { updated({ full: true }); return; }
+    snapshot = layout.view(data.buffer);
+    const { values } = snapshot;
+    const count = values[0];
+    contacts = values[1];
+    platePosition = values[2]; plateVelocity = values[3]; running = Boolean(values[4]);
+    tick = values[5]; debt = values[6]; floorClosed = Boolean(values[7]);
+    audioEvents.slipEnergy = values[8];
+    audioEvents.impacts.length = 0;
+    for (let s = 0; s < 3; s++) {
+      const base = 9 + s * 4;
+      if (values[base] > 0) {
+        audioEvents.impacts.push({ strength: values[base], x: values[base + 1], radius: values[base + 2], wall: values[base + 3] });
+      }
+    }
+    plateLoad = values[21];
+    frameStamp++;
+    disks.length = count;
+    let offset = layout.headerSize;
+    for (let slot = 0; slot < count; slot++) {
+      const id = values[offset];
+      let disk = byId.get(id);
+      if (!disk) {
+        const position = { x: 0, y: 0 };
+        const velocity = { x: 0, y: 0, lengthSquared() { return this.x*this.x + this.y*this.y; } };
+        disk = { id, position, velocity, body: {
+          getPosition: () => position, getLinearVelocity: () => velocity,
+          isAwake: () => running, getAngularVelocity: () => 0
+        }};
+        byId.set(id, disk);
+      }
+      disk.slot = slot;
+      disk.stamp = frameStamp;
+      disk.position.x = values[offset+1]; disk.position.y = values[offset+2];
+      disk.velocity.x = values[offset+3]; disk.velocity.y = values[offset+4];
+      disk.radius = values[offset+5];
+      disk.angle = values[offset+6];
+      disks[slot] = disk;
+      offset += layout.diskStride;
+    }
+    // Also sweep when a removal and an addition land in the same snapshot.
+    if (byId.size > count) {
+      for (const [id, disk] of byId) if (disk.stamp !== frameStamp) byId.delete(id);
+    }
+    if (push && !byId.has(push.disk.id)) push = null;
+    offset = layout.contactStart;
+    for (let k = 0; k < contacts; k++) {
+      i[k] = values[offset]; j[k] = values[offset+1];
+      x[k] = values[offset+2]; y[k] = values[offset+3];
+      compression[k] = values[offset+4];
+      offset += layout.contactStride;
+    }
+    if (previousBuffer) worker.postMessage({ type: 'recycle', generation, buffer: previousBuffer }, [previousBuffer]);
+    previousBuffer = data.buffer;
+    updated();
+  };
+  worker.onerror = () => { worker.terminate(); failed(); };
+
+  const buffers = [new ArrayBuffer(layout.size), new ArrayBuffer(layout.size)];
+  worker.postMessage({ type: 'initialize', generation, options, speed: options.speed, buffers }, buffers);
+  return {
+    threaded: true, disks, homeRight: options.bulkRight, maxLoads: layout.maxLoads,
+    contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contacts; } },
+    piston: {
+      getPosition() { platePoint.x = platePosition; return platePoint; },
+      getLinearVelocity() { plateMotion.x = plateVelocity; return plateMotion; }
+    },
+    setTrayBounds(top) { send('bounds', { top }); return false; },
+    setPressure(value) { send('pressure', { value }); },
+    setPlateTarget(target) { send('plateTarget', { target }); },
+    lockVise() { send('lockVise'); },
+    setFriction(value) { send('friction', { value }); },
+    setRate(value) { send('rate', { value }); },
+    setPaused(value) { send('pause', { value }); },
+    drop(x) {
+      if (disks.length >= layout.capacity) return null;
+      send('drop', { x });
+      return true;
+    },
+    releaseFloor() { floorClosed = false; send('floor'); },
+    remove(disk) { send('remove', { id: disk.id }); },
+    grab(disk, point) { push = { disk }; send('grab', { id: disk.id, point }); },
+    dragSamples(targets) { send('drag', { targets }); },
+    releaseGrip(time) { push = null; send('release', { time }); },
+    setPaths(enabled) { send('paths', { enabled }); },
+    takeAudioEvents() {
+      const copy = { slipEnergy: audioEvents.slipEnergy, impacts: audioEvents.impacts.slice() };
+      audioEvents.slipEnergy = 0;
+      audioEvents.impacts.length = 0;
+      return copy;
+    },
+    dispose() { worker.terminate(); },
+    get diskLoads() { return snapshot?.loads ?? blankLoads; },
+    get loadCounts() { return snapshot?.counts ?? blankCounts; },
+    get push() { return push; }, get floorClosed() { return floorClosed; },
+    get running() { return running; }, get tick() { return tick; }, get debt() { return debt; },
+    get plateLoad() { return plateLoad; }
+  };
+}

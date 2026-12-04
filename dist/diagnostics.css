@@ -1,0 +1,30 @@
+body {
+  background: #141914;
+  color: #eee;
+  font: 16px/1.5 system-ui, -apple-system, sans-serif;
+  margin: 1rem;
+}
+
+a {
+  color: wheat;
+}
+
+section {
+  position: relative;
+}
+
+canvas {
+  width: 100%;
+  height: 43vh;
+  display: block;
+}
+
+#layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+pre {
+  white-space: pre-wrap;
+}
