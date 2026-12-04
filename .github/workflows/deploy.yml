@@ -34,11 +34,12 @@ jobs:
       deployments: write
     steps:
       - uses: actions/checkout@v4
-      - name: Stamp build commit and UTC timestamp
+      - name: Version assets and stamp the deployed build
         run: |
           SHA="${GITHUB_SHA::7}"
           STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
           sed -i "s|local dev|${SHA} · ${STAMP}|g" dist/index.html
+          sed -i "s|?build=dev|?build=${GITHUB_SHA}|g" dist/index.html dist/diagnostics.html
       - name: Deploy dist/ to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:

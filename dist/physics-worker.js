@@ -1,5 +1,7 @@
 /* global importScripts, forceCircleExperiment, forcePhysicsSnapshot, forceModel */
-importScripts('physics-geometry.js', 'circle-solver.js', 'circle-experiment.js', 'physics-snapshot.js');
+const physicsBuildQuery = self.location?.search || '';
+importScripts(...['physics-geometry.js', 'circle-solver.js', 'circle-experiment.js', 'physics-snapshot.js']
+  .map(file => file + physicsBuildQuery));
 
 let pistonAxis = 'x';
 let simulation, timer = null, tick = 0, debt = 0, speed = 1, last = 0, lastOutput = -Infinity;

@@ -1,8 +1,10 @@
 /* global forcePhysicsSnapshot, forceModel */
 let physicsGeneration = 0;
+const physicsBuildQuery = document.currentScript?.src
+  ? new URL(document.currentScript.src).search : '';
 
 function createThreadedCircleExperiment(options, updated, failed) {
-  const worker = new Worker('physics-worker.js');
+  const worker = new Worker('physics-worker.js' + physicsBuildQuery);
   const layout = forcePhysicsSnapshot.forCapacity(options.capacity || forcePhysicsSnapshot.capacity);
   const generation = ++physicsGeneration;
   const disks = [], byId = new Map();
