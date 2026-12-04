@@ -1,6 +1,9 @@
 /* global forceModel, forceOptics, forcePaths, forceKeystone, forceAudio */
 const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
 const query = new URLSearchParams(location.search);
+let pusherAxis = query.get('pusher') === 'top' ? 'y' : 'x';
+const sidePusherButton = document.querySelector('#pusher-side');
+const topPusherButton = document.querySelector('#pusher-top');
 // Detect JIT-less hardened browsers (e.g. GrapheneOS Vanadium, Lockdown Mode) and compact phone viewports.
 const jitless = typeof WebAssembly === 'undefined';
 const compactScreen = Math.min(innerWidth, innerHeight) < 620;
@@ -71,7 +74,7 @@ const archLayout = { top: -11, right: chamber.right, target: Math.min(320, defau
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
 let archJamTick = null, archGate = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
-let lastPistonX = Infinity;
+let lastPistonPosition = Infinity;
 try {
   hint.classList.toggle('dismissed', localStorage.getItem('force-chains-hint') === 'seen');
 } catch { /* Storage is optional. */ }
@@ -186,7 +189,7 @@ function resize(fresh = false) {
     occupiedRight = archLayout.right;
   }
   const leftMargin = Math.round(14 * ratio);
-  const rightBay = Math.round(Math.min(48, Math.max(28, rect.width * .055)) * ratio);
+  const rightBay = Math.round((pusherAxis === 'y' ? 14 : Math.min(48, Math.max(28, rect.width * .055))) * ratio);
   const usableWidth = Math.max(1, newWidth - leftMargin - rightBay);
   const fit = Math.min(usableWidth / (occupiedRight - chamber.left),
     Math.max(1, newHeight - floorInset) / (chamber.floor - occupiedTop));
@@ -198,7 +201,8 @@ function resize(fresh = false) {
   offsetX = sideInset - chamber.left * scaleX;
   offsetY = board.height - floorInset - chamber.floor * scale;
   trayTop = showingArchDemo ? archLayout.top : -offsetY / scale;
-  trayRight = showingArchDemo ? archLayout.right : chamber.left + usableWidth / scale;
+  trayRight = showingArchDemo ? archLayout.right
+    : pusherAxis === 'y' && previous ? previous.homeRight : chamber.left + usableWidth / scale;
   housingRight = trayRight + rightBay / scale;
   leftJawPaint = rightPostPaint = null;
   if (previous?.setTrayBounds(trayTop, trayRight)) {
@@ -217,8 +221,8 @@ function simulationMoving() {
 }
 
 function overlaysMoving() {
-  const x = experiment.piston.getPosition().x;
-  return !gpuScene || Math.abs(x - lastPistonX) > 1e-4 || pathsEnabled || keystoneEnabled ||
+  const position = experiment.piston.getPosition()[pusherAxis];
+  return !gpuScene || Math.abs(position - lastPistonPosition) > 1e-4 || pathsEnabled || keystoneEnabled ||
     Boolean(floating.length || (selected && (gesture?.mode !== 'push' || !gesture.moved)));
 }
 
@@ -305,7 +309,8 @@ function reset(demo = false) {
     stage.classList?.toggle('gpu-scene', gpuScene);
   }
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity,
-    speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled, bidisperse, timeStep: physicsTimeStep };
+    speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled, bidisperse, timeStep: physicsTimeStep,
+    topPusher: pusherAxis === 'y' };
   const makeFallback = () => {
     experiment = forceCircleExperiment.createCircleExperiment(options);
     experiment.setPaths(pathsEnabled);
@@ -335,13 +340,14 @@ function reset(demo = false) {
   floorButton.textContent = 'Open floor';
   filterAngle.value = 90;
   updateFilters();
-  pressure.value = defaultPressure;
+  const initialPressure = pusherAxis === 'y' ? 0 : defaultPressure;
+  pressure.value = initialPressure;
   friction.value = defaultFriction;
   syncSlider(pressure);
   syncSlider(friction);
   syncSlider(tempo);
   frictionValue.textContent = defaultFriction + '%';
-  pressureValue.textContent = defaultPressure + '%';
+  pressureValue.textContent = initialPressure + '%';
   notice.hidden = true;
   accumulator = 0;
   quietTicks = 0;
@@ -361,12 +367,15 @@ function roundedRect(x, y, w, h, radius, fill, stroke) {
   }
 }
 
-function plateHandle(plateX) {
+function plateHandle(position) {
   const css = ratio / scale;
   const size = 40 * css;
+  if (pusherAxis === 'y') {
+    return { x: (chamber.left + trayRight) / 2, y: position + size * .26, size };
+  }
   const minimumY = trayTop + topToolsOffset * css;
   return {
-    x: Math.max(chamber.left + size * .65, Math.min(plateX - size * .18, trayRight - size * .42)),
+    x: Math.max(chamber.left + size * .65, Math.min(position - size * .18, trayRight - size * .42)),
     y: Math.min(chamber.floor - size * .75, Math.max(minimumY, trayTop + (chamber.floor - trayTop) * .55)),
     size
   };
@@ -510,8 +519,25 @@ function drawChamber(now) {
   const jawWidth = Math.max(.14, 10 * ratio / scale);
   const stanchionX = housingRight - jawWidth;
   ctx.lineWidth = .026;
-  const x = experiment.piston.getPosition().x;
-  lastPistonX = x;
+  const position = experiment.piston.getPosition()[pusherAxis];
+  lastPistonPosition = position;
+  if (pusherAxis === 'y') {
+    drawShutter(now, jawWidth);
+    const trayHeight = chamber.floor - trayTop;
+    roundedRect(chamber.left - jawWidth, trayTop, jawWidth, trayHeight, .04, '#5e6455', '#838671');
+    roundedRect(trayRight, trayTop, jawWidth, trayHeight, .04, '#5e6455', '#838671');
+    const width = trayRight - chamber.left;
+    ctx.fillStyle = '#0e120fc0';
+    ctx.fillRect(chamber.left, trayTop, width, Math.max(0, position - pistonHalfWidth - trayTop));
+    const paint = ctx.createLinearGradient(0, position - pistonHalfWidth, 0, position + pistonHalfWidth);
+    paint.addColorStop(0, '#373f34');
+    paint.addColorStop(.79, '#676b55');
+    paint.addColorStop(1, '#9d997a');
+    roundedRect(chamber.left, position - pistonHalfWidth, width, 2 * pistonHalfWidth, .09, paint, '#838671');
+    drawPlateHandle(plateHandle(position));
+    return;
+  }
+  const x = position;
   const handle = plateHandle(x);
   // Subtle recessed dark press bay behind the piston.
   ctx.fillStyle = '#0e120f99';
@@ -556,6 +582,10 @@ function drawChamber(now) {
     roundedRect(-pistonHalfWidth, trayTop, .14, chamber.floor - trayTop, .05, pistonGlowPaint);
   }
   ctx.restore();
+  drawPlateHandle(handle);
+}
+
+function drawPlateHandle(handle) {
   const { x: gripX, y: gripY, size } = handle;
   const active = gesture?.mode === 'pressure';
   roundedRect(gripX - size / 2, gripY - size * .36, size, size * .72, size * .18,
@@ -876,7 +906,7 @@ keystonesButton?.addEventListener('click', () => {
 });
 
 function trayIsMoving() {
-  if (Math.abs(experiment.piston.getLinearVelocity().x) > .015) return true;
+  if (Math.abs(experiment.piston.getLinearVelocity()[pusherAxis]) > .015) return true;
   return experiment.disks.some(disk => {
     if (!disk.body.isAwake()) return false;
     return disk.body.getLinearVelocity().lengthSquared() > .000225 ||
@@ -1111,20 +1141,25 @@ board.addEventListener('pointerdown', event => {
   boardRect = board.getBoundingClientRect();
   quietTicks = 0;
   const point = boardPoint(event);
-  const plateX = experiment.piston.getPosition().x;
-  const handle = plateHandle(plateX);
+  const platePosition = experiment.piston.getPosition()[pusherAxis];
+  const handle = plateHandle(platePosition);
   const onHandle = Math.abs(point.y - handle.y) <= handle.size * .6 &&
     Math.abs(point.x - handle.x) <= handle.size * .6;
-  const onPlate = onHandle || Math.abs(point.x - plateX) < pistonHalfWidth;
+  const topPusher = pusherAxis === 'y';
+  const rightEdge = topPusher ? trayRight : platePosition - pistonHalfWidth;
+  const topEdge = topPusher ? platePosition + pistonHalfWidth : trayTop;
+  const onPlate = onHandle || (Math.abs(point[pusherAxis] - platePosition) < pistonHalfWidth &&
+    (topPusher ? point.x >= chamber.left && point.x <= trayRight : point.y >= trayTop && point.y <= chamber.floor));
   const disk = onHandle ? null : pick(point, onPlate ? 0 : (event.pointerType === 'touch' ? 10 : 4) * ratio / scale);
-  const inOpening = !disk && point.x > chamber.left && point.x < plateX && point.y < trayTop + 1.8;
+  const inOpening = !disk && point.x > chamber.left && point.x < rightEdge &&
+    point.y >= topEdge && point.y < topEdge + 1.8;
   if (!onPlate && !disk && !inOpening) return;
   selected = disk;
   let mode = 'drop';
   if (onPlate && !disk) mode = 'pressure';
   else if (disk) mode = pushMode ? 'push' : 'lift';
   gesture = { pointer: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now(),
-    mode, onHandle, startPoint: point, grabOffsetX: plateX - point.x, initialPressure: Number(pressure.value),
+    mode, onHandle, startPoint: point, grabOffset: platePosition - point[pusherAxis], initialPressure: Number(pressure.value),
     threshold: Math.max(18, .63 * scale / ratio), rise: 0, moved: false };
 
   board.setPointerCapture(event.pointerId);
@@ -1140,7 +1175,8 @@ function trackPointer(event) {
     directVise = true;
     quietTicks = 0;
     archJamTick = null;
-    experiment.setPlateTarget?.(boardPoint(event).x + gesture.grabOffsetX - pistonHalfWidth);
+    const faceOffset = pusherAxis === 'y' ? pistonHalfWidth : -pistonHalfWidth;
+    experiment.setPlateTarget?.(boardPoint(event)[pusherAxis] + gesture.grabOffset + faceOffset);
     framesLeft = Math.max(framesLeft, 420);
   } else if (gesture.mode === 'push' && gesture.moved) {
     dismissHint();
@@ -1349,7 +1385,27 @@ const unlockAudio = () => {
   }
 };
 for (const type of unlockEvents) window.addEventListener(type, unlockAudio, { capture: true, passive: true });
+function selectPusher(axis) {
+  pusherAxis = axis;
+  sidePusherButton.setAttribute('aria-pressed', String(axis === 'x'));
+  topPusherButton.setAttribute('aria-pressed', String(axis === 'y'));
+  const url = new URL(location.href);
+  if (axis === 'y') url.searchParams.set('pusher', 'top');
+  else url.searchParams.delete('pusher');
+  if (url.href !== location.href) history.replaceState(null, '', url);
+}
+
+for (const [button, axis] of [[sidePusherButton, 'x'], [topPusherButton, 'y']]) {
+  button.addEventListener('click', () => {
+    if (axis === pusherAxis) return;
+    selectPusher(axis);
+    reset();
+    controlsMenu.hidePopover?.();
+  });
+}
+
 archButton.addEventListener('click', () => {
+  selectPusher('x');
   reset(true);
   controlsMenu.hidePopover?.();
   setPressure(100);
@@ -1400,6 +1456,7 @@ if (targetDiscs === 1000) {
   scaleLink.href = './';
   scaleLink.textContent = 'Standard tray';
 }
+selectPusher(pusherAxis);
 setPushMode(true);
 reset();
 new ResizeObserver(() => resize()).observe(board);

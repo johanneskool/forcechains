@@ -1,6 +1,6 @@
 /* Sequential impulses for discs in an axis-aligned tray. Positive y points down. */
 (function (root) {
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120 }) {
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false }) {
     const dt = timeStep;
     const skin = radius * .12;
     const verletPad = radius * .42;
@@ -69,8 +69,12 @@
     const dwSlot = new Int32Array(capacity * 4);
     let gateLeft = -1e9, gateRight = 1e9;
     let contacts = 0, solveCount = 0, ddCount = 0, dwCount = 0, prevContacts = 0, tick = 0, length = 0, count = 0, closed = true;
-    const plateRest = right - .46;
-    let plate = plateRest, plateVelocity = 0, pressure = 45, surface = 0, grip = null;
+    // The plate coordinate increases outward in both orientations (right or up).
+    const plateAxis = topPusher ? 0 : 1;
+    const plateNormalY = topPusher ? -1 : 0;
+    const plateMin = topPusher ? 1.8 * radius - floor : left + 1.2;
+    let plateRest = topPusher ? Math.max(plateMin, -top - .46) : right - .46;
+    let plate = plateRest, plateVelocity = 0, pressure = topPusher ? 0 : 45, surface = 0, grip = null;
     let plateTarget = null, plateLoad = 0;
     const plateInvMass = 1 / 4.4;
     // Per-snapshot top-3 spatially distinct impacts + tangential slip (zero-allocation reusable output).
@@ -242,6 +246,14 @@
       return slot;
     }
 
+    function plateGap(i, r) {
+      return plate + (topPusher ? y[i] : -x[i]) - r;
+    }
+
+    function farWallGap(i, r) {
+      return (topPusher ? right - x[i] : y[i] - top) - r;
+    }
+
     function contactWall(i, j, nx, ny, separation) {
       if (solveCount >= maxContacts) return;
       const slot = acquireSlot(i, j);
@@ -259,8 +271,8 @@
         ? -separation * invDt
         : separation < deepOverlap ? Math.min(maxDeepBias, -.06 * (separation - deepOverlap) * invDt) : 0;
       if (normal[slot] === 0) {
-        const jx = j === -1 ? plateVelocity : 0;
-        const vn = (jx - vx[i]) * nx - vy[i] * ny;
+        const outwardSpeed = j === -1 ? plateVelocity : 0;
+        const vn = outwardSpeed - vx[i] * nx - vy[i] * ny;
         const hit = -vn;
         if (hit > .36 && separation <= hit * dt) {
           if (!hasContact[i] && j !== -1 && vn < -1.15) {
@@ -343,12 +355,12 @@
           if (sep < skin) contactWall(i, -2, -1, 0, sep);
         } else if (w === -1) {
           if (plateValid) {
-            const sep = plate - x[i] - rI;
-            if (sep < skin) contactWall(i, -1, 1, 0, sep);
+            const sep = plateGap(i, rI);
+            if (sep < skin) contactWall(i, -1, plateAxis, plateNormalY, sep);
           }
         } else if (w === -5) {
-          const sep = y[i] - top - rI;
-          if (sep < skin) contactWall(i, -5, 0, -1, sep);
+          const sep = farWallGap(i, rI);
+          if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
         } else if (closed || x[i] < gateLeft || x[i] > gateRight) {
           const sep = floor - y[i] - rI;
           if (sep < skin) contactWall(i, -4, 0, 1, sep);
@@ -356,11 +368,10 @@
       }
       if (!plateValid) {
         // Plate moved past its Verlet shell: scan plate line O(N) without rebuilding the disc-disc list.
-        const plateLimit = plate - skin;
         for (let i = 0; i < length; i++) {
           if (!present[i]) continue;
-          const sep = plate - x[i] - radii[i];
-          if (sep < skin) contactWall(i, -1, 1, 0, sep);
+          const sep = plateGap(i, radii[i]);
+          if (sep < skin) contactWall(i, -1, plateAxis, plateNormalY, sep);
         }
       }
       contacts = solveCount;
@@ -423,7 +434,7 @@
       if (plateAwake && sleepingCount > 0) {
         // Wake any sleeping disc the moving vise jaw sweeps into.
         for (let i = 0; i < length; i++) {
-          if (present[i] && !awake[i] && plate - x[i] - radii[i] < skin) wakeBody(i);
+          if (present[i] && !awake[i] && plateGap(i, radii[i]) < skin) wakeBody(i);
         }
       }
       if (sleepingCount === 0) {
@@ -462,15 +473,15 @@
                 if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -2; } else verletValid = false;
                 if (sep < skin) contactWall(i, -2, -1, 0, sep);
               }
-              sep = plate - xI - rI;
+              sep = plateGap(i, rI);
               if (sep < verletSkin) {
                 if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -1; } else verletValid = false;
-                if (sep < skin) contactWall(i, -1, 1, 0, sep);
+                if (sep < skin) contactWall(i, -1, plateAxis, plateNormalY, sep);
               }
-              sep = yI - top - rI;
+              sep = farWallGap(i, rI);
               if (sep < verletSkin) {
                 if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -5; } else verletValid = false;
-                if (sep < skin) contactWall(i, -5, 0, -1, sep);
+                if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
               }
               if (closed || xI < gateLeft || xI > gateRight) {
                 sep = floor - yI - rI;
@@ -507,10 +518,10 @@
           }
           let sep = xI - left - rI;
           if (sep < skin) contactWall(i, -2, -1, 0, sep);
-          sep = plate - xI - rI;
-          if (sep < skin) contactWall(i, -1, 1, 0, sep);
-          sep = yI - top - rI;
-          if (sep < skin) contactWall(i, -5, 0, -1, sep);
+          sep = plateGap(i, rI);
+          if (sep < skin) contactWall(i, -1, plateAxis, plateNormalY, sep);
+          sep = farWallGap(i, rI);
+          if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
           if (closed || xI < gateLeft || xI > gateRight) {
             sep = floor - yI - rI;
             if (sep < skin) contactWall(i, -4, 0, 1, sep);
@@ -524,21 +535,17 @@
     function solveWall(k, omega) {
       const i = a[k], j = b[k], nx = normalX[k], ny = normalY[k];
       const imI = invMass[i];
-      const jx = j === -1 ? plateVelocity : 0;
+      const outwardSpeed = j === -1 ? plateVelocity : 0;
       const vxI = vx[i], vyI = vy[i], sI = rim[i];
-      const rn = (jx - vxI) * nx - vyI * ny;
+      const rn = outwardSpeed - vxI * nx - vyI * ny;
       const oldNormal = normal[k];
       let nextNormal = oldNormal + omega * (bias[k] - rn) * invNorm[k];
       if (nextNormal < 0) nextNormal = 0;
       normal[k] = nextNormal;
       const dn = nextNormal - oldNormal;
-      let jxAfter = jx;
-      if (j === -1) {
-        plateVelocity += nx * dn * plateInvMass;
-        jxAfter = plateVelocity;
-      }
+      if (j === -1) plateVelocity += dn * plateInvMass;
       const vxMid = vxI - nx * dn * imI, vyMid = vyI - ny * dn * imI;
-      const rt = -(jxAfter - vxMid) * ny - vyMid * nx - sI;
+      const rt = vxMid * ny - vyMid * nx - sI;
       const oldTangent = tangent[k], limit = nextNormal * friction[k];
       let nextTangent = oldTangent - rt * invTan[k];
       if (nextTangent < -limit) nextTangent = -limit;
@@ -702,8 +709,8 @@
         if (!present[i]) continue;
         let sep;
         if (j === -2) sep = x[i] - left - radii[i];
-        else if (j === -1) sep = plate - x[i] - radii[i];
-        else if (j === -5) sep = y[i] - top - radii[i];
+        else if (j === -1) sep = plateGap(i, radii[i]);
+        else if (j === -5) sep = farWallGap(i, radii[i]);
         else {
           if (!closed && x[i] >= gateLeft && x[i] <= gateRight) continue;
           sep = floor - y[i] - radii[i];
@@ -715,7 +722,7 @@
         const nx = normalX[k], ny = normalY[k], imI = invMass[i];
         x[i] -= nx * push * imI;
         y[i] -= ny * push * imI;
-        if (j === -1 && plateAwake) plate += nx * push * plateInvMass;
+        if (j === -1 && plateAwake) plate += push * plateInvMass;
       }
     }
 
@@ -801,7 +808,7 @@
         const ix = nx * dn - ny * dtangent, iy = ny * dn + nx * dtangent;
         const imI = invMass[i];
         vx[i] -= ix * imI; vy[i] -= iy * imI; rim[i] -= 2 * dtangent * imI;
-        if (j === -1) plateVelocity += ix * plateInvMass;
+        if (j === -1) plateVelocity += dn * plateInvMass;
       }
       const canMpe = iterations >= 8 && ddCount > 32;
       for (let pass = 0; pass < iterations; pass++) {
@@ -855,8 +862,7 @@
         if (nk > 0) {
           hasContact[i] = 1;
           if (slipEnergy < 12 && nk > .018) {
-            const rvx = (j === -1 ? plateVelocity : 0) - vx[i], rvy = -vy[i];
-            const vt = Math.abs(-rvx * normalY[k] + rvy * normalX[k] - rim[i]);
+            const vt = Math.abs(vx[i] * normalY[k] - vy[i] * normalX[k] - rim[i]);
             if (vt > .08) slipEnergy = Math.min(12, slipEnergy + vt * nk * 18);
           }
         }
@@ -879,7 +885,7 @@
       // Map live contact force on the jaw into a 0..100% load-cell reading.
       const liveLoad = Math.max(0, Math.min(100, plateForce / 4.2));
       plateLoad += .25 * (liveLoad - plateLoad);
-      const limit = left + 1.2;
+      const limit = plateMin;
       if (plateAwake) {
         plate += plateVelocity * dt;
         if (plate > plateRest || plate < limit) {
@@ -969,6 +975,12 @@
       add, remove, step, x, y, vx, vy, spin, angle, present, awake, hasContact, cellY, radius,
       setTop(value) {
         top = value;
+        if (topPusher) {
+          const parked = plateTarget === null && pressure === 0 && plate >= plateRest - .003;
+          plateRest = Math.max(plateMin, -top - .46);
+          plate = parked ? plateRest : Math.min(plate, plateRest);
+          if (plateTarget !== null) plateTarget = Math.min(plateTarget, plateRest);
+        }
         const needed = Math.ceil((floor - value) * invCell) + 6;
         if (needed > rows) {
           rows = needed;
@@ -978,8 +990,8 @@
         wakeAll();
       },
       setPressure(value) { pressure = Math.max(0, Math.min(100, value)); plateTarget = null; wakeAll(); },
-      setPlateTarget(targetX) {
-        plateTarget = Math.max(left + 1.2, Math.min(plateRest, targetX));
+      setPlateTarget(target) {
+        plateTarget = Math.max(plateMin, Math.min(plateRest, target));
         wakePlate();
       },
       lockVise() {

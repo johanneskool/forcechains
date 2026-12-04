@@ -1,6 +1,7 @@
 /* global importScripts, forceCircleExperiment, forcePhysicsSnapshot, forceModel */
 importScripts('physics-geometry.js', 'circle-solver.js', 'circle-experiment.js', 'physics-snapshot.js');
 
+let pistonAxis = 'x';
 let simulation, timer = null, tick = 0, debt = 0, speed = 1, last = 0, lastOutput = -Infinity;
 let quietTicks = 0, running = false, paused = false, needsSnapshot = false;
 let generation = 0, pendingReleaseTime = null, yieldQueued = false;
@@ -25,8 +26,8 @@ function snapshot() {
   const audioEvents = simulation.takeAudioEvents?.();
   values[0] = disks.length;
   values[1] = includeContacts ? contacts.size : 0;
-  values[2] = piston.getPosition().x;
-  values[3] = piston.getLinearVelocity().x;
+  values[2] = piston.getPosition()[pistonAxis];
+  values[3] = piston.getLinearVelocity()[pistonAxis];
   values[4] = Number(running);
   values[5] = tick;
   values[6] = debt;
@@ -128,7 +129,7 @@ function pump() {
   if (stepped) {
     needsSnapshot = true;
     const moving = simulation.isMoving ? simulation.isMoving()
-      : (simulation.push || Math.abs(simulation.piston.getLinearVelocity().x) > .015 ||
+      : (simulation.push || Math.abs(simulation.piston.getLinearVelocity()[pistonAxis]) > .015 ||
         simulation.disks.some(disk => disk.body.getLinearVelocity().lengthSquared() > .000225 ||
           Math.abs(disk.body.getAngularVelocity()) * disk.radius > .015 || !simulation.hasContact(disk.index)));
     quietTicks = moving ? 0 : quietTicks + stepped;
@@ -156,6 +157,7 @@ self.onmessage = ({ data }) => {
     generation = data.generation;
     timer = null;
     layout = forcePhysicsSnapshot.forCapacity(data.options?.capacity || forcePhysicsSnapshot.capacity);
+    pistonAxis = data.options?.topPusher ? 'y' : 'x';
     simulation = forceCircleExperiment.createCircleExperiment(data.options);
     dt = simulation.timeStep || data.options?.timeStep || forceModel.timeStep;
     quietLimit = Math.max(8, Math.round(.25 / dt));

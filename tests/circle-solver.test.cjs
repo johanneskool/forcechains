@@ -210,3 +210,28 @@ test('60 Hz JIT-less mode settles cleanly with low overlap and sustains clamping
   assert.ok(maxSpeed < .05, '60 Hz pile should settle calmly, got maxSpeed=' + maxSpeed);
   assert.ok(tray.plateLoad > 70, '60 Hz pile should sustain clamping load, got ' + tray.plateLoad);
 });
+
+test('the top pusher clamps vertically and has a stationary right wall', () => {
+  const { createCircleSolver } = require('../dist/circle-solver.js');
+  const sim = createCircleSolver({ left: 0, right: 6, top: 0, floor: 6, radius: .25, topPusher: true });
+  const clamped = sim.add(3, 5.75);
+  const nearRight = sim.add(5.74, 4);
+  sim.vx[nearRight] = 4;
+  for (let tick = 0; tick < 120; tick++) sim.step();
+  assert.ok(sim.x[nearRight] + .25 < 6.01);
+
+  sim.setPlateTarget(-5.7);
+  for (let tick = 0; tick < 480; tick++) sim.step();
+  assert.ok(sim.plateLoad > 1);
+  assert.ok(Math.abs(sim.x[clamped] - 3) < .001);
+  assert.ok(Math.abs(sim.y[clamped] - 5.75) < .02);
+  let verticalContact = false;
+  sim.forEachContact((i, wall, x, y, fx, fy, load, nx, ny) => {
+    if (i === clamped && wall === -1 && load > 0) verticalContact = nx === 0 && ny === -1;
+  });
+  assert.equal(verticalContact, true);
+
+  sim.releaseFloor();
+  for (let tick = 0; tick < 480; tick++) sim.step();
+  assert.equal(sim.present[clamped], 0);
+});

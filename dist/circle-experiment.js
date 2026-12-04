@@ -1,6 +1,6 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false }) {
     const { chamber, pistonHalfWidth, maxDiscs } = root.forceModel;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
     const maxLoads = 16;
@@ -10,7 +10,7 @@
     const rows = Math.ceil(target / columns);
     const radius = Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
-      capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius,
+      capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher,
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120
     });
     const disks = [], byId = new Array(capacity);
@@ -93,9 +93,11 @@
     }
 
     const platePosition = { x: 0, y: 0 }, plateVelocity = { x: 0, y: 0 };
+    const pistonAxis = topPusher ? 'y' : 'x';
+    const outward = topPusher ? -1 : 1;
     const piston = {
-      getPosition() { platePosition.x = solver.plate + pistonHalfWidth; return platePosition; },
-      getLinearVelocity() { plateVelocity.x = solver.plateVelocity; return plateVelocity; }
+      getPosition() { platePosition[pistonAxis] = outward * (solver.plate + pistonHalfWidth); return platePosition; },
+      getLinearVelocity() { plateVelocity[pistonAxis] = outward * solver.plateVelocity; return plateVelocity; }
     };
     refreshLoads();
     return {
@@ -108,15 +110,18 @@
         refreshLoads();
       },
       setPressure: solver.setPressure,
-      setPlateTarget: solver.setPlateTarget,
+      setPlateTarget(face) { solver.setPlateTarget(outward * face); },
       lockVise: solver.lockVise,
       setFriction: solver.setFriction,
       releaseFloor(gateLeft, gateRight) { floorClosed = false; solver.releaseFloor(gateLeft, gateRight); },
-      drop(preferred = (chamber.left + solver.plate) / 2) {
-        const py = trayTop + radius * 1.2;
+      drop(preferred) {
+        const right = topPusher ? bulkRight : solver.plate;
+        preferred ??= (chamber.left + right) / 2;
+        const py = (topPusher ? -solver.plate : trayTop) + radius * 1.2;
+        if (py + radius >= chamber.floor) return null;
         for (let attempt = 0; attempt < 20; attempt++) {
           const delta = Math.ceil(attempt / 2) * radius * 2.1 * (attempt % 2 ? -1 : 1);
-          const px = Math.max(chamber.left + radius, Math.min(solver.plate - radius, preferred + delta));
+          const px = Math.max(chamber.left + radius, Math.min(right - radius, preferred + delta));
           if (disks.every(d => (solver.x[d.index]-px)**2 + (solver.y[d.index]-py)**2 > (radius*2.08)**2)) return add(px,py);
         }
         return null;

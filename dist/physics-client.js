@@ -20,9 +20,11 @@ function createThreadedCircleExperiment(options, updated, failed) {
   ];
   const audioEvents = { slipEnergy: 0, impacts: [] };
   const audioOut = { slipEnergy: 0, impacts: [] };
-  let platePosition = options.bulkRight - forceModel.pistonHalfWidth;
+  const pistonAxis = options.topPusher ? 'y' : 'x';
+  let platePosition = options.topPusher ? options.trayTop + .46 - forceModel.pistonHalfWidth
+    : options.bulkRight - forceModel.pistonHalfWidth;
   let plateVelocity = 0, plateLoad = 0;
-  const platePoint = { x: platePosition, y: 0 }, plateMotion = { x: 0, y: 0 };
+  const platePoint = { x: 0, y: 0 }, plateMotion = { x: 0, y: 0 };
   const blankLoads = new Float32Array(layout.capacity * layout.maxLoads * 4);
   const blankCounts = new Uint8Array(layout.capacity);
   const send = (type, payload) => worker.postMessage({ type, generation, ...payload });
@@ -97,8 +99,8 @@ function createThreadedCircleExperiment(options, updated, failed) {
     timeStep: options.timeStep || forceModel.timeStep,
     contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contacts; } },
     piston: {
-      getPosition() { platePoint.x = platePosition; return platePoint; },
-      getLinearVelocity() { plateMotion.x = plateVelocity; return plateMotion; }
+      getPosition() { platePoint[pistonAxis] = platePosition; return platePoint; },
+      getLinearVelocity() { plateMotion[pistonAxis] = plateVelocity; return plateMotion; }
     },
     setTrayBounds(top) { send('bounds', { top }); return false; },
     setPressure(value) { send('pressure', { value }); },

@@ -85,8 +85,14 @@
           <button type="button" data-discs="2500">2.5k</button>
         </div>
       </div>
+      <div class="controls-row">
+        <div class="gesture-controls" role="group" aria-label="Pusher orientation">
+          <button id="pusher-side" type="button" aria-pressed="true">Side pusher</button>
+          <button id="pusher-top" type="button" aria-pressed="false">Top pusher</button>
+        </div>
+      </div>
       <div class="controls">
-        <label for="pressure">Side pressure <output id="pressure-value" for="pressure">45%</output></label>
+        <label for="pressure">Pressure <output id="pressure-value" for="pressure">45%</output></label>
         <input id="pressure" type="range" min="0" max="100" value="45">
         <label for="friction">Surface friction <output id="friction-value" for="friction">0%</output></label>
         <input id="friction" type="range" min="0" max="100" value="0">
@@ -100,7 +106,7 @@
       </div>
     <details>
       <summary>How it works</summary>
-      <p>Drag a disc to move or spin it, or hold still until the orange ring fills to pull it out. Drag the right vise jaw directly to clamp and hold position, or double-tap the handle for instant full clamp/release.</p>
+      <p>Drag a disc to move or spin it, or hold still until the orange ring fills to pull it out. Drag the pusher to hold it in position, or double-tap its handle for full pressure or release. Switching the pusher resets the tray.</p>
       <p>Stress-induced photoelastic birefringence in polycarbonate rotates polarized light in proportion to shear stress. Circular (λ/4) mode removes dark orientation crosses so dark discs are genuinely unloaded and safe to pull in an arch.</p>
       <div class="info-links">
         <a id="disc-mode" href="?discs=1000">1,000 discs</a>
