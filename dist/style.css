@@ -316,3 +316,10 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   .readout { font-size: .82rem; padding-left: .72rem; gap: .38rem; }
   #floor { padding-inline: .75rem; }
 }
+
+.build-stamp {
+  margin: .55rem 0 0;
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
+  color: rgba(215, 224, 214, .56);
+}
