@@ -182,6 +182,12 @@ ${color}
     const field = gl.createProgram();
     const display = gl.createProgram();
     const background = gl.createProgram();
+    const blit = gl.createProgram();
+    const fullScreenVs = `#version 300 es
+      void main() {
+        vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+        gl_Position = vec4(p * 2. - 1., 0., 1.);
+      }`;
     const begin = fragment.indexOf('      float coverage');
     const beginStress = fragment.indexOf('      vec2 stress');
     const endStress = fragment.indexOf('      float magnitude');
@@ -252,17 +258,20 @@ ${atlasSample}
     attach(display, gl.VERTEX_SHADER, vertex);
     attach(display, gl.FRAGMENT_SHADER, displayFragment);
     gl.linkProgram(display);
-    attach(background, gl.VERTEX_SHADER, `#version 300 es
-      void main() {
-        vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-        gl_Position = vec4(p * 2. - 1., 0., 1.);
-      }`);
+    attach(background, gl.VERTEX_SHADER, fullScreenVs);
     attach(background, gl.FRAGMENT_SHADER, `#version 300 es
       precision highp float;
       ${sceneBackground}
       out vec4 outputColor;
       void main() { outputColor = vec4(trayColor(worldPoint()),1.); }`);
     gl.linkProgram(background);
+    attach(blit, gl.VERTEX_SHADER, fullScreenVs);
+    attach(blit, gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float;
+      uniform sampler2D backdropTexture;
+      out vec4 outputColor;
+      void main() { outputColor = texelFetch(backdropTexture, ivec2(gl_FragCoord.xy), 0); }`);
+    gl.linkProgram(blit);
     const direct = gl.createProgram();
     const directFragment = displayFragment.replace('sampler2D stressTexture;', 'sampler2D loadTexture;')
       .replace(atlasSample, fragment.slice(beginStress, endStress).replace('if (i >=', 'if (!lens || i >='));
@@ -270,7 +279,7 @@ ${atlasSample}
     attach(direct, gl.FRAGMENT_SHADER, directFragment);
     gl.linkProgram(direct);
     const directReady = gl.getProgramParameter(direct, gl.LINK_STATUS);
-    const backgroundReady = gl.getProgramParameter(background, gl.LINK_STATUS);
+    const backgroundReady = gl.getProgramParameter(background, gl.LINK_STATUS) && gl.getProgramParameter(blit, gl.LINK_STATUS);
 
     if (!gl.getProgramParameter(field, gl.LINK_STATUS) || !gl.getProgramParameter(display, gl.LINK_STATUS)) return null;
 
@@ -308,6 +317,10 @@ ${atlasSample}
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 28, 16);
     gl.vertexAttribDivisor(2, 1);
+    if (backgroundReady) {
+      gl.useProgram(blit);
+      gl.uniform1i(gl.getUniformLocation(blit, 'backdropTexture'), 3);
+    }
     if (directReady) {
       bindSpectrum(direct);
       gl.uniform1i(gl.getUniformLocation(direct, 'backdropTexture'), 3);
@@ -322,7 +335,7 @@ ${atlasSample}
     return {
       field, display, direct: directReady ? direct : null, vao, quad, texture, framebuffer, width, height, tile, columns,
       scene: backgroundReady ? {
-        program: background, vao: gl.createVertexArray(),
+        program: background, blit, vao: gl.createVertexArray(),
         backgroundUniforms: sceneUniforms(background, true), displayUniforms: sceneUniforms(display),
         fbo: gl.createFramebuffer(), texture: null, w: 0, h: 0, key: ''
       } : null,
@@ -453,6 +466,7 @@ ${atlasSample}
       const nextKey = `${pixelWidth},${pixelHeight},${(sx*resolution).toFixed(3)},${(sy*resolution).toFixed(3)},${(ox*resolution).toFixed(2)},${(oy*resolution).toFixed(2)},${scene.right.toFixed(4)},${scene.floor.toFixed(3)},${(scene.top ?? -1e4).toFixed(3)},${bgBase.toFixed(4)}`;
       if (nextKey !== sc.key) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, sc.fbo);
+        gl.viewport(0, 0, pixelWidth, pixelHeight);
         gl.useProgram(sc.program);
         gl.bindVertexArray(sc.vao);
         setSceneUniforms(sc.backgroundUniforms);
@@ -460,11 +474,10 @@ ${atlasSample}
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         sc.key = nextKey;
       }
-      // Hardware DMA blit of cached polariscope diffuser backdrop: zero fragment shader cost per frame.
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sc.fbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      gl.blitFramebuffer(0, 0, pixelWidth, pixelHeight, 0, 0, pixelWidth, pixelHeight, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      // Driver-safe single-tap full-screen blit (avoids RGBA8->RGB8 blitFramebuffer glitches on Intel Mesa).
+      gl.useProgram(sc.blit);
+      gl.bindVertexArray(sc.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(atlasMode ? atlas.display : atlas?.direct || program);
     if (atlasMode || atlas?.direct) {
@@ -552,6 +565,7 @@ ${atlasSample}
       if (atlas.direct) gl.deleteProgram(atlas.direct);
       if (atlas.scene) {
         gl.deleteProgram(atlas.scene.program);
+        gl.deleteProgram(atlas.scene.blit);
         gl.deleteVertexArray(atlas.scene.vao);
         if (atlas.scene.texture) gl.deleteTexture(atlas.scene.texture);
         if (atlas.scene.fbo) gl.deleteFramebuffer(atlas.scene.fbo);

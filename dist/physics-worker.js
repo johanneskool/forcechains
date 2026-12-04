@@ -200,7 +200,7 @@ self.onmessage = ({ data }) => {
     case 'plateTarget': simulation.setPlateTarget(data.target); break;
     case 'lockVise': simulation.lockVise(); break;
     case 'friction': simulation.setFriction(data.value); break;
-    case 'floor': simulation.releaseFloor(); break;
+    case 'floor': simulation.releaseFloor(data.gateLeft, data.gateRight); break;
     case 'drop':
       if (!simulation.drop(data.x)) postMessage({ generation, full: true });
       break;

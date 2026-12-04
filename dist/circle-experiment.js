@@ -111,7 +111,7 @@
       setPlateTarget: solver.setPlateTarget,
       lockVise: solver.lockVise,
       setFriction: solver.setFriction,
-      releaseFloor() { floorClosed = false; solver.releaseFloor(); },
+      releaseFloor(gateLeft, gateRight) { floorClosed = false; solver.releaseFloor(gateLeft, gateRight); },
       drop(preferred = (chamber.left + solver.plate) / 2) {
         const py = trayTop + radius * 1.2;
         for (let attempt = 0; attempt < 20; attempt++) {

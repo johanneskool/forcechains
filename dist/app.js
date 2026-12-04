@@ -1,4 +1,4 @@
-/* global forceModel, forceOptics, forcePaths, forceAudio */
+/* global forceModel, forceOptics, forcePaths, forceKeystone, forceAudio */
 const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
 const query = new URLSearchParams(location.search);
 // Detect JIT-less hardened browsers (e.g. GrapheneOS Vanadium, Lockdown Mode) and compact phone viewports.
@@ -45,10 +45,12 @@ const image = exposure.createImageData(textureSize, textureSize);
 const motionImages = motionSizes.map(size => exposure.createImageData(size, size));
 const lensButton = document.querySelector('#lens');
 const pathsButton = document.querySelector('#paths');
+const keystonesButton = document.querySelector('#keystones');
 const pathCaption = document.querySelector('#path-caption');
 let pathsEnabled = false;
-let pathSnapshot;
-let lastPathsAt = -Infinity;
+let keystoneEnabled = false;
+let pathSnapshot, keystoneSnapshot;
+let lastPathsAt = -Infinity, lastKeystoneAt = -Infinity;
 const count = document.querySelector('#count');
 const floorButton = document.querySelector('#floor');
 const dropButton = document.querySelector('#drop');
@@ -65,10 +67,10 @@ const opticsCircularButton = document.querySelector('#optics-circular');
 const controlsMenu = document.querySelector('#controls-menu');
 const readout = document.querySelector('.readout');
 const topTools = document.querySelector('.top-tools');
-const archLayout = { top: -11, right: chamber.right, target: Math.min(800, defaultDiscs) };
+const archLayout = { top: -11, right: chamber.right, target: Math.min(320, defaultDiscs) };
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
-let archJamTick = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
+let archJamTick = null, archGate = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
 let lastPistonX = Infinity;
 try {
   hint.classList.toggle('dismissed', localStorage.getItem('force-chains-hint') === 'seen');
@@ -204,6 +206,7 @@ function resize(fresh = false) {
     framesLeft = Math.max(framesLeft, 420);
   }
   pathSnapshot = null;
+  keystoneSnapshot = null;
   stressRevision++;
   opticsDirty = true;
   requestFrame();
@@ -215,7 +218,7 @@ function simulationMoving() {
 
 function overlaysMoving() {
   const x = experiment.piston.getPosition().x;
-  return !gpuScene || Math.abs(x - lastPistonX) > 1e-4 || pathsEnabled ||
+  return !gpuScene || Math.abs(x - lastPistonX) > 1e-4 || pathsEnabled || keystoneEnabled ||
     Boolean(floating.length || (selected && (gesture?.mode !== 'push' || !gesture.moved)));
 }
 
@@ -266,6 +269,7 @@ function workerUpdated(result) {
   if (Number(count.dataset.count) !== experiment.disks.length) {
     refinementIndex = 0;
     pathSnapshot = null;
+  keystoneSnapshot = null;
     updateCount();
   }
   maybeOpenArchFloor();
@@ -278,11 +282,14 @@ function reset(demo = false) {
   directVise = false;
   if (gesture && board.hasPointerCapture(gesture.pointer)) board.releasePointerCapture(gesture.pointer);
   archJamTick = null;
+  archGate = null;
   archPulled = 0;
   localTick = 0;
   floorOpenedAt = null;
   lastPlateTap = -Infinity;
   pathSnapshot = null;
+  keystoneSnapshot = null;
+  keystoneSnapshot = null;
   resize(true);
   experiment?.dispose?.();
   meterStart = undefined;
@@ -298,7 +305,7 @@ function reset(demo = false) {
     stage.classList?.toggle('gpu-scene', gpuScene);
   }
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity,
-    speed: timeMultiplier, pathsEnabled, bidisperse, timeStep: physicsTimeStep };
+    speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled, bidisperse, timeStep: physicsTimeStep };
   const makeFallback = () => {
     experiment = forceCircleExperiment.createCircleExperiment(options);
     experiment.setPaths(pathsEnabled);
@@ -434,17 +441,37 @@ function drawShutter(now, jawWidth) {
   // Subtle recessed floor rail tracks under the left/right stanchions.
   roundedRect(chamber.left - jawWidth, chamber.floor - .01, jawWidth + .06, lip + .04, .03, '#2d322b', '#696f62');
   roundedRect(trayRight - .06, chamber.floor - .01, housingRight - trayRight + .06, lip + .04, .03, '#2d322b', '#696f62');
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(chamber.left, chamber.floor - .02, width, lip * 2);
-  ctx.clip();
-  const segment = width / 14;
-  for (let i = 0; i < 14; i++) {
-    const shift = (i < 7 ? -1 : 1) * open * width * .54;
-    roundedRect(chamber.left + i * segment + shift, chamber.floor, segment - .018, lip,
-      .028, i % 2 ? '#444a40' : '#53594c', '#8b8e7b');
+  if (archGate) {
+    // Draw solid machined masonry abutments on left/right + sliding central arch trapdoor.
+    const [gL, gR] = archGate;
+    const gateW = Math.max(0, gR - gL);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gL, chamber.floor - .02, gateW, lip * 2);
+    ctx.clip();
+    const seg = gateW / 8;
+    for (let i = 0; i < 8; i++) {
+      const shift = (i < 4 ? -1 : 1) * open * gateW * .56;
+      roundedRect(gL + i * seg + shift, chamber.floor, seg - .016, lip,
+        .025, i % 2 ? '#444a40' : '#53594c', '#8b8e7b');
+    }
+    ctx.restore();
+    // Solid left & right corner abutments anchoring the catenary arch.
+    roundedRect(chamber.left, chamber.floor, Math.max(0, gL - chamber.left), lip + .03, .03, '#4c5347', '#9c9e89');
+    roundedRect(gR, chamber.floor, Math.max(0, trayRight - gR), lip + .03, .03, '#4c5347', '#9c9e89');
+  } else {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(chamber.left, chamber.floor - .02, width, lip * 2);
+    ctx.clip();
+    const segment = width / 14;
+    for (let i = 0; i < 14; i++) {
+      const shift = (i < 7 ? -1 : 1) * open * width * .54;
+      roundedRect(chamber.left + i * segment + shift, chamber.floor, segment - .018, lip,
+        .028, i % 2 ? '#444a40' : '#53594c', '#8b8e7b');
+    }
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 function drawChamber(now) {
@@ -758,12 +785,93 @@ function drawPaths(now) {
   ctx.restore();
 }
 
+function drawKeystones(now) {
+  if (typeof forceKeystone === 'undefined') return;
+  const moving = simulationMoving();
+  if (!keystoneSnapshot || (keystoneSnapshot.moving && !moving) || (moving && now - lastKeystoneAt >= 110)) {
+    keystoneSnapshot = forceKeystone.computeKeystones(experiment);
+    keystoneSnapshot.moving = moving;
+    lastKeystoneAt = now;
+    if (!pathsEnabled) {
+      const caption = keystoneSnapshot.criticalCount
+        ? `Keystones · ${keystoneSnapshot.criticalCount} critical (crimson + thrust axis) · cyan safe to pull · peak κ=${keystoneSnapshot.peakScore.toFixed(2)}`
+        : 'Keystones · no critical load bridges detected';
+      if (pathCaption.textContent !== caption) pathCaption.textContent = caption;
+    }
+  }
+  const { criticality, axisX, axisY, peakSlot } = keystoneSnapshot;
+  const disks = experiment.disks;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let s = 0, n = Math.min(disks.length, criticality.length); s < n; s++) {
+    const disk = disks[s];
+    if (disk.hidden) continue;
+    const k = criticality[s];
+    const pos = disk.position || disk.body.getPosition();
+    const r = disk.radius;
+    if (k >= .52) {
+      // Crimson-amber criticality halo + principal uniaxial thrust axis bar.
+      const t = Math.min(1, (k - .52) / .42);
+      const rCol = 255, gCol = Math.round(165 - 115 * t), bCol = Math.round(64 - 24 * t);
+      ctx.strokeStyle = `rgba(${rCol},${gCol},${bCol},${(.55 + .40 * t).toFixed(2)})`;
+      ctx.lineWidth = Math.max(.028, r * (.13 + .07 * t));
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, r * .86, 0, Math.PI * 2);
+      ctx.stroke();
+      // Principal thrust eigenvector e1 bar piercing the keystone.
+      const ax = axisX[s] * r * .62, ay = axisY[s] * r * .62;
+      ctx.strokeStyle = s === peakSlot ? '#fff4d4' : `rgba(255,${Math.round(215 - 95 * t)},130,0.9)`;
+      ctx.lineWidth = Math.max(.024, r * .11);
+      ctx.beginPath();
+      ctx.moveTo(pos.x - ax, pos.y - ay);
+      ctx.lineTo(pos.x + ax, pos.y + ay);
+      ctx.stroke();
+      if (s === peakSlot) {
+        const d = r * .26;
+        ctx.fillStyle = '#ff4d4d';
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y - d);
+        ctx.lineTo(pos.x + d, pos.y);
+        ctx.lineTo(pos.x, pos.y + d);
+        ctx.lineTo(pos.x - d, pos.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (k >= .32) {
+      ctx.strokeStyle = 'rgba(255, 198, 102, 0.38)';
+      ctx.lineWidth = Math.max(.02, r * .085);
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, r * .82, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (k <= .22) {
+      // Cool cyan safe-to-pull marker for redundant or unloaded discs.
+      ctx.fillStyle = 'rgba(110, 224, 232, 0.42)';
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, Math.max(.03, r * .22), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 pathsButton.addEventListener('click', () => {
   pathsEnabled = !pathsEnabled;
   pathsButton.setAttribute('aria-pressed', String(pathsEnabled));
-  pathCaption.hidden = !pathsEnabled;
-  experiment.setPaths?.(pathsEnabled);
+  pathCaption.hidden = !(pathsEnabled || keystoneEnabled);
+  experiment.setPaths?.(pathsEnabled || keystoneEnabled);
   pathSnapshot = null;
+  keystoneSnapshot = null;
+  boardDirty = true;
+  requestFrame();
+});
+
+keystonesButton?.addEventListener('click', () => {
+  keystoneEnabled = !keystoneEnabled;
+  keystonesButton.setAttribute('aria-pressed', String(keystoneEnabled));
+  pathCaption.hidden = !(pathsEnabled || keystoneEnabled);
+  experiment.setPaths?.(pathsEnabled || keystoneEnabled);
+  keystoneSnapshot = null;
+  boardDirty = true;
   requestFrame();
 });
 
@@ -821,6 +929,7 @@ function render(now) {
     }
     if (experiment.disks.length !== before) {
       pathSnapshot = null;
+  keystoneSnapshot = null;
       refinementIndex = 0;
       if (!experiment.disks.includes(selected)) selected = null;
       updateCount();
@@ -865,6 +974,7 @@ function paintBoard(now, holdProgress) {
   }
   if (lens && !renderGpuOptics) drawForces(now);
   if (pathsEnabled) drawPaths(now);
+  if (keystoneEnabled) drawKeystones(now);
   if (selected) {
     const { x, y } = selected.body.getPosition();
     const lift = gesture?.mode === 'lift' ? Math.min(1, Math.max(0, gesture.rise / gesture.threshold)) : 0;
@@ -904,6 +1014,7 @@ function animateLift(disk, lift = 0) {
 function remove(disk, lift = 0) {
   quietTicks = 0;
   pathSnapshot = null;
+  keystoneSnapshot = null;
   refinementIndex = 0;
   animateLift(disk, lift);
   disk.hidden = true;
@@ -1161,7 +1272,7 @@ function setPushMode(enabled) {
 pushButton.addEventListener('click', () => setPushMode(true));
 liftButton.addEventListener('click', () => setPushMode(false));
 resetButton.addEventListener('click', () => reset());
-function releaseFloor() {
+function releaseFloor(useArchGate = false) {
   if (!experiment.floorClosed) return;
   archJamTick = null;
   floorOpenedAt = performance.now();
@@ -1171,23 +1282,39 @@ function releaseFloor() {
   quietTicks = 0;
   estimatedTickMs = Math.max(estimatedTickMs, 2);
   pathSnapshot = null;
-  experiment.releaseFloor();
+  keystoneSnapshot = null;
+  if (useArchGate && experiment.disks.length) {
+    // Open a To-Lai-Pak ~5.5-disc-diameter central vault gate so a real catenary arch locks in mid-air.
+    const plateX = experiment.piston.getPosition().x - pistonHalfWidth;
+    let maxR = .25;
+    for (const d of experiment.disks) if (d.radius > maxR) maxR = d.radius;
+    const span = Math.max(1, plateX - chamber.left);
+    const halfGate = Math.min(span * .34, 5.5 * maxR);
+    const mid = (chamber.left + plateX) * .5;
+    archGate = [mid - halfGate, mid + halfGate];
+    experiment.releaseFloor(archGate[0], archGate[1]);
+  } else {
+    archGate = null;
+    experiment.releaseFloor();
+  }
   stressRevision++;
   opticsDirty = true;
   floorButton.disabled = true;
-  floorButton.textContent = 'Floor open';
+  floorButton.textContent = archGate ? 'Arch gate open' : 'Floor open';
   archPulled = 0;
-  notice.textContent = 'Floor open · pull dark unloaded discs without collapsing the arch';
+  notice.textContent = archGate
+    ? 'Arch locked · pull dark unloaded discs — avoid the glowing keystones!'
+    : 'Floor open · pull dark unloaded discs without collapsing the arch';
   notice.hidden = false;
   framesLeft = Math.max(framesLeft, 850);
   requestFrame();
 }
 
 function maybeOpenArchFloor() {
-  if (archJamTick !== null && (experiment.threaded ? experiment.tick : localTick) >= archJamTick) releaseFloor();
+  if (archJamTick !== null && (experiment.threaded ? experiment.tick : localTick) >= archJamTick) releaseFloor(true);
 }
 
-floorButton.addEventListener('click', releaseFloor);
+floorButton.addEventListener('click', () => releaseFloor(showingArchDemo));
 soundButton?.addEventListener('click', () => {
   const active = audio ? audio.setEnabled(!audio.enabled) : false;
   soundButton.setAttribute('aria-pressed', String(active));
@@ -1226,7 +1353,8 @@ archButton.addEventListener('click', () => {
   reset(true);
   controlsMenu.hidePopover?.();
   setPressure(100);
-  archJamTick = (experiment.threaded ? experiment.tick : localTick) + 36;
+  const clampTicks = Math.round(1.2 / (experiment.timeStep || physicsTimeStep));
+  archJamTick = (experiment.threaded ? experiment.tick : localTick) + clampTicks;
 });
 dropButton.addEventListener('click', () => drop());
 pressure.addEventListener('input', () => setPressure(Number(pressure.value)));
