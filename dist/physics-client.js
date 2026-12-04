@@ -22,10 +22,10 @@ function createThreadedCircleExperiment(options, updated, failed) {
   ];
   const audioEvents = { slipEnergy: 0, impacts: [] };
   const audioOut = { slipEnergy: 0, impacts: [] };
-  const pistonAxis = options.topPusher ? 'y' : 'x';
-  let platePosition = options.topPusher ? options.trayTop + .46 - forceModel.pistonHalfWidth
+  const pistonAxis = options.topPusher && !options.waterfall ? 'y' : 'x';
+  let platePosition = pistonAxis === 'y' ? options.trayTop + .46 - forceModel.pistonHalfWidth
     : options.bulkRight - forceModel.pistonHalfWidth;
-  let plateVelocity = 0, plateLoad = 0;
+  let plateVelocity = 0, plateLoad = 0, fed = 0, drained = 0, drainOpening = 0;
   const platePoint = { x: 0, y: 0 }, plateMotion = { x: 0, y: 0 };
   const blankLoads = new Float32Array(layout.capacity * layout.maxLoads * 4);
   const blankCounts = new Uint8Array(layout.capacity);
@@ -51,6 +51,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
       }
     }
     plateLoad = values[21];
+    fed = values[22]; drained = values[23]; drainOpening = values[24];
     frameStamp++;
     const prevLen = disks.length;
     if (prevLen > count) disks.length = count;
@@ -135,6 +136,9 @@ function createThreadedCircleExperiment(options, updated, failed) {
     get loadCounts() { return snapshot?.counts ?? blankCounts; },
     get push() { return push; }, get floorClosed() { return floorClosed; },
     get running() { return running; }, get tick() { return tick; }, get debt() { return debt; },
-    get plateLoad() { return plateLoad; }
+    get plateLoad() { return plateLoad; },
+    get fed() { return fed; },
+    get drained() { return drained; },
+    get drainOpening() { return drainOpening; }
   };
 }

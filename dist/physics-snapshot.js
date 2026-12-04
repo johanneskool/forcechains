@@ -1,6 +1,6 @@
 /* Binary layout for the two transferable render snapshots (supports dynamic capacity). */
 (function (root) {
-  const maxLoads = 16, headerSize = 22, diskStride = 7, contactStride = 5;
+  const maxLoads = 16, headerSize = 25, diskStride = 7, contactStride = 5;
   function createLayout(rawCapacity = 1040) {
     const capacity = Math.ceil(rawCapacity / 16) * 16;
     const maxContacts = capacity * 4;

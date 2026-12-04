@@ -1,6 +1,7 @@
 /* global forceModel, forceOptics, forcePaths, forceKeystone, forceAudio */
 const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
 const query = new URLSearchParams(location.search);
+const waterfall = query.get('waterfall') === '1';
 let pusherAxis = query.get('pusher') === 'top' ? 'y' : 'x';
 const sidePusherButton = document.querySelector('#pusher-side');
 const topPusherButton = document.querySelector('#pusher-top');
@@ -22,6 +23,7 @@ let renderGpuOptics = createGpuOptics(opticalLayer, trayCapacity);
 const stage = document.querySelector('.experiment');
 let gpuScene = Boolean(renderGpuOptics?.drawsScene);
 stage.classList?.toggle('gpu-scene', gpuScene);
+stage.classList.toggle('waterfall', waterfall);
 const sceneOptions = { right: 0, floor: chamber.floor, lens: true };
 const texture = document.createElement('canvas');
 const textureSize = 64;
@@ -74,7 +76,7 @@ const archLayout = { top: -11, right: chamber.right, target: Math.min(320, defau
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
 let archJamTick = null, archGate = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
-let lastPistonPosition = Infinity;
+let lastPistonPosition = Infinity, lastDrainOpening = -1;
 try {
   hint.classList.toggle('dismissed', localStorage.getItem('force-chains-hint') === 'seen');
 } catch { /* Storage is optional. */ }
@@ -189,7 +191,7 @@ function resize(fresh = false) {
     occupiedRight = archLayout.right;
   }
   const leftMargin = Math.round(14 * ratio);
-  const rightBay = Math.round((pusherAxis === 'y' ? 14 : Math.min(48, Math.max(28, rect.width * .055))) * ratio);
+  const rightBay = Math.round((waterfall || pusherAxis === 'y' ? 14 : Math.min(48, Math.max(28, rect.width * .055))) * ratio);
   const usableWidth = Math.max(1, newWidth - leftMargin - rightBay);
   const fit = Math.min(usableWidth / (occupiedRight - chamber.left),
     Math.max(1, newHeight - floorInset) / (chamber.floor - occupiedTop));
@@ -202,7 +204,7 @@ function resize(fresh = false) {
   offsetY = board.height - floorInset - chamber.floor * scale;
   trayTop = showingArchDemo ? archLayout.top : -offsetY / scale;
   trayRight = showingArchDemo ? archLayout.right
-    : pusherAxis === 'y' && previous ? previous.homeRight : chamber.left + usableWidth / scale;
+    : (waterfall || pusherAxis === 'y') && previous ? previous.homeRight : chamber.left + usableWidth / scale;
   housingRight = trayRight + rightBay / scale;
   leftJawPaint = rightPostPaint = null;
   if (previous?.setTrayBounds(trayTop, trayRight)) {
@@ -222,7 +224,8 @@ function simulationMoving() {
 
 function overlaysMoving() {
   const position = experiment.piston.getPosition()[pusherAxis];
-  return !gpuScene || Math.abs(position - lastPistonPosition) > 1e-4 || pathsEnabled || keystoneEnabled ||
+  return !gpuScene || (waterfall ? experiment.drainOpening !== lastDrainOpening
+    : Math.abs(position - lastPistonPosition) > 1e-4) || pathsEnabled || keystoneEnabled ||
     Boolean(floating.length || (selected && (gesture?.mode !== 'push' || !gesture.moved)));
 }
 
@@ -310,7 +313,7 @@ function reset(demo = false) {
   }
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity,
     speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled, bidisperse, timeStep: physicsTimeStep,
-    topPusher: pusherAxis === 'y' };
+    topPusher: !waterfall && pusherAxis === 'y', waterfall };
   const makeFallback = () => {
     experiment = forceCircleExperiment.createCircleExperiment(options);
     experiment.setPaths(pathsEnabled);
@@ -338,9 +341,9 @@ function reset(demo = false) {
   resetButton.hidden = !demo;
   floorButton.disabled = false;
   floorButton.textContent = 'Open floor';
-  filterAngle.value = 90;
+  filterAngle.value = waterfall ? 84 : 90;
   updateFilters();
-  const initialPressure = pusherAxis === 'y' ? 0 : defaultPressure;
+  const initialPressure = waterfall || pusherAxis === 'y' ? 0 : defaultPressure;
   pressure.value = initialPressure;
   friction.value = defaultFriction;
   syncSlider(pressure);
@@ -517,6 +520,22 @@ function drawChamber(now) {
     ctx.fillRect(chamber.left, trayTop, trayRight - chamber.left, chamber.floor - trayTop);
   }
   const jawWidth = Math.max(.14, 10 * ratio / scale);
+  if (waterfall) {
+    const right = trayRight - .46;
+    lastDrainOpening = experiment.drainOpening;
+    const inset = (right - chamber.left) * (1 - (lastDrainOpening || .74)) / 2;
+    const lip = Math.max(.11, 4 * ratio / scale);
+    if (inset > 0) {
+      const paint = ctx.createLinearGradient(0, chamber.floor, 0, chamber.floor + lip);
+      paint.addColorStop(0, '#acaa91');
+      paint.addColorStop(.35, '#5e6657');
+      paint.addColorStop(1, '#252e27');
+      ctx.lineWidth = .026;
+      roundedRect(chamber.left, chamber.floor, inset, lip, .04, paint, '#838671');
+      roundedRect(right - inset, chamber.floor, inset, lip, .04, paint, '#838671');
+    }
+    return;
+  }
   const stanchionX = housingRight - jawWidth;
   ctx.lineWidth = .026;
   const position = experiment.piston.getPosition()[pusherAxis];
@@ -906,7 +925,7 @@ keystonesButton?.addEventListener('click', () => {
 });
 
 function trayIsMoving() {
-  if (Math.abs(experiment.piston.getLinearVelocity()[pusherAxis]) > .015) return true;
+  if (waterfall || Math.abs(experiment.piston.getLinearVelocity()[pusherAxis]) > .015) return true;
   return experiment.disks.some(disk => {
     if (!disk.body.isAwake()) return false;
     return disk.body.getLinearVelocity().lengthSquared() > .000225 ||
@@ -1137,7 +1156,7 @@ function pick({ x, y }, slop) {
 }
 
 board.addEventListener('pointerdown', event => {
-  if (gesture || event.button !== 0) return;
+  if (waterfall || gesture || event.button !== 0) return;
   boardRect = board.getBoundingClientRect();
   quietTicks = 0;
   const point = boardPoint(event);
@@ -1240,7 +1259,7 @@ for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 
 const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 board.addEventListener('keydown', event => {
-  if (gesture) return;
+  if (waterfall || gesture) return;
   const direction = directions[event.key];
   if (!direction && !['Enter', ' ', 'Escape'].includes(event.key)) return;
   event.preventDefault();
@@ -1457,6 +1476,20 @@ if (targetDiscs === 1000) {
   scaleLink.textContent = 'Standard tray';
 }
 selectPusher(pusherAxis);
+const waterfallButton = document.querySelector('#waterfall-mode');
+waterfallButton.textContent = waterfall ? 'Back to tray' : 'Waterfall';
+waterfallButton.addEventListener('click', () => {
+  const url = new URL(location.href);
+  if (waterfall) url.searchParams.delete('waterfall');
+  else url.searchParams.set('waterfall', '1');
+  location.assign(url);
+});
+if (waterfall) {
+  document.title = 'Force Chains · Waterfall';
+  stage.setAttribute('aria-label', 'Force Chains waterfall');
+  board.setAttribute('aria-label', 'Recirculating waterfall of glass discs');
+  board.removeAttribute('aria-describedby');
+}
 setPushMode(true);
 reset();
 new ResizeObserver(() => resize()).observe(board);

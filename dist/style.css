@@ -323,3 +323,6 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   font-variant-numeric: tabular-nums;
   color: rgba(215, 224, 214, .56);
 }
+
+.waterfall :is(.tray-only, #count, #hint, #floor) { display: none; }
+.waterfall .readout { width: min(23rem, calc(100% - 1.2rem)); margin-inline: auto; }

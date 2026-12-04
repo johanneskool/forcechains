@@ -45,6 +45,9 @@ function snapshot() {
     values[base + 3] = item ? item.wall : 0;
   }
   values[21] = simulation.plateLoad ?? 0;
+  values[22] = simulation.fed ?? 0;
+  values[23] = simulation.drained ?? 0;
+  values[24] = simulation.drainOpening ?? 0;
   if (simulation.writeDisks) {
     simulation.writeDisks(values, headerSize, diskStride);
   } else {
@@ -159,7 +162,7 @@ self.onmessage = ({ data }) => {
     generation = data.generation;
     timer = null;
     layout = forcePhysicsSnapshot.forCapacity(data.options?.capacity || forcePhysicsSnapshot.capacity);
-    pistonAxis = data.options?.topPusher ? 'y' : 'x';
+    pistonAxis = data.options?.topPusher && !data.options.waterfall ? 'y' : 'x';
     simulation = forceCircleExperiment.createCircleExperiment(data.options);
     dt = simulation.timeStep || data.options?.timeStep || forceModel.timeStep;
     quietLimit = Math.max(8, Math.round(.25 / dt));

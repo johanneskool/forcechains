@@ -52,12 +52,13 @@
       <aside id="controls-menu" popover aria-label="Simulator controls">
       <div class="toolbar">
         <button id="lens" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Polarized view</button>
-        <button id="paths" aria-pressed="false" aria-controls="path-caption" type="button">Force paths</button>
-        <button id="keystones" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
+        <button id="paths" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Force paths</button>
+        <button id="keystones" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
         <button id="sound" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
-        <button id="arch" type="button">Arch demo</button>
+        <button id="arch" type="button" class="tray-only">Arch demo</button>
+        <button id="waterfall-mode" type="button">Waterfall</button>
       </div>
-      <div class="controls-row">
+      <div class="controls-row tray-only">
         <span class="row-label">Touch</span>
         <div class="gesture-controls" role="group" aria-label="Disc controls">
           <button id="push" aria-pressed="true" type="button">Drag</button>
@@ -85,13 +86,13 @@
           <button type="button" data-discs="2500">2.5k</button>
         </div>
       </div>
-      <div class="controls-row">
+      <div class="controls-row tray-only">
         <div class="gesture-controls" role="group" aria-label="Pusher orientation">
           <button id="pusher-side" type="button" aria-pressed="true">Side pusher</button>
           <button id="pusher-top" type="button" aria-pressed="false">Top pusher</button>
         </div>
       </div>
-      <div class="controls">
+      <div class="controls tray-only">
         <label for="pressure">Pressure <output id="pressure-value" for="pressure">45%</output></label>
         <input id="pressure" type="range" min="0" max="100" value="45">
         <label for="friction">Surface friction <output id="friction-value" for="friction">0%</output></label>
@@ -104,7 +105,7 @@
         <label for="tempo">Speed <output id="tempo-value" for="tempo">1×</output></label>
         <input id="tempo" type="range" min="0.25" max="2" step="0.25" value="1">
       </div>
-    <details>
+    <details class="tray-only">
       <summary>How it works</summary>
       <p>Drag a disc to move or spin it, or hold still until the orange ring fills to pull it out. Drag the pusher to hold it in position, or double-tap its handle for full pressure or release. Switching the pusher resets the tray.</p>
       <p>Stress-induced photoelastic birefringence in polycarbonate rotates polarized light in proportion to shear stress. Circular (λ/4) mode removes dark orientation crosses so dark discs are genuinely unloaded and safe to pull in an arch.</p>

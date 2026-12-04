@@ -97,3 +97,27 @@ test('audio synthesizer defaults on, unlocks cleanly, and synthesizes modal clin
   assert.ok(oscCount >= before + 16);
   assert.equal(audio.setEnabled(false), false);
 });
+
+test('waterfall recirculates a bounded inventory and keeps draining', () => {
+  const target = 200;
+  const tray = create({ trayTop: -14, bulkRight: 11.33, target, waterfall: true });
+  assert.equal(tray.floorClosed, false);
+  assert.equal(tray.drop(), null);
+  let previousDrained = 0;
+  let widened = false;
+  const radii = new Set();
+  for (let tick = 1; tick <= 3600; tick++) {
+    tray.step(0, tick % 4 === 0);
+    assert.equal(tray.fed - tray.drained, tray.disks.length);
+    assert.ok(tray.disks.length <= target);
+    widened ||= tray.drainOpening === 1;
+    for (const disk of tray.disks) radii.add(disk.radius);
+    if (tick % 600 === 0) {
+      assert.ok(tray.drained - previousDrained > 40);
+      previousDrained = tray.drained;
+    }
+  }
+  assert.ok(tray.drained > target * 3);
+  assert.equal(radii.size, target);
+  assert.equal(widened, true);
+});

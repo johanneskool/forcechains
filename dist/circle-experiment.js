@@ -1,7 +1,8 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false }) {
     const { chamber, pistonHalfWidth, maxDiscs } = root.forceModel;
+    const useTopPusher = topPusher && !waterfall;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
     const maxLoads = 16;
     const usable = bulkRight - chamber.left - .46;
@@ -10,7 +11,7 @@
     const rows = Math.ceil(target / columns);
     const radius = Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
-      capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher,
+      capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120
     });
     const disks = [], byId = new Array(capacity);
@@ -25,13 +26,24 @@
     const pathBuffers = { idOf, i, j, x, y, compression, flags };
     let nextId = 0, contactCount = 0, push = null, floorClosed = true, pathsEnabled = true;
 
-    function add(px, py) {
-      const variation = (Math.imul(nextId + 1, 0x9e3779b1) >>> 0) / 4294967296;
-      const mix = (Math.imul(nextId + 17, 0x85ebca6b) >>> 0) / 4294967296;
+    // Available grains form a closed inventory. A drained grain re-enters with its original radius.
+    const reservoir = waterfall ? new Float64Array(target) : null;
+    let reservoirHead = 0, available = waterfall ? target : 0;
+    let fed = 0, drained = 0, feedCredit = 0, flowTime = 0, lastDrain = 0;
+    let drainOpening = 0, flushUntil = 0;
+    const center = (chamber.left + bulkRight - .46) / 2;
+    const span = bulkRight - .46 - chamber.left;
+
+    function grainRadius(serial) {
+      const variation = (Math.imul(serial + 1, 0x9e3779b1) >>> 0) / 4294967296;
+      const mix = (Math.imul(serial + 17, 0x85ebca6b) >>> 0) / 4294967296;
       // Bimodal bidisperse mix (~58% small 0.74-0.79r, ~42% large 0.96-1.00r) suppresses hexagonal crystallization.
-      const actualRadius = bidisperse
+      return bidisperse
         ? radius * (mix < .58 ? .74 + .05 * variation : .96 + .04 * variation)
         : radius * (.96 + .04 * variation);
+    }
+
+    function add(px, py, actualRadius = grainRadius(nextId)) {
       const index = solver.add(px, py, actualRadius);
       if (index < 0) return null;
       const pos = { x: px, y: py };
@@ -44,7 +56,8 @@
       };
       const id = nextId++;
       const slot = disks.length;
-      const stressScale = -2 / (Math.PI * actualRadius);
+      // The dark-field waterfall uses higher optical gain to reveal brief impacts.
+      const stressScale = (waterfall ? -5 : -2) / (Math.PI * actualRadius);
       const disk = {
         id, index, slot, radius: actualRadius, body,
         stressScale, get angle() { return solver.angle[index]; }
@@ -57,14 +70,59 @@
       return disk;
     }
 
-    for (let n = 0; n < target; n++) {
-      const row = Math.floor(n / columns), column = n % columns;
-      add(chamber.left + radius * (1.03 + 1.97*column + .985*(row%2)),
-        chamber.floor - radius * (.985 + 1.707*row));
+    function setDrain(opening) {
+      drainOpening = opening;
+      floorClosed = false;
+      if (opening === 1) solver.releaseFloor();
+      else solver.releaseFloor(center - span * opening / 2, center + span * opening / 2);
     }
-    const warmupSteps = Math.max(20, Math.round(75 * (1 / 120) / solver.timeStep));
-    for (let n = 0; n < warmupSteps; n++) solver.step();
-    solver.takeAudioEvents();
+
+    if (waterfall) {
+      solver.setPressure(0);
+      setDrain(.74);
+      for (let n = 0; n < target; n++) reservoir[n] = grainRadius(n);
+    } else {
+      for (let n = 0; n < target; n++) {
+        const row = Math.floor(n / columns), column = n % columns;
+        add(chamber.left + radius * (1.03 + 1.97*column + .985*(row%2)),
+          chamber.floor - radius * (.985 + 1.707*row));
+      }
+      const warmupSteps = Math.max(20, Math.round(75 * (1 / 120) / solver.timeStep));
+      for (let n = 0; n < warmupSteps; n++) solver.step();
+      solver.takeAudioEvents();
+    }
+
+    function feedWaterfall() {
+      const fallTime = Math.sqrt(2 * (chamber.floor - trayTop) / 9);
+      const rate = target / (fallTime + .95);
+      feedCredit = Math.min(8, feedCredit + rate * solver.timeStep);
+      let added = 0;
+      while (available && feedCredit >= 1) {
+        const r = reservoir[reservoirHead];
+        const py = trayTop + radius * 1.15;
+        let grain = null;
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const phase = ((fed + attempt + 1) * .618033988749895) % 1;
+          const px = center + (phase - .5) * span * .69;
+          if (!disks.some(d => solver.y[d.index] < py + 2.1 * radius &&
+              (solver.x[d.index] - px) ** 2 + (solver.y[d.index] - py) ** 2 < (d.radius + r + .02 * radius) ** 2)) {
+            grain = add(px, py, r);
+            if (grain) {
+              solver.vx[grain.index] = (center - px) * 1.25 + Math.sin(fed * .17) * .24;
+              solver.vy[grain.index] = 2.2;
+            }
+            break;
+          }
+        }
+        if (!grain) break;
+        reservoirHead = (reservoirHead + 1) % reservoir.length;
+        available--;
+        fed++;
+        added++;
+        feedCredit--;
+      }
+      return added;
+    }
 
     function refreshLoads() {
       loadCounts.fill(0);
@@ -87,14 +145,34 @@
       solver.step();
       const changed = solver.count !== disks.length;
       if (changed) {
-        for (let k = disks.length - 1; k >= 0; k--) if (!solver.present[disks[k].index]) detach(disks[k]);
+        for (let k = disks.length - 1; k >= 0; k--) {
+          const disk = disks[k];
+          if (solver.present[disk.index]) continue;
+          if (waterfall) {
+            reservoir[(reservoirHead + available) % reservoir.length] = disk.radius;
+            available++;
+            drained++;
+            lastDrain = flowTime;
+          }
+          detach(disk);
+        }
       }
-      if (sample || changed) refreshLoads();
+      let added = 0;
+      if (waterfall) {
+        flowTime += solver.timeStep;
+        // The small ledges can collect grains. Periodically clear them, sooner if the outlet stalls.
+        if (drainOpening < 1 && (flowTime >= flushUntil + 8 || flowTime - lastDrain > 3)) {
+          setDrain(1);
+          flushUntil = flowTime + 1.5;
+        } else if (drainOpening === 1 && flowTime >= flushUntil) setDrain(.74);
+        added = feedWaterfall();
+      }
+      if (sample || changed || added) refreshLoads();
     }
 
     const platePosition = { x: 0, y: 0 }, plateVelocity = { x: 0, y: 0 };
-    const pistonAxis = topPusher ? 'y' : 'x';
-    const outward = topPusher ? -1 : 1;
+    const pistonAxis = useTopPusher ? 'y' : 'x';
+    const outward = useTopPusher ? -1 : 1;
     const piston = {
       getPosition() { platePosition[pistonAxis] = outward * (solver.plate + pistonHalfWidth); return platePosition; },
       getLinearVelocity() { plateVelocity[pistonAxis] = outward * solver.plateVelocity; return plateVelocity; }
@@ -109,12 +187,13 @@
         pathsEnabled = Boolean(enabled);
         refreshLoads();
       },
-      setPressure: solver.setPressure,
-      setPlateTarget(face) { solver.setPlateTarget(outward * face); },
+      setPressure(value) { if (!waterfall) solver.setPressure(value); },
+      setPlateTarget(face) { if (!waterfall) solver.setPlateTarget(outward * face); },
       lockVise: solver.lockVise,
       setFriction: solver.setFriction,
-      releaseFloor(gateLeft, gateRight) { floorClosed = false; solver.releaseFloor(gateLeft, gateRight); },
+      releaseFloor(gateLeft, gateRight) { if (!waterfall) { floorClosed = false; solver.releaseFloor(gateLeft, gateRight); } },
       drop(preferred) {
+        if (waterfall) return null;
         const right = topPusher ? bulkRight : solver.plate;
         preferred ??= (chamber.left + right) / 2;
         const py = (topPusher ? -solver.plate : trayTop) + radius * 1.2;
@@ -126,7 +205,7 @@
         }
         return null;
       },
-      remove(disk) { solver.remove(disk.index); detach(disk); refreshLoads(); },
+      remove(disk) { if (!waterfall) { solver.remove(disk.index); detach(disk); refreshLoads(); } },
       grab(disk, point) { solver.grab(disk.index, point.x, point.y); push = { disk }; },
       dragTo(point) { solver.dragTo(point.x, point.y); },
       releaseGrip() { solver.releaseGrip(); push = null; },
@@ -147,7 +226,7 @@
         }
       },
       isMoving() {
-        if (push) return true;
+        if (waterfall || push) return true;
         if (solver.resting) return false;
         if (Math.abs(solver.plateVelocity) > .015) return true;
         const svx = solver.vx, svy = solver.vy, ssp = solver.spin, shc = solver.hasContact;
@@ -158,6 +237,9 @@
         }
         return false;
       },
+      get fed() { return fed; },
+      get drained() { return drained; },
+      get drainOpening() { return drainOpening; },
       get plateLoad() { return solver.plateLoad; },
       get timeStep() { return solver.timeStep; },
       get push() { return push; }, get floorClosed() { return floorClosed; }
