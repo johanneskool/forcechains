@@ -1210,10 +1210,18 @@ function setCircularOptics(enabled) {
 }
 opticsPlaneButton?.addEventListener('click', () => setCircularOptics(false));
 opticsCircularButton?.addEventListener('click', () => setCircularOptics(true));
-// Auto-unlock default-on Web Audio silently on the user's very first gesture.
-const unlockAudio = () => audio?.unlock();
-window.addEventListener('pointerdown', unlockAudio, { capture: true, once: true });
-window.addEventListener('keydown', unlockAudio, { capture: true, once: true });
+// Try immediate AudioContext startup if browser autoplay permits, and keep retrying across
+// valid user-activation gestures (pointerup/touchend/click/keydown, not just pointerdown) until running.
+audio?.unlock(false);
+const unlockEvents = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+const unlockAudio = () => {
+  if (!audio) return;
+  audio.unlock(true);
+  if (audio.unlocked) {
+    for (const type of unlockEvents) window.removeEventListener(type, unlockAudio, true);
+  }
+};
+for (const type of unlockEvents) window.addEventListener(type, unlockAudio, { capture: true, passive: true });
 archButton.addEventListener('click', () => {
   reset(true);
   controlsMenu.hidePopover?.();

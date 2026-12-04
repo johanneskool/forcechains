@@ -18,7 +18,7 @@
     let ctx = null, dryBus = null, wetSend = null;
     let clickBuffer = null, grainBuffer = null;
     let rushGain = null, rushBody = null, rushClatter = null, rushEdge = null;
-    let enabled = Boolean(defaultEnabled), paused = false;
+    let enabled = Boolean(defaultEnabled), paused = false, gestureSeen = false;
     let lastAutoClink = 0, lastSnap = 0;
 
     function ensureContext() {
@@ -138,10 +138,14 @@
       return true;
     }
 
-    function active() {
+    function active(allowPending = false) {
       if (!enabled || paused || !ctx) return false;
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-      return ctx.state === 'running';
+      if (ctx.state === 'running') return true;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+        return Boolean(allowPending && gestureSeen);
+      }
+      return false;
     }
 
     function route(node, pan = 0, sendWet = true) {
@@ -158,7 +162,7 @@
     }
 
     function clink(strength = .5, radiusRatio = .5, pan = 0, isWall = false, auto = false, delaySec = 0) {
-      if (!active()) return;
+      if (!active(!auto)) return;
       const nowMs = performance.now();
       if (auto && delaySec === 0 && nowMs - lastAutoClink < 28) return;
       if (auto && delaySec === 0) lastAutoClink = nowMs;
@@ -234,6 +238,7 @@
     function updateFlow(avgSpeed, movingCount, events = null, panAtFn = null) {
       if (!ctx || !rushGain) return;
       const t = ctx.currentTime;
+      if (enabled && !paused && gestureSeen && ctx.state === 'suspended') ctx.resume().catch(() => {});
       if (!enabled || paused || ctx.state !== 'running') {
         rushGain.gain.setTargetAtTime(0, t, .03);
         return;
@@ -276,14 +281,14 @@
         clink(.14 + .28 * speedNorm * Math.random(), Math.random(), (Math.random() - .5) * 1.3, Math.random() < .15, true, 0);
       }
 
-      // Dry high-load stick-slip snap ticks only when jammed chains genuinely creep under heavy load.
-      if (events && events.slipEnergy > 1.2 && movingCount >= 8 && Math.random() < Math.min(.35, events.slipEnergy * .08)) {
-        snap(Math.min(.65, events.slipEnergy * .10), (Math.random() - .5) * 1.1);
+      // Dry high-load stick-slip snap ticks when loaded chains creep under clamping or dragging.
+      if (events && events.slipEnergy > .45 && movingCount >= 2 && Math.random() < Math.min(.40, events.slipEnergy * .12)) {
+        snap(Math.min(.65, .12 + events.slipEnergy * .11), (Math.random() - .5) * 1.1);
       }
     }
 
     function shutter() {
-      if (!active()) return;
+      if (!active(true)) return;
       const t = ctx.currentTime;
       const thud = ctx.createOscillator();
       const thudGain = ctx.createGain();
@@ -312,7 +317,7 @@
     }
 
     function lift(pan = 0) {
-      if (!active()) return;
+      if (!active(true)) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -327,7 +332,7 @@
     }
 
     function detent(level = 50) {
-      if (!active()) return;
+      if (!active(true)) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -341,15 +346,17 @@
     }
 
     return {
-      unlock() {
+      unlock(fromGesture = true) {
+        if (fromGesture) gestureSeen = true;
         if (!enabled) return false;
         if (!ensureContext()) return false;
         if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-        return true;
+        return ctx.state === 'running';
       },
       setEnabled(next) {
         enabled = Boolean(next);
         if (enabled) {
+          gestureSeen = true;
           if (!ensureContext()) { enabled = false; return false; }
           if (ctx.state === 'suspended') ctx.resume().catch(() => {});
           detent(70);
@@ -361,9 +368,11 @@
       setPaused(value) {
         paused = Boolean(value);
         if (paused && ctx && rushGain) rushGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
+        else if (!paused && enabled && gestureSeen && ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
       },
       clink, snap, updateFlow, shutter, lift, detent,
-      get enabled() { return enabled; }
+      get enabled() { return enabled; },
+      get unlocked() { return Boolean(ctx && ctx.state === 'running'); }
     };
   }
   root.forceAudio = { createForceAudio };
