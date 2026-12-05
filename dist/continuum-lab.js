@@ -3,6 +3,7 @@
   const { createDiscMesh, createNotchedBeamMesh, createContinuumWorld } = window.forceContinuum;
   const optics = window.forceOptics;
 
+  const canvasBox = document.getElementById('canvas-box');
   const canvas = document.getElementById('lab-canvas');
   const ctx = canvas.getContext('2d');
   const presetButtons = Array.from(document.querySelectorAll('[data-preset]'));
@@ -403,10 +404,11 @@
   }
 
   function resize() {
-    const rect = canvas.getBoundingClientRect();
+    const cw = canvasBox ? canvasBox.clientWidth : canvas.clientWidth;
+    const ch = canvasBox ? canvasBox.clientHeight : canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(320, Math.round(rect.width * dpr));
-    const h = Math.max(240, Math.round(rect.height * dpr));
+    const w = Math.max(320, Math.round(cw * dpr));
+    const h = Math.max(240, Math.round(ch * dpr));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
