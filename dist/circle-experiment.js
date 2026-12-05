@@ -13,7 +13,7 @@
     const radius = Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
       capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
-      fixedSide: stackGame, discFriction: stackGame ? .7 : .46,
+      fixedSide: stackGame,
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120
     });
     const disks = [], byId = new Array(capacity);

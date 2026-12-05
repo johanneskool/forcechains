@@ -598,6 +598,12 @@ function drawShutter(now, jawWidth) {
   }
 }
 
+function drawRubberSide(face, outward) {
+  const width = .12;
+  roundedRect(face + Math.min(0, width * outward), trayTop, width, chamber.floor - trayTop,
+    .035, '#252925', '#535d54');
+}
+
 function drawChamber(now) {
   if (!gpuScene && !trayPattern) {
     const tile = document.createElement('canvas');
@@ -634,6 +640,8 @@ function drawChamber(now) {
   const jawWidth = Math.max(.14, 10 * ratio / scale);
   if (waterfall) {
     const right = trayRight - .46;
+    drawRubberSide(chamber.left, -1);
+    drawRubberSide(right, 1);
     lastDrainOpening = experiment.drainOpening;
     const inset = (right - chamber.left) * (1 - (lastDrainOpening || .74)) / 2;
     const lip = Math.max(.11, 4 * ratio / scale);
@@ -665,6 +673,9 @@ function drawChamber(now) {
     paint.addColorStop(.79, '#676b55');
     paint.addColorStop(1, '#9d997a');
     roundedRect(chamber.left, position - pistonHalfWidth, width, 2 * pistonHalfWidth, .09, paint, '#838671');
+    drawRubberSide(chamber.left, -1);
+    drawRubberSide(trayRight, 1);
+    roundedRect(chamber.left, position + pistonHalfWidth - .12, width, .12, .035, '#252925', '#535d54');
     drawPlateHandle(plateHandle(position));
     return;
   }
@@ -672,6 +683,8 @@ function drawChamber(now) {
     drawShutter(now, jawWidth);
     roundedRect(chamber.left - jawWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, '#5e6455', '#838671');
     roundedRect(position - pistonHalfWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, '#5e6455', '#838671');
+    drawRubberSide(chamber.left, -1);
+    drawRubberSide(position - pistonHalfWidth, 1);
     return;
   }
   const x = position;
@@ -719,6 +732,8 @@ function drawChamber(now) {
     roundedRect(-pistonHalfWidth, trayTop, .14, chamber.floor - trayTop, .05, pistonGlowPaint);
   }
   ctx.restore();
+  drawRubberSide(chamber.left, -1);
+  drawRubberSide(x - pistonHalfWidth, 1);
   drawPlateHandle(handle);
 }
 
@@ -1680,7 +1695,7 @@ if (stackGame) {
 if (waterfall) {
   document.title = 'Force Chains · Waterfall';
   stage.setAttribute('aria-label', 'Force Chains waterfall');
-  board.setAttribute('aria-label', 'Recirculating waterfall of glass discs');
+  board.setAttribute('aria-label', 'Recirculating waterfall of polycarbonate discs');
   board.removeAttribute('aria-describedby');
 }
 setPushMode(true);

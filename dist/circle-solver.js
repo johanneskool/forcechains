@@ -1,6 +1,11 @@
 /* Sequential impulses for discs in an axis-aligned tray. Positive y points down. */
 (function (root) {
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, discFriction = .46 }) {
+  const polycarbonateFriction = .38;
+  const rubberFriction = .80;
+  const glassFriction = .18;
+  // At full backing contact the glass presses with a little under twice a disc’s weight.
+  const backingLoadPerMass = 16;
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false }) {
     const dt = timeStep;
     const skin = radius * .12;
     const verletPad = radius * .42;
@@ -288,7 +293,7 @@
       invTan[slot] = 1 / (masses * 3);
       bias[slot] = targetBias;
       // Rubberized vertical vise jaws (0.80) let clamped granular arches hold against gravity (Janssen's law).
-      friction[slot] = j === -1 || j === -2 ? .80 : j < 0 ? .46 : discFriction;
+      friction[slot] = j < 0 ? rubberFriction : polycarbonateFriction;
     }
 
     function cellX(value) {
@@ -782,9 +787,10 @@
         spin[i] /= 1 + .35 * dt;
         if (surface) {
           const speed = Math.sqrt(vx[i]*vx[i] + vy[i]*vy[i]);
-          const retained = speed ? Math.max(0, 1 - surface * 2.8 * dt / speed) : 0;
+          const slipDrop = surface * glassFriction * backingLoadPerMass * dt;
+          const retained = speed ? Math.max(0, 1 - slipDrop / speed) : 0;
           vx[i] *= retained; vy[i] *= retained;
-          const spinDrop = surface * 2.8 * (4 / 3) * dt / radii[i];
+          const spinDrop = slipDrop * (4 / 3) / radii[i];
           spin[i] = Math.abs(spin[i]) <= spinDrop ? 0 : spin[i] - Math.sign(spin[i]) * spinDrop;
         }
       }
