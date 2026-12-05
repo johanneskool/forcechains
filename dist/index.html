@@ -47,12 +47,12 @@
       <canvas id="board" tabindex="0" aria-label="Disc tray. Tap discs to select them. Use the arrow keys to choose a disc and Enter to remove it." aria-describedby="hint"></canvas>
       <canvas id="optical-layer" aria-hidden="true"></canvas>
       <header class="top-tools">
-        <span class="brand-mark tray-only" aria-hidden="true">FORCE CHAINS</span>
+        <span class="brand-mark tray-only" aria-hidden="true">Force Chains</span>
         <button id="menu-button" type="button" popovertarget="controls-menu">Controls</button>
         <button id="levels-button" type="button" popovertarget="levels-menu" hidden>1 · The Vault</button>
         <button id="undo-button" class="stack-only" type="button" title="Undo last move (Z)" aria-label="Undo last move" disabled>Undo</button>
         <button id="reset" type="button" hidden>Reset</button>
-        <button id="fullscreen-button" class="stack-only" type="button" aria-label="Toggle fullscreen" title="Fullscreen" hidden>⛶</button>
+        <button id="fullscreen-button" class="stack-only" type="button" aria-label="Toggle fullscreen" title="Fullscreen" hidden><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
         <button id="quick-mode" type="button">Puzzles</button>
         <output id="count" aria-live="polite"></output>
       </header>
@@ -98,9 +98,17 @@
         <button id="keystones" class="waterfall-hide" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
         <button id="sound" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
       </div>
+      <div class="controls tray-only">
+        <label for="pressure">Pressure <output id="pressure-value" for="pressure">45%</output></label>
+        <input id="pressure" type="range" min="0" max="100" value="45">
+        <label for="friction">Glass backing contact <output id="friction-value" for="friction">0%</output></label>
+        <input id="friction" type="range" min="0" max="100" value="0">
+        <div class="chamber-actions">
+          <button id="drop" type="button"><span aria-hidden="true">+</span> Add disc</button>
+        </div>
+      </div>
       <div class="toolbar demo-controls" role="group" aria-label="Demos">
         <span class="row-label">Demos</span>
-        <button id="stack-mode" type="button">Puzzles</button>
         <button id="arch" type="button" class="tray-only">Side-push arch</button>
         <button id="top-arch" type="button" class="tray-only">Top-push arch</button>
         <button id="waterfall-mode" type="button">Waterfall</button>
@@ -140,15 +148,6 @@
         <div class="gesture-controls row-spacer" role="group" aria-label="Pusher orientation">
           <button id="pusher-side" type="button" aria-pressed="true">Side</button>
           <button id="pusher-top" type="button" aria-pressed="false">Top</button>
-        </div>
-      </div>
-      <div class="controls tray-only">
-        <label for="pressure">Pressure <output id="pressure-value" for="pressure">45%</output></label>
-        <input id="pressure" type="range" min="0" max="100" value="45">
-        <label for="friction">Glass backing contact <output id="friction-value" for="friction">0%</output></label>
-        <input id="friction" type="range" min="0" max="100" value="0">
-        <div class="chamber-actions">
-          <button id="drop" type="button"><span aria-hidden="true">+</span> Add disc</button>
         </div>
       </div>
       <div class="tempo stack-only">

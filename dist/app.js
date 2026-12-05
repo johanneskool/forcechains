@@ -740,7 +740,7 @@ function renderLevelsTree() {
     levelsButton.hidden = false;
     const m = levelMedal(currentPuzzle.id);
     const pips = [1, 2, 3].map(t => `<i class="lvl-pip pip-${t}${m >= t ? ' earned' : ''}" aria-hidden="true"></i>`).join('');
-    levelsButton.innerHTML = `<span class="lvl-title">${currentPuzzle.num}. ${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><span class="lvl-caret" aria-hidden="true">▾</span>`;
+    levelsButton.innerHTML = `<span class="lvl-title">${currentPuzzle.num}. ${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><svg class="lvl-caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>`;
   }
   const allLevels = puzzleCatalog.levels || [];
   const totalMedals = allLevels.reduce((sum, lv) => sum + levelMedal(lv.id), 0);
@@ -4068,11 +4068,13 @@ waterfallButton.addEventListener('click', () => {
   location.assign(url);
 });
 const stackModeButton = document.querySelector('#stack-mode');
-stackModeButton.textContent = stackGame ? 'Back to tray' : 'Puzzles';
-stackModeButton.addEventListener('click', () => {
-  if (stackGame) backToTray();
-  else openStackGame();
-});
+if (stackModeButton) {
+  stackModeButton.textContent = stackGame ? 'Back to tray' : 'Puzzles';
+  stackModeButton.addEventListener('click', () => {
+    if (stackGame) backToTray();
+    else openStackGame();
+  });
+}
 if (stackGame) {
   document.title = isPuzzlesHost ? 'Force Chains Puzzles — Photoelastic Arch Game' : 'Force Chains · Stack game';
   stage.setAttribute('aria-label', 'Force Chains stack game');
