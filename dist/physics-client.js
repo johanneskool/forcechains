@@ -114,9 +114,9 @@ function createThreadedCircleExperiment(options, updated, failed) {
     setFriction(value) { send('friction', { value }); },
     setRate(value) { send('rate', { value }); },
     setPaused(value) { send('pause', { value }); },
-    drop(x) {
+    drop(x, y) {
       if (disks.length >= layout.capacity) return null;
-      send('drop', { x });
+      send('drop', { x, y });
       return true;
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },

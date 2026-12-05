@@ -239,13 +239,15 @@ function updateStackRound() {
     stackRound.collapsed = true;
     audio?.collapse?.();
     vibrate(24);
+    const reached = stackRound.best < stackRound.start
+      ? `Reached +${((stackRound.start - stackRound.best) / stackRound.diameter).toFixed(1)} — ` : '';
     if (stackLastRemoved) {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
-      stackHelp.textContent = stackLastRemoved.wasKeystone
-        ? 'Arch collapsed — you pulled a load-bearing keystone!'
-        : 'Arch collapsed — the arch shifted under load.';
+      stackHelp.textContent = reached + (stackLastRemoved.wasKeystone
+        ? 'you pulled a load-bearing keystone!'
+        : 'the arch shifted under load.');
     } else {
-      stackHelp.textContent = 'Arch collapsed.';
+      stackHelp.textContent = reached ? `${reached}arch collapsed.` : 'Arch collapsed.';
     }
     resetButton.textContent = 'Play again';
     requestFrame();
@@ -1288,6 +1290,32 @@ function paintBoard(now, holdProgress) {
   if (lens && !renderGpuOptics) drawForces(now);
   if (pathsEnabled) drawPaths(now);
   if (keystoneEnabled) drawKeystones(now);
+  if (stackGame && stackRound) {
+    const css = ratio / scale;
+    ctx.save();
+    ctx.lineWidth = Math.max(.018, 1.1 * css);
+    ctx.font = `600 ${Math.max(.22, 10 * css)}px system-ui`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const maxSteps = Math.floor((stackRound.start - (trayTop + .45)) / (stackRound.diameter * .5));
+    for (let s = 1; s <= maxSteps; s++) {
+      const discsUp = s * .5;
+      const yTick = stackRound.start - discsUp * stackRound.diameter;
+      const major = (s & 1) === 0;
+      const reached = stackRound.best <= yTick + .02;
+      const tickW = (major ? 9 : 4.5) * css;
+      ctx.strokeStyle = reached ? 'rgba(255, 219, 145, 0.56)' : 'rgba(138, 174, 166, 0.34)';
+      ctx.beginPath();
+      ctx.moveTo(chamber.left, yTick);
+      ctx.lineTo(chamber.left + tickW, yTick);
+      ctx.stroke();
+      if (major) {
+        ctx.fillStyle = reached ? 'rgba(255, 219, 145, 0.76)' : 'rgba(148, 182, 174, 0.48)';
+        ctx.fillText(`+${Math.round(discsUp)}`, chamber.left + tickW + 4 * css, yTick);
+      }
+    }
+    ctx.restore();
+  }
   if (stackRound && stackRound.best < stackRound.start) {
     const right = chamberInnerRight();
     ctx.save();
@@ -1526,9 +1554,9 @@ function setPressure(value, feel = false) {
   requestFrame();
 }
 
-function drop(x) {
+function drop(x, y) {
   quietTicks = 0;
-  const disk = experiment.drop(x);
+  const disk = experiment.drop(x, y);
   notice.hidden = Boolean(disk);
   if (!disk) {
     notice.textContent = 'Tray full. Remove a disc first.';
@@ -1595,7 +1623,7 @@ board.addEventListener('pointerdown', event => {
     (topPusher ? point.x >= chamber.left && point.x <= trayRight : point.y >= trayTop && point.y <= chamber.floor));
   const disk = onHandle ? null : pick(point, onPlate ? 0 : (event.pointerType === 'touch' ? 10 : 4) * ratio / scale);
   const inOpening = !disk && point.x > chamber.left && point.x < rightEdge &&
-    point.y >= topEdge && point.y < topEdge + 1.8;
+    point.y >= topEdge && point.y < chamber.floor;
   if (!onPlate && !disk && !inOpening) return;
   selected = disk;
   let mode = 'drop';
@@ -1703,7 +1731,13 @@ function endPointer(event) {
       removeDiscs([selected], .64);
       notice.hidden = true;
     } else if (gesture.mode === 'drop' && !gesture.moved) {
-      drop(boardPoint(event).x);
+      if (selectedDiscs.size) {
+        selectedDiscs.clear();
+        updateSelectionButton();
+      } else {
+        const pt = boardPoint(event);
+        drop(pt.x, pt.y);
+      }
     }
   }
   if (gesture.mode === 'pressure' && directVise) {

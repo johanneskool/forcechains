@@ -19,7 +19,9 @@ test('default tray opens half full in portrait and landscape with configurable c
     assert.equal(tray.disks.length, target);
     assert.ok((chamber.floor - top) / depth > .36 && (chamber.floor - top) / depth < .57);
     assert.ok(tray.piston.getPosition().x > bulkRight - 2);
-    assert.ok(tray.drop());
+    const dropped = tray.drop((chamber.left + bulkRight) / 2, top - 1.2);
+    assert.ok(dropped);
+    assert.ok(Math.abs(dropped.body.getPosition().y - Math.max(trayTop + dropped.radius * 1.2, top - 1.2)) < .5);
   }
 });
 

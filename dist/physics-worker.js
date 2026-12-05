@@ -211,7 +211,7 @@ self.onmessage = ({ data }) => {
     case 'friction': simulation.setFriction(data.value); break;
     case 'floor': simulation.releaseFloor(data.gateLeft, data.gateRight); break;
     case 'drop':
-      if (!simulation.drop(data.x)) postMessage({ generation, full: true });
+      if (!simulation.drop(data.x, data.y)) postMessage({ generation, full: true });
       break;
     case 'placeOnStack': {
       const accepted = Boolean(simulation.placeOnStack(data.x, data.y, data.radius));

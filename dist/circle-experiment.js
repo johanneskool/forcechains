@@ -291,21 +291,26 @@
       lockVise: solver.lockVise,
       setFriction: solver.setFriction,
       releaseFloor(gateLeft, gateRight) { if (!waterfall) { floorClosed = false; solver.releaseFloor(gateLeft, gateRight); } },
-      drop(preferred) {
+      drop(preferred, preferredY) {
         if (waterfall) return null;
         const right = topPusher ? bulkRight : solver.plate;
         preferred ??= (chamber.left + right) / 2;
         const dropRadius = topArch ? topArchLayout.smallRadius : radius;
-        const py = (topPusher ? -solver.plate : trayTop) + dropRadius * 1.2;
-        if (py + dropRadius >= chamber.floor) return null;
-        for (let attempt = 0; attempt < 20; attempt++) {
-          const delta = Math.ceil(attempt / 2) * dropRadius * 2.1 * (attempt % 2 ? -1 : 1);
-          const px = Math.max(chamber.left + dropRadius, Math.min(right - dropRadius, preferred + delta));
-          const hasSpace = disks.every(disk => {
-            const clearance = topArch ? disk.radius + dropRadius * 1.08 : radius * 2.08;
-            return (solver.x[disk.index] - px) ** 2 + (solver.y[disk.index] - py) ** 2 > clearance ** 2;
-          });
-          if (hasSpace) return add(px, py, topArch ? dropRadius : undefined);
+        const topY = (topPusher ? -solver.plate : trayTop) + dropRadius * 1.2;
+        const maxY = chamber.floor - dropRadius * 1.2;
+        if (topY > maxY) return null;
+        const tryY = Number.isFinite(preferredY) ? Math.max(topY, Math.min(maxY, preferredY)) : topY;
+        const candidateYs = tryY === topY ? [topY] : [tryY, topY];
+        for (const py of candidateYs) {
+          for (let attempt = 0; attempt < 20; attempt++) {
+            const delta = Math.ceil(attempt / 2) * dropRadius * 2.1 * (attempt % 2 ? -1 : 1);
+            const px = Math.max(chamber.left + dropRadius, Math.min(right - dropRadius, preferred + delta));
+            const hasSpace = disks.every(disk => {
+              const clearance = topArch ? disk.radius + dropRadius * 1.08 : radius * 2.08;
+              return (solver.x[disk.index] - px) ** 2 + (solver.y[disk.index] - py) ** 2 > clearance ** 2;
+            });
+            if (hasSpace) return add(px, py, topArch ? dropRadius : undefined);
+          }
         }
         return null;
       },
