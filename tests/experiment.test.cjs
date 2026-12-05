@@ -57,14 +57,15 @@ test('changing the ceiling preserves transforms and the open floor', () => {
   assert.equal(tray.disks.length, 0);
 });
 
-test('audio synthesizer defaults on, unlocks cleanly, and synthesizes modal clinks, snaps, and stereo flow', () => {
+test('audio synthesizer defaults on, unlocks cleanly, and synthesizes modal clinks, snaps, and stereo flow', async () => {
   const audioCode = fs.readFileSync(require.resolve('../dist/audio.js'), 'utf8');
   let oscCount = 0;
+  let startsSuspended = false, allowResume = false;
   const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
   const node = () => ({ connect() {}, start() {}, stop() {}, gain: param(), frequency: param(), Q: param(), pan: param(),
     delayTime: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() });
   class FakeAudioContext {
-    constructor() { this.sampleRate = 44100; this.currentTime = 1; this.state = 'running'; this.destination = {}; }
+    constructor() { this.sampleRate = 44100; this.currentTime = 1; this.state = startsSuspended ? 'suspended' : 'running'; this.destination = {}; }
     createDynamicsCompressor() { return node(); }
     createGain() { return node(); }
     createDelay() { return node(); }
@@ -73,13 +74,19 @@ test('audio synthesizer defaults on, unlocks cleanly, and synthesizes modal clin
     createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
     createBufferSource() { return node(); }
     createOscillator() { oscCount++; return node(); }
-    resume() { return Promise.resolve(); }
+    async resume() {
+      if (!allowResume) throw new Error('Autoplay blocked');
+      this.state = 'running';
+    }
   }
   const audioScope = vm.createContext({ AudioContext: FakeAudioContext, performance: { now: () => 1000 } });
   vm.runInContext(audioCode, audioScope);
   const audio = audioScope.forceAudio.createForceAudio(true);
   assert.equal(audio.enabled, true);
-  assert.equal(audio.unlock(), true);
+  assert.equal(audio.unlock(false), true);
+  assert.equal(oscCount, 4);
+  audio.unlock();
+  assert.equal(oscCount, 4);
   const before = oscCount;
   audio.clink(.7, .4, -.3, false);
   audio.clink(.7, .4, .3, true);
@@ -96,6 +103,17 @@ test('audio synthesizer defaults on, unlocks cleanly, and synthesizes modal clin
   audio.lift(.1);
   assert.ok(oscCount >= before + 16);
   assert.equal(audio.setEnabled(false), false);
+
+  startsSuspended = true;
+  const gatedAudio = audioScope.forceAudio.createForceAudio(true);
+  const beforeUnlock = oscCount;
+  assert.equal(gatedAudio.unlock(false), false);
+  await Promise.resolve();
+  assert.equal(oscCount, beforeUnlock);
+  allowResume = true;
+  gatedAudio.unlock();
+  await Promise.resolve();
+  assert.equal(oscCount, beforeUnlock + 4);
 });
 
 test('waterfall recirculates a bounded inventory and keeps draining', () => {

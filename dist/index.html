@@ -31,7 +31,7 @@
 <body>
   <main>
     <section class="experiment" aria-label="Force Chains simulator">
-      <canvas id="board" tabindex="0" aria-label="Disc tray. Select with the arrow keys and lift with Enter." aria-describedby="hint"></canvas>
+      <canvas id="board" tabindex="0" aria-label="Disc tray. Tap discs to select them. Use the arrow keys and Enter to lift a disc." aria-describedby="hint"></canvas>
       <canvas id="optical-layer" aria-hidden="true"></canvas>
       <header class="top-tools">
         <button id="menu-button" type="button" popovertarget="controls-menu">Controls</button>
@@ -42,8 +42,9 @@
         <p id="path-caption" hidden></p>
         <output id="worker-meter" hidden aria-label="Physics timing"></output>
         <p id="notice" role="status" hidden></p>
+        <button id="delete-selected" type="button" hidden>Delete selected</button>
       </div>
-      <p id="hint">Drag a disc · Pull the side plate · Hold to remove</p>
+      <p id="hint">Tap to select · Drag to move · Hold to remove</p>
       <div class="readout">
         <label for="filter-angle">Filter angle <output id="angle-value" for="filter-angle">90°</output></label>
         <input id="filter-angle" type="range" min="0" max="90" value="90">

@@ -126,6 +126,13 @@ main, .experiment { height: 100dvh; }
 .controls input { grid-column: 1; }
 .chamber-actions { grid-column: 2; grid-row: 1 / span 4; display: grid; gap: .35rem; align-self: center; }
 #notice { color: var(--accent); }
+.board-status > #delete-selected {
+  pointer-events: auto;
+  padding-inline: .82rem;
+  color: #ffe2a8;
+  border-color: #9e7940;
+  background: #382e20;
+}
 
 button {
   background: #232822;

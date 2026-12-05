@@ -19,6 +19,7 @@
     let clickBuffer = null, grainBuffer = null;
     let rushGain = null, rushBody = null, rushClatter = null, rushEdge = null;
     let enabled = Boolean(defaultEnabled), paused = false, gestureSeen = false;
+    let openingSoundPlayed = false;
     let lastAutoClink = 0, lastSnap = 0;
 
     function ensureContext() {
@@ -238,7 +239,6 @@
     function updateFlow(avgSpeed, movingCount, events = null, panAtFn = null) {
       if (!ctx || !rushGain) return;
       const t = ctx.currentTime;
-      if (enabled && !paused && gestureSeen && ctx.state === 'suspended') ctx.resume().catch(() => {});
       if (!enabled || paused || ctx.state !== 'running') {
         rushGain.gain.setTargetAtTime(0, t, .03);
         return;
@@ -345,12 +345,19 @@
       osc.start(t); osc.stop(t + .02);
     }
 
+    function playOpeningSound() {
+      if (openingSoundPlayed || !enabled || paused || ctx.state !== 'running') return;
+      openingSoundPlayed = true;
+      clink(.42, .5);
+    }
+
     return {
       unlock(fromGesture = true) {
         if (fromGesture) gestureSeen = true;
         if (!enabled) return false;
         if (!ensureContext()) return false;
-        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        if (ctx.state === 'running') playOpeningSound();
+        else if (ctx.state === 'suspended') ctx.resume().then(playOpeningSound, () => {});
         return ctx.state === 'running';
       },
       setEnabled(next) {
@@ -368,7 +375,7 @@
       setPaused(value) {
         paused = Boolean(value);
         if (paused && ctx && rushGain) rushGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
-        else if (!paused && enabled && gestureSeen && ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+        else if (!paused && enabled && ctx) this.unlock(false);
       },
       clink, snap, updateFlow, shutter, lift, detent,
       get enabled() { return enabled; },

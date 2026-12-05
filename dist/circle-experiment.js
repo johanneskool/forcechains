@@ -170,6 +170,16 @@
       if (sample || changed || added) refreshLoads();
     }
 
+    function removeMany(discs) {
+      if (waterfall || !discs.length) return;
+      for (const disk of discs) {
+        if (disks[disk.slot] !== disk) continue;
+        solver.remove(disk.index);
+        detach(disk);
+      }
+      refreshLoads();
+    }
+
     const platePosition = { x: 0, y: 0 }, plateVelocity = { x: 0, y: 0 };
     const pistonAxis = useTopPusher ? 'y' : 'x';
     const outward = useTopPusher ? -1 : 1;
@@ -205,7 +215,8 @@
         }
         return null;
       },
-      remove(disk) { if (!waterfall) { solver.remove(disk.index); detach(disk); refreshLoads(); } },
+      remove(disk) { removeMany([disk]); },
+      removeMany,
       grab(disk, point) { solver.grab(disk.index, point.x, point.y); push = { disk }; },
       dragTo(point) { solver.dragTo(point.x, point.y); },
       releaseGrip() { solver.releaseGrip(); push = null; },

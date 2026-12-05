@@ -49,6 +49,15 @@ test('the 1,000-disc worker advances while the renderer holds both buffers', { t
   const after = await next();
   assert.ok(layout.view(after.buffer).values[5] > secondTick + 5);
   send('release');
+  const current = layout.view(after.buffer).values;
+  const ids = [current[layout.headerSize], current[layout.headerSize + layout.diskStride]];
+  send('removeMany', { ids: [...ids, ids[0], -1] });
+  send('recycle', { buffer: second.buffer });
+  const pruned = layout.view((await next()).buffer).values;
+  assert.equal(pruned[0], 998);
+  for (let slot = 0; slot < pruned[0]; slot++) {
+    assert.ok(!ids.includes(pruned[layout.headerSize + slot * layout.diskStride]));
+  }
 });
 
 test('queued release applies the final pointer target before releasing under clock debt', () => {

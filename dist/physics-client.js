@@ -118,7 +118,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
       return true;
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
-    remove(disk) { send('remove', { id: disk.id }); },
+    removeMany(discs) { send('removeMany', { ids: discs.map(disk => disk.id) }); },
     grab(disk, point) { push = { disk }; send('grab', { id: disk.id, point }); },
     dragSamples(targets) { send('drag', { targets }); },
     releaseGrip(time) { push = null; send('release', { time }); },

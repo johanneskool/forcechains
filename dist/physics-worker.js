@@ -211,7 +211,11 @@ self.onmessage = ({ data }) => {
     case 'drop':
       if (!simulation.drop(data.x)) postMessage({ generation, full: true });
       break;
-    case 'remove': if (disk) simulation.remove(disk); break;
+    case 'removeMany': {
+      const ids = new Set(data.ids);
+      simulation.removeMany(simulation.disks.filter(disk => ids.has(disk.id)));
+      break;
+    }
     case 'grab':
       if (disk) {
         pointerTargets.length = 0;

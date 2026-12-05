@@ -91,10 +91,12 @@ const frictionValue = document.querySelector('#friction-value');
 const tempo = document.querySelector('#tempo');
 const tempoValue = document.querySelector('#tempo-value');
 const notice = document.querySelector('#notice');
+const deleteSelectedButton = document.querySelector('#delete-selected');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let lens = true;
 let experiment;
 let selected;
+const selectedDiscs = new Set();
 let gesture;
 let floating = [];
 let scale, scaleX, offsetX, offsetY, trayTop, trayRight, housingRight, topToolsOffset = 58;
@@ -155,6 +157,22 @@ function updateCount() {
   for (const disk of experiment.disks) if (!disk.hidden) size++;
   count.dataset.count = size;
   count.textContent = size.toLocaleString('en') + (size === 1 ? ' disc' : ' discs');
+}
+
+function updateSelectionButton() {
+  deleteSelectedButton.hidden = selectedDiscs.size === 0;
+  deleteSelectedButton.textContent = `Delete selected (${selectedDiscs.size})`;
+}
+
+function pruneSelection() {
+  const size = selectedDiscs.size;
+  for (const disk of selectedDiscs) {
+    if (disk.hidden || experiment.disks[disk.slot] !== disk) selectedDiscs.delete(disk);
+  }
+  if (selectedDiscs.size !== size) {
+    updateSelectionButton();
+    boardDirty = true;
+  }
 }
 
 function requestFrame(redrawBoard = true) {
@@ -226,7 +244,7 @@ function overlaysMoving() {
   const position = experiment.piston.getPosition()[pusherAxis];
   return !gpuScene || (waterfall ? experiment.drainOpening !== lastDrainOpening
     : Math.abs(position - lastPistonPosition) > 1e-4) || pathsEnabled || keystoneEnabled ||
-    Boolean(floating.length || (selected && (gesture?.mode !== 'push' || !gesture.moved)));
+    Boolean(floating.length || selectedDiscs.size || (selected && (gesture?.mode !== 'push' || !gesture.moved)));
 }
 
 function syncViseLoad() {
@@ -271,6 +289,7 @@ function workerUpdated(result) {
     }
   }
   if (selected && !experiment.disks.includes(selected)) selected = null;
+  pruneSelection();
   stressRevision++;
   opticsDirty = true;
   if (Number(count.dataset.count) !== experiment.disks.length) {
@@ -336,6 +355,8 @@ function reset(demo = false) {
   lastOpticsAt = -Infinity;
   refinementIndex = 0;
   gesture = selected = null;
+  selectedDiscs.clear();
+  updateSelectionButton();
   floating = [];
   framesLeft = experiment.threaded ? 0 : 420;
   resetButton.hidden = !demo;
@@ -981,6 +1002,7 @@ function render(now) {
   keystoneSnapshot = null;
       refinementIndex = 0;
       if (!experiment.disks.includes(selected)) selected = null;
+      pruneSelection();
       updateCount();
     }
   }
@@ -998,7 +1020,7 @@ function render(now) {
     selected = null;
   } else if (holdProgress >= 1) {
     gesture.mode = 'removed';
-    remove(selected);
+    removeDiscs([selected]);
   }
   if ((lens || gpuScene) && renderGpuOptics) drawForces(now);
   const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
@@ -1024,10 +1046,18 @@ function paintBoard(now, holdProgress) {
   if (lens && !renderGpuOptics) drawForces(now);
   if (pathsEnabled) drawPaths(now);
   if (keystoneEnabled) drawKeystones(now);
+  ctx.strokeStyle = '#ffdb91';
+  ctx.lineWidth = Math.max(.046, 2 * ratio / scale);
+  for (const disk of selectedDiscs) {
+    const { x, y } = disk.body.getPosition();
+    ctx.beginPath();
+    ctx.arc(x, y, disk.radius + .08, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   if (selected) {
     const { x, y } = selected.body.getPosition();
     const lift = gesture?.mode === 'lift' ? Math.min(1, Math.max(0, gesture.rise / gesture.threshold)) : 0;
-    if (gesture?.mode !== 'push') {
+    if (gesture?.mode !== 'push' && !selectedDiscs.has(selected)) {
       ctx.beginPath();
       ctx.arc(x, y, selected.radius + .08, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffdb91';
@@ -1060,29 +1090,44 @@ function animateLift(disk, lift = 0) {
   floating.push({ disk, x, y, lift, start: performance.now() });
 }
 
-function remove(disk, lift = 0) {
+function removeDiscs(disks, lift = 0) {
+  if (!disks.length) return;
   quietTicks = 0;
   pathSnapshot = null;
   keystoneSnapshot = null;
   refinementIndex = 0;
-  animateLift(disk, lift);
-  disk.hidden = true;
+  let centerX = 0;
+  for (const disk of disks) {
+    animateLift(disk, lift);
+    disk.hidden = true;
+    selectedDiscs.delete(disk);
+    centerX += disk.body.getPosition().x;
+  }
+  updateSelectionButton();
   resetButton.hidden = false;
   if (!experiment.floorClosed) {
-    archPulled++;
+    archPulled += disks.length;
     notice.textContent = `Arch game · ${archPulled} pulled`;
     notice.hidden = false;
   }
   vibrate(10);
-  audio?.lift(panAt(disk.body.getPosition().x));
-  experiment.remove(disk);
+  audio?.lift(panAt(centerX / disks.length));
+  experiment.removeMany(disks);
   stressRevision++;
   opticsDirty = true;
-  selected = null;
+  if (selected?.hidden) selected = null;
   framesLeft = 420;
   updateCount();
   requestFrame();
 }
+
+deleteSelectedButton.addEventListener('click', () => {
+  if (gesture) return;
+  pruneSelection();
+  if (!selectedDiscs.size) return;
+  removeDiscs([...selectedDiscs]);
+  board.focus({ preventScroll: true });
+});
 
 function dismissHint() {
   if (hint.classList.contains('dismissed')) return;
@@ -1179,7 +1224,8 @@ board.addEventListener('pointerdown', event => {
   else if (disk) mode = pushMode ? 'push' : 'lift';
   gesture = { pointer: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now(),
     mode, onHandle, startPoint: point, grabOffset: platePosition - point[pusherAxis], initialPressure: Number(pressure.value),
-    threshold: Math.max(18, .63 * scale / ratio), rise: 0, moved: false };
+    threshold: Math.max(18, .63 * scale / ratio), rise: 0, moved: false,
+    slop: mode === 'push' ? (event.pointerType === 'touch' ? 7 : 3) : dragSlop };
 
   board.setPointerCapture(event.pointerId);
   requestFrame(mode !== 'push');
@@ -1188,7 +1234,7 @@ board.addEventListener('pointerdown', event => {
 function trackPointer(event) {
   gesture.rise = gesture.y - event.clientY;
   const sideways = event.clientX - gesture.x;
-  gesture.moved ||= Math.hypot(gesture.rise, sideways) > (gesture.mode === 'push' ? 3 : dragSlop);
+  gesture.moved ||= Math.hypot(gesture.rise, sideways) > gesture.slop;
   if (gesture.mode === 'pressure' && gesture.moved) {
     dismissHint();
     directVise = true;
@@ -1235,8 +1281,13 @@ function endPointer(event) {
         lastPlateTap = -Infinity;
       } else lastPlateTap = event.timeStamp;
     }
-    if (selected && gesture.mode === 'lift' && (!gesture.moved || gesture.rise >= gesture.threshold)) {
-      remove(selected, gesture.moved ? .64 : 0);
+    if (selected && !selected.hidden && !gesture.moved && ['push', 'lift'].includes(gesture.mode)) {
+      if (selectedDiscs.has(selected)) selectedDiscs.delete(selected);
+      else selectedDiscs.add(selected);
+      updateSelectionButton();
+      dismissHint();
+    } else if (selected && gesture.mode === 'lift' && gesture.rise >= gesture.threshold) {
+      removeDiscs([selected], .64);
       notice.hidden = true;
     } else if (gesture.mode === 'drop' && !gesture.moved) {
       drop(boardPoint(event).x);
@@ -1265,10 +1316,12 @@ board.addEventListener('keydown', event => {
   event.preventDefault();
   if (event.key === 'Escape') {
     selected = null;
+    selectedDiscs.clear();
+    updateSelectionButton();
   } else if (!selected) {
     selected = experiment.disks.find(disk => disk.id === 33) || experiment.disks[0];
   } else if (!direction && !event.repeat) {
-    remove(selected);
+    removeDiscs([selected]);
   } else if (direction) {
     const origin = selected.body.getPosition();
     const [dx, dy] = direction;
