@@ -18,7 +18,7 @@
     const left = geometry.chamber.left;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !(r > 0)) return null;
     if (x - r < left || x + r > right) return null;
-    let surface = Infinity;
+    let surface = geometry.chamber.floor - r * 1.035;
     for (let k = 0; k < disks.length; k++) {
       const disk = disks[k];
       if (disk.hidden) continue;

@@ -91,3 +91,11 @@ test('removing a resting arch stone with lower ID than all its neighbors immedia
   for (let t = 0; t < 450; t++) exp.step(0, t === 449);
   assert.ok(exp.disks.length < beforeCount - 5, 'removing right springer must collapse the arch');
 });
+
+test('stackPlacementY allows dropping onto the bare floor or open bottom when no disc is underneath', () => {
+  const { stackPlacementY, chamber } = scope.forceModel;
+  const r = .7284;
+  const y = stackPlacementY([], chamber.left + r + .2, 1.0, r, 10.87, -2.2);
+  assert.ok(Number.isFinite(y), 'bare floor placement should return a valid surface y');
+  assert.ok(Math.abs(y - (chamber.floor - r * 1.035)) < 1e-6);
+});

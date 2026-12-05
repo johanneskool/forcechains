@@ -43,7 +43,7 @@
       parents: ['vault'],
       next: 'rescue',
       goal: { type: 'excavate', bronze: 4, silver: 6, gold: 8 },
-      prompt: 'Pure subtraction: tap unloaded discs to carve them out. 4 Bronze · 6 Silver · 8 Gold.',
+      prompt: 'Carve out stones with zero drops while keeping a bridge over the gap. 4 Bronze · 6 Silver · 8 Gold.',
       layout: { top: -2.5, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -180,7 +180,7 @@
       parents: ['tripod'],
       next: 'cathedral',
       goal: { type: 'excavate', bronze: 3, silver: 5, gold: 7 },
-      prompt: 'Zero floor — held by the locked vise! Tap to carve 3 Bronze · 5 Silver · 7 Gold.',
+      prompt: 'Zero floor — carve with zero drops while keeping a wall-to-wall force chain. 3 Bronze · 5 Silver · 7 Gold.',
       layout: { top: -3.0, right: 8.4, radius: .62, fixedSide: false, lockedVise: true },
       setup(api, { left, floor }) {
         hexAdd(api, left, floor, 26, 5, .62);

@@ -278,8 +278,14 @@ function updateStackRecordUi() {
   if (!stackRecordWrap || !stackRecordOutput) return;
   const rec = currentPuzzleRecord();
   const isHeight = !currentPuzzle || currentPuzzle.goal.type === 'height';
-  stackRecordWrap.hidden = !isHeight || !(rec > .05);
-  stackRecordOutput.value = `+${rec.toFixed(1)}`;
+  const isExcavate = currentPuzzle?.goal.type === 'excavate';
+  if (isExcavate) {
+    stackRecordWrap.hidden = !(rec >= 1);
+    stackRecordOutput.value = `${Math.round(rec)}`;
+  } else {
+    stackRecordWrap.hidden = !isHeight || !(rec > .05);
+    stackRecordOutput.value = `+${rec.toFixed(1)}`;
+  }
 }
 
 function syncUndoButton() {
@@ -671,10 +677,30 @@ function updateStackRound() {
   }
   if (stackPlacing || stackRestoring) return;
   if (currentPuzzle?.goal.type === 'rescue' && !stackRound.medal) updateStackGoalUi();
-  const removedByPlayer = currentPuzzle?.goal.type === 'excavate' ? stackRound.removed : stackHand.length;
+  const isExcavate = currentPuzzle?.goal.type === 'excavate';
+  const removedByPlayer = isExcavate ? stackRound.removed : stackHand.length;
   const dropped = stackRound.initial - (count + removedByPlayer);
-  const maxAllowedDrop = currentPuzzle?.id === 'squeeze' ? 2 : Math.max(3, Math.ceil(stackRound.initial * .05));
-  if (dropped >= maxAllowedDrop) {
+  const maxAllowedDrop = isExcavate ? 1 : Math.max(3, Math.ceil(stackRound.initial * .05));
+  const settled = !simulationMoving();
+  let bridgeLostReason = null;
+  if (isExcavate && settled && stackRound.removed > 0) {
+    if (currentPuzzle.layout.lockedVise) {
+      let stressed = 0;
+      for (const d of experiment.disks) {
+        if (!d.hidden && experiment.loadCounts[d.slot] > 0) stressed++;
+      }
+      if (count < 2 || stressed < 2) bridgeLostReason = 'Force chain broken — keep a bridge spanning wall to wall!';
+    } else if (archGate) {
+      let overGap = 0;
+      for (const d of experiment.disks) {
+        if (d.hidden) continue;
+        const px = d.body.getPosition().x;
+        if (px > archGate[0] && px < archGate[1]) overGap++;
+      }
+      if (overGap < 1) bridgeLostReason = 'Bridge demolished — keep an arch spanning the gap!';
+    }
+  }
+  if (dropped >= maxAllowedDrop || bridgeLostReason) {
     stackRound.collapsed = true;
     updateStackGoalUi();
     audio?.collapse?.();
@@ -685,7 +711,10 @@ function updateStackRound() {
       : 'Arch collapsed — ');
     const recentPlace = stackLastPlaced && (!stackLastRemoved || stackLastPlaced.time >= stackLastRemoved.time)
       && performance.now() - stackLastPlaced.time < 4500;
-    if (recentPlace) {
+    if (bridgeLostReason) {
+      if (stackLastRemoved) stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
+      stackHelp.textContent = bankedName ? `${bankedName}${bridgeLostReason}` : bridgeLostReason;
+    } else if (recentPlace) {
       stackCollapseMark = { x: stackLastPlaced.x, y: stackLastPlaced.y, radius: stackLastPlaced.radius, wasKeystone: false, time: performance.now() };
       stackHelp.textContent = prefix + (stackLastPlaced.heavy
         ? 'the heavy impact shifted the arch!'
@@ -694,7 +723,7 @@ function updateStackRound() {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
       stackHelp.textContent = prefix + (stackLastRemoved.wasKeystone
         ? 'you pulled a load-bearing keystone!'
-        : 'the arch shifted under load.');
+        : isExcavate ? 'a stone fell — zero drops allowed!' : 'the arch shifted under load.');
     } else {
       stackHelp.textContent = bankedName ? `${bankedName}Arch collapsed.` : 'Arch collapsed.';
     }
@@ -703,12 +732,25 @@ function updateStackRound() {
     requestFrame();
     return;
   }
-  const settled = !simulationMoving();
   if (settled && currentPuzzle) {
     const g = currentPuzzle.goal;
-    if (g.type === 'excavate') {
+    if (g.type === 'excavate' && stackRound.removed > 0) {
+      const id = currentPuzzle.id;
+      const isNewRec = stackRound.removed > currentPuzzleRecord();
+      if (isNewRec) {
+        puzzleRecords[id] = stackRound.removed;
+        savePuzzleProgress();
+        updateStackRecordUi();
+      }
       const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
-      if (tier > stackRound.medal) awardPuzzleMedal(tier);
+      if (tier > stackRound.medal) {
+        awardPuzzleMedal(tier);
+      } else if (isNewRec && stackRound.medal >= 3) {
+        stackHelp.textContent = `New record! ${stackRound.removed} carved with zero drops.`;
+        audio?.chime?.(3);
+        flashStackStats(3);
+        requestFrame();
+      }
     } else if (g.type === 'rescue' && stackRound.targetRescued && !stackRound.medal) {
       const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
       awardPuzzleMedal(tier || 1);
@@ -2514,6 +2556,11 @@ board.addEventListener('pointerdown', event => {
     if (!stackRound || stackRound.collapsed || stackPlacing) return;
     const slop = (event.pointerType === 'touch' ? 8 : 0) * ratio / scale;
     const startDisk = pick(point, slop);
+    if (startDisk && currentPuzzle?.goal.type === 'excavate' && simulationMoving()) {
+      stackHelp.textContent = 'Let the arch settle before the next pull…';
+      audio?.detent(60);
+      return;
+    }
     if (startDisk?.pinned) {
       const pos = startDisk.body.getPosition();
       stackPinnedFlash = { x: pos.x, y: pos.y, r: startDisk.radius, start: performance.now() };
