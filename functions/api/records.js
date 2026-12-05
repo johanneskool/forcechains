@@ -13,6 +13,7 @@ const LEVEL_BOUNDS = {
   squeeze:   { type: 'excavate', min: 1,   max: 11,  minMoves: 1 },
   silo:      { type: 'unclog',   min: 1,   max: 4,   minMoves: 1 },
   blindspot: { type: 'excavate', min: 1,   max: 16,  minMoves: 1 },
+  lintel:    { type: 'span',     min: 1.5, max: 5.5, minMoves: 1 },
   cathedral: { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 }
 };
 

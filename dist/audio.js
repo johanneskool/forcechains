@@ -421,6 +421,36 @@
       }
     }
 
+    function glassCrack(pan = 0) {
+      if (!active(true)) return;
+      const t = ctx.currentTime;
+      // Sharp brittle glass-fracture impulse + resonant crystalline splinter overtones.
+      const burst = ctx.createBufferSource();
+      burst.buffer = clickBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1900;
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(.0001, t);
+      bg.gain.linearRampToValueAtTime(.34, t + .0012);
+      bg.gain.exponentialRampToValueAtTime(.0001, t + .042);
+      burst.connect(hp); hp.connect(bg); route(bg, pan, true);
+      burst.start(t, Math.random() * .1, .05);
+
+      for (const [f, amp, dur, dly] of [[2480, .14, .09, 0], [3890, .11, .065, .004], [5320, .07, .048, .009], [142, .22, .16, .002]]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = f < 300 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, t + dly);
+        if (f < 300) osc.frequency.exponentialRampToValueAtTime(58, t + dly + dur);
+        gain.gain.setValueAtTime(.0001, t + dly);
+        gain.gain.linearRampToValueAtTime(amp, t + dly + .002);
+        gain.gain.exponentialRampToValueAtTime(.0001, t + dly + dur);
+        osc.connect(gain); route(gain, pan, true);
+        osc.start(t + dly); osc.stop(t + dly + dur + .01);
+      }
+    }
+
     function collapse() {
       if (!active(true)) return;
       const t = ctx.currentTime;
@@ -468,7 +498,7 @@
         if (paused && ctx && rushGain) rushGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
         else if (!paused && enabled && ctx) this.unlock(false);
       },
-      clink, snap, stressCreak, updateFlow, shutter, lift, boltTap, detent, chime, collapse,
+      clink, snap, stressCreak, glassCrack, updateFlow, shutter, lift, boltTap, detent, chime, collapse,
       get enabled() { return enabled; },
       get unlocked() { return Boolean(ctx && ctx.state === 'running'); }
     };

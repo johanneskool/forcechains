@@ -643,6 +643,199 @@ ${atlasSample}
       gl.deleteFramebuffer(atlas.framebuffer);
     }
   };
+  // Lightweight WebGL2 Continuum FEM Triangle Renderer (Luminous Stress-Vision + Polariscope).
+  let continuum = null;
+  if (batch && atlas?.scene) {
+    const cProg = gl.createProgram();
+    const cVs = `#version 300 es
+      layout(location=0) in vec2 aPos;
+      layout(location=1) in vec4 aStress; // x: tension, y: compression, z: q, w: u
+      layout(location=2) in float aMat;
+      uniform vec4 camera;
+      uniform vec2 sceneSize;
+      out vec2 vWorld;
+      out vec4 vStress;
+      flat out float vMat;
+      void main() {
+        vWorld = aPos;
+        vStress = aStress;
+        vMat = aMat;
+        vec2 px = aPos * camera.xy + camera.zw;
+        vec2 ndc = vec2(px.x / sceneSize.x * 2.0 - 1.0, 1.0 - px.y / sceneSize.y * 2.0);
+        gl_Position = vec4(ndc, 0.0, 1.0);
+      }`;
+    const cFs = `#version 300 es
+      precision highp float;
+      in vec2 vWorld;
+      in vec4 vStress;
+      flat in float vMat;
+      uniform sampler2D backdropTexture;
+      uniform sampler2D michelLevyLUT;
+      uniform vec2 sceneSize;
+      uniform vec3 filters;
+      uniform float fractureLimit;
+      uniform float polarBlend;
+      out vec4 outputColor;
+      void main() {
+        vec3 bg = texelFetch(backdropTexture, clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(sceneSize) - 1), 0).rgb;
+        if (vMat > 1.5) {
+          // Machined heavy brass block (crown weight / counterweight).
+          float sheen = 0.52 + 0.28 * sin(vWorld.x * 5.0 + vWorld.y * 3.0);
+          vec3 brass = mix(vec3(0.26, 0.19, 0.07), vec3(0.66, 0.49, 0.20), sheen);
+          outputColor = vec4(brass, 1.0);
+          return;
+        }
+        float tens = max(0.0, vStress.x);
+        float comp = max(0.0, vStress.y);
+        float tNorm = clamp(tens / max(1.0, fractureLimit), 0.0, 1.35);
+        float cNorm = clamp(comp / max(1.0, fractureLimit * 1.45), 0.0, 1.25);
+        // Backlit dark smoked glass matching the bowl-of-discs aesthetic.
+        vec3 glass = bg * 1.14 + vec3(15.0, 24.0, 26.0) / 255.0;
+        // Luminous principal-stress flow veins (gentle directional filaments).
+        float mag = length(vStress.zw);
+        float ang = mag > 0.05 ? 0.5 * atan(vStress.w, vStress.z) : 0.0;
+        vec2 perp = vec2(-sin(ang), cos(ang));
+        float vein = 0.78 + 0.22 * sin(dot(vWorld, perp) * 20.0);
+        // Compression -> warm luminous amber/gold; Tension -> electric cyan/violet-white.
+        vec3 compGlow = mix(vec3(0.62, 0.34, 0.05), vec3(1.0, 0.80, 0.34), clamp(cNorm, 0.0, 1.0)) * pow(clamp(cNorm, 0.0, 1.1), 0.82) * vein;
+        vec3 tensGlow = mix(vec3(0.08, 0.68, 0.96), vec3(0.88, 0.96, 1.0), clamp(tNorm * 0.9, 0.0, 1.0)) * pow(clamp(tNorm, 0.0, 1.25), 0.88) * (0.9 + 0.15 * vein);
+        vec3 visionLight = compGlow * 0.82 + tensGlow * 1.15;
+
+        // Optional Michel-Levy polariscope blend when user turns the brass dial.
+        vec3 polLight = vec3(filters.x);
+        if (mag >= 0.1) {
+          float orient = dot(vStress.zw, filters.yz) / mag;
+          float isoc = dot(filters.yz, filters.yz) < 0.5 ? (1.0 - filters.x) : orient * orient;
+          float sIdx = clamp(mag * 0.042, 0.0, 1.0) * 511.0;
+          vec3 lut = texture(michelLevyLUT, vec2((sIdx + 0.5) / 512.0, 0.5)).rgb;
+          polLight += (isoc - filters.x) * lut;
+        }
+        vec3 light = mix(visionLight, sqrt(max(vec3(0.0), polLight)), polarBlend);
+        vec3 body = glass + light * (1.0 - glass * 0.72);
+        outputColor = vec4(clamp(body, 0.0, 1.0), 1.0);
+      }`;
+    attach(cProg, gl.VERTEX_SHADER, cVs);
+    attach(cProg, gl.FRAGMENT_SHADER, cFs);
+    gl.linkProgram(cProg);
+    if (gl.getProgramParameter(cProg, gl.LINK_STATUS)) {
+      const cVao = gl.createVertexArray();
+      const cVbo = gl.createBuffer();
+      gl.bindVertexArray(cVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, 4096 * 7 * 4, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 8);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
+      gl.useProgram(cProg);
+      gl.uniform1i(gl.getUniformLocation(cProg, 'backdropTexture'), 3);
+      gl.uniform1i(gl.getUniformLocation(cProg, 'michelLevyLUT'), 2);
+      continuum = {
+        prog: cProg, vao: cVao, vbo: cVbo,
+        verts: new Float32Array(4096 * 7),
+        uCamera: gl.getUniformLocation(cProg, 'camera'),
+        uSize: gl.getUniformLocation(cProg, 'sceneSize'),
+        uFilters: gl.getUniformLocation(cProg, 'filters'),
+        uFrac: gl.getUniformLocation(cProg, 'fractureLimit'),
+        uPolar: gl.getUniformLocation(cProg, 'polarBlend')
+      };
+    }
+  }
+
+  function renderContinuum(world, filters, sx, sy, ox, oy, resolution = 1, scene = null) {
+    if (!continuum || !atlas?.scene || !layer) return false;
+    const width = layer.width, height = layer.height;
+    const pixelWidth = Math.max(1, Math.round(width * resolution));
+    const pixelHeight = Math.max(1, Math.round(height * resolution));
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    gl.viewport(0, 0, pixelWidth, pixelHeight);
+    const sc = atlas.scene;
+    if (sc.w !== pixelWidth || sc.h !== pixelHeight) {
+      if (sc.texture) gl.deleteTexture(sc.texture);
+      gl.activeTexture(gl.TEXTURE3);
+      sc.texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, sc.texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, pixelWidth, pixelHeight);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sc.fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sc.texture, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+      sc.w = pixelWidth; sc.h = pixelHeight; sc.key = '';
+    }
+    const bLeft = scene?.left ?? .67, bRight = scene?.right ?? 11.33, bTop = scene?.top ?? -2.6, bFloor = scene?.floor ?? 7.75;
+    const bgBase = filters.baseline;
+    const nextKey = `c:${pixelWidth},${pixelHeight},${(sx*resolution).toFixed(3)},${(sy*resolution).toFixed(3)},${(ox*resolution).toFixed(2)},${(oy*resolution).toFixed(2)},${bLeft.toFixed(4)},${bRight.toFixed(4)},${bFloor.toFixed(3)},${bTop.toFixed(3)},${bgBase.toFixed(4)}`;
+    if (nextKey !== sc.key) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sc.fbo);
+      gl.viewport(0, 0, pixelWidth, pixelHeight);
+      gl.useProgram(sc.program);
+      gl.bindVertexArray(sc.vao);
+      const [uCam, uSz, uBnd, uFlt] = sc.backgroundUniforms;
+      gl.uniform4f(uCam, sx * resolution, sy * resolution, ox * resolution, oy * resolution);
+      gl.uniform2f(uSz, pixelWidth, pixelHeight);
+      gl.uniform4f(uBnd, bRight, bFloor, bTop, bLeft);
+      if (uFlt) gl.uniform3f(uFlt, bgBase, filters.cos, filters.sin);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      sc.key = nextKey;
+    }
+    gl.useProgram(sc.blit);
+    gl.bindVertexArray(sc.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // Pack all active FEM triangles into vertex buffer
+    const wx = world.x, wy = world.y, triIdx = world.triIdx;
+    const ns = world.nodeStress, np = world.nodePrincipal;
+    let vCount = 0;
+    const needed = world.triCount * 3 * 7;
+    if (needed > continuum.verts.length) {
+      continuum.verts = new Float32Array(needed * 2);
+      gl.bindBuffer(gl.ARRAY_BUFFER, continuum.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, continuum.verts.byteLength, gl.DYNAMIC_DRAW);
+    }
+    const out = continuum.verts;
+    for (const body of world.bodies) {
+      if (body.removed) continue;
+      const mat = body.matId || 0;
+      for (let t = body.tStart; t < body.tStart + body.tCount; t++) {
+        for (let k = 0; k < 3; k++) {
+          const ni = triIdx[t * 3 + k];
+          const o = vCount++ * 7;
+          out[o] = wx[ni];
+          out[o + 1] = wy[ni];
+          out[o + 2] = np[ni * 2];
+          out[o + 3] = np[ni * 2 + 1];
+          out[o + 4] = ns[ni * 2];
+          out[o + 5] = ns[ni * 2 + 1];
+          out[o + 6] = mat;
+        }
+      }
+    }
+    if (vCount > 0) {
+      gl.useProgram(continuum.prog);
+      gl.bindVertexArray(continuum.vao);
+      gl.uniform4f(continuum.uCamera, sx * resolution, sy * resolution, ox * resolution, oy * resolution);
+      gl.uniform2f(continuum.uSize, pixelWidth, pixelHeight);
+      gl.uniform3f(continuum.uFilters, filters.baseline, filters.cos, filters.sin);
+      gl.uniform1f(continuum.uFrac, scene?.fractureLimit ?? 11.5);
+      gl.uniform1f(continuum.uPolar, scene?.polarBlend ?? 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, continuum.vbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, out, 0, vCount * 7);
+      gl.drawArrays(gl.TRIANGLES, 0, vCount);
+    }
+    return true;
+  }
+
+  render.renderContinuum = renderContinuum;
   render.takeGpuTimes = takeGpuTimes;
   render.hasStressAtlas = Boolean(atlas);
   render.hasDirectScene = Boolean(atlas?.direct && atlas.scene);

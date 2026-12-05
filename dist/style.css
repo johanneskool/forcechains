@@ -722,7 +722,7 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 .tree-svg path.lit { stroke: #d4aa5a; stroke-width: 2; }
 @media (max-width: 560px) { .tree-svg { height: 16px; } }
 .tree-row-center { display: flex; justify-content: center; }
-.tree-branches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
+.tree-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: .55rem; }
 @media (max-width: 560px) { .tree-branches { grid-template-columns: 1fr; } }
 .tree-branch {
   display: grid;

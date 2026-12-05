@@ -40,7 +40,7 @@ async function ensureSchema(db) {
 function cleanMeta(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
-  const keys = ['ttfmMs', 'fatalDiskId', 'wasKeystone', 'undoSaved', 'rageRestart', 'returnBucket', 'dialTurns', 'rackDrags', 'wrGhost', 'pocketPlace'];
+  const keys = ['ttfmMs', 'fatalDiskId', 'wasKeystone', 'undoSaved', 'rageRestart', 'returnBucket', 'dialTurns', 'rackDrags', 'wrGhost', 'pocketPlace', 'cwUsed', 'fractureCount', 'femMs'];
   for (const k of keys) {
     if (!(k in v)) continue;
     const val = v[k];
@@ -56,6 +56,10 @@ function cleanMeta(v) {
         seq.push(['r', step[1]]);
       } else if (step[0] === 'p' && step.length >= 4 && Number.isFinite(step[1]) && Number.isFinite(step[2]) && Number.isFinite(step[3])) {
         seq.push(['p', Math.round(step[1] * 100) / 100, Math.round(step[2] * 100) / 100, Math.round(step[3] * 100) / 100, step[4] ? 1 : 0]);
+      } else if (step[0] === 'sup' && step.length >= 3 && Number.isInteger(step[1]) && Number.isFinite(step[2])) {
+        seq.push(['sup', step[1], Math.round(step[2] * 100) / 100]);
+      } else if (step[0] === 'cw' && step.length >= 4 && Number.isInteger(step[1]) && Number.isFinite(step[2]) && Number.isFinite(step[3])) {
+        seq.push(['cw', step[1], Math.round(step[2] * 100) / 100, Math.round(step[3] * 100) / 100]);
       }
     }
     if (seq.length) out.seq = seq;

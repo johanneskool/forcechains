@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { createDiscMesh, createNotchedBeamMesh, createContinuumWorld } = require('../dist/continuum-fem.js');
+const {
+  createDiscMesh, createNotchedBeamMesh, createBoxMesh, createTrapezoidMesh, createWedgeMesh, createContinuumWorld
+} = require('../dist/continuum-fem.js');
 
 test('unstressed FEM disc has zero deviatoric stress at rest', () => {
   const world = createContinuumWorld({ gravity: 0, youngs: 420 });
@@ -87,4 +89,54 @@ test('multi-disc deformable pile settles stably without NaNs or runaway motion',
                   (world.x[i2] - world.x[i0]) * (world.y[i1] - world.y[i0]);
     assert.ok(area2 > 0, `Triangle ${t} inverted (area2=${area2.toFixed(6)})`);
   }
+});
+
+test('non-round masonry meshes (box, trapezoid, wedge), physical fracture split, and snapshot/restore work cleanly', () => {
+  const world = createContinuumWorld({ left: 0, right: 12, top: 0, floor: 8, gravity: 9.8, youngs: 520 });
+  const beam = world.addBody(createNotchedBeamMesh(6, 5, 8.0, 1.0, 20, 5, 0.35));
+  const box = world.addBody(createBoxMesh(2, 3, 0.8, 0.6, 3, 2, { density: 6 }));
+  const trap = world.addBody(createTrapezoidMesh(6, 2.5, 0.9, 0.6, 0.7, 0.15, 3, 2));
+  const wedge = world.addBody(createWedgeMesh(9.5, 3, 0.9, 0.6, 3, 2));
+  assert.ok(box.vCount > 0 && trap.vCount > 0 && wedge.vCount > 0);
+  world.setSupports([{ x: 3.5, y: 5.52, halfWidth: 0.34 }, { x: 8.5, y: 5.52, halfWidth: 0.34 }]);
+  for (let i = 0; i < 20; i++) world.step(1 / 60);
+
+  const snap = world.snapshot();
+  const prevNodes = world.nodeCount;
+  assert.equal(world.fractureNotchedBeam(beam), true);
+  assert.equal(beam.fractured, true);
+  assert.equal(beam.boundaries.length, 2);
+  assert.ok(world.nodeCount > prevNodes);
+  for (let i = 0; i < 15; i++) world.step(1 / 60);
+  for (let i = 0; i < world.nodeCount; i++) {
+    assert.ok(Number.isFinite(world.x[i]) && Number.isFinite(world.y[i]), `Fractured node ${i} became NaN`);
+  }
+
+  world.restore(snap);
+  assert.equal(beam.fractured, false);
+  assert.equal(beam.boundaries.length, 1);
+  assert.equal(world.nodeCount, prevNodes);
+});
+
+test('Cracked Lintel Roark dual-envelope: outer brass counterweights cut V-notch tension by >=35%', () => {
+  const runCase = (withCw) => {
+    const cx = 5.77, beamY = 5.55, beamW = 8.4, beamH = 1.02, supY = beamY + beamH * 0.5 + 0.03;
+    const w = createContinuumWorld({
+      left: 0.67, right: 10.87, top: 0.2, floor: 7.75,
+      gravity: 11.0, youngs: 520, poisson: 0.34, density: 1.0, damping: 0.93, substeps: 14, friction: 0.6
+    });
+    const beam = w.addBody(createNotchedBeamMesh(cx, beamY, beamW, beamH, 22, 5, 0.36));
+    w.addBody(createBoxMesh(cx, beamY - beamH * 0.5 - 0.36, 0.92, 0.68, 3, 2, { density: 7.5, matId: 2 }));
+    if (withCw) {
+      w.addBody(createBoxMesh(cx - 3.65, beamY - beamH * 0.5 - 0.34, 0.82, 0.64, 3, 2, { density: 8.5, matId: 2 }));
+      w.addBody(createBoxMesh(cx + 3.65, beamY - beamH * 0.5 - 0.34, 0.82, 0.64, 3, 2, { density: 8.5, matId: 2 }));
+    }
+    w.setSupports([{ x: cx - 2.4, y: supY, halfWidth: 0.34 }, { x: cx + 2.4, y: supY, halfWidth: 0.34 }]);
+    for (let f = 0; f < 90; f++) w.step(1 / 60);
+    return w.nodePrincipal[beam.notchVertex * 2];
+  };
+  const bareTens = runCase(false);
+  const cwTens = runCase(true);
+  assert.ok(bareTens > 10, `Bare lintel at wide span should have high notch tension, got ${bareTens.toFixed(2)}`);
+  assert.ok(cwTens < bareTens * 0.65, `Counterweights must reduce notch tension >=35% (bare=${bareTens.toFixed(2)}, cw=${cwTens.toFixed(2)})`);
 });

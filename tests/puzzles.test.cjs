@@ -14,8 +14,8 @@ for (const name of ['circle-solver', 'circle-experiment']) {
 const create = scope.forceCircleExperiment.createCircleExperiment;
 const { levels } = scope.forcePuzzles;
 
-test('all 12 puzzle levels settle stably with valid arch structures and metadata', () => {
-  assert.equal(levels.length, 12);
+test('all 13 puzzle levels settle stably with valid arch structures and metadata', () => {
+  assert.equal(levels.length, 13);
   for (const level of levels) {
     assert.ok(level.goal.bronze > 0 && level.goal.silver > 0 && level.goal.gold > 0, `${level.id}: missing medal tiers`);
     if (level.goal.type === 'rescue') {
@@ -33,6 +33,7 @@ test('all 12 puzzle levels settle stably with valid arch structures and metadata
       assert.equal(scope.forcePuzzles.medalFor(level, level.goal.silver), 2);
       assert.equal(scope.forcePuzzles.medalFor(level, level.goal.gold), 3);
     }
+    if (level.engine === 'continuum') continue;
     const exp = create({
       trayTop: level.layout.top,
       bulkRight: level.layout.right,

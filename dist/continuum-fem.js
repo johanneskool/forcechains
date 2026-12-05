@@ -76,7 +76,84 @@
     for (let iy = 1; iy <= ny; iy++) boundary.push(idx(nx, iy));
     for (let ix = nx - 1; ix >= 0; ix--) boundary.push(idx(ix, ny));
     for (let iy = ny - 1; iy >= 1; iy--) boundary.push(idx(0, iy));
-    return { verts, tris, boundary, kind: 'beam', width, height, notchVertex: idx(Math.round(mid), ny) };
+    return { verts, tris, boundary, kind: 'beam', width, height, nx, ny, notchVertex: idx(Math.round(mid), ny) };
+  }
+
+  function createBoxMesh(cx, cy, width, height, nx = 4, ny = 3, opts = {}) {
+    const x0 = cx - width * 0.5, y0 = cy - height * 0.5;
+    const verts = [], tris = [], boundary = [];
+    const idx = (ix, iy) => iy * (nx + 1) + ix;
+    for (let iy = 0; iy <= ny; iy++) {
+      for (let ix = 0; ix <= nx; ix++) {
+        verts.push(x0 + (ix / nx) * width, y0 + (iy / ny) * height);
+      }
+    }
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const a = idx(ix, iy), b = idx(ix + 1, iy), c = idx(ix, iy + 1), d = idx(ix + 1, iy + 1);
+        if ((ix + iy) & 1) tris.push(a, b, d, a, d, c);
+        else tris.push(a, b, c, b, d, c);
+      }
+    }
+    for (let ix = 0; ix <= nx; ix++) boundary.push(idx(ix, 0));
+    for (let iy = 1; iy <= ny; iy++) boundary.push(idx(nx, iy));
+    for (let ix = nx - 1; ix >= 0; ix--) boundary.push(idx(ix, ny));
+    for (let iy = ny - 1; iy >= 1; iy--) boundary.push(idx(0, iy));
+    return { verts, tris, boundary, kind: 'box', width, height, nx, ny, ...opts };
+  }
+
+  function createTrapezoidMesh(cx, cy, topW, botW, height, angle = 0, nx = 4, ny = 3, opts = {}) {
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    const verts = [], tris = [], boundary = [];
+    const idx = (ix, iy) => iy * (nx + 1) + ix;
+    for (let iy = 0; iy <= ny; iy++) {
+      const ty = iy / ny;
+      const w = topW + (botW - topW) * ty;
+      const ly = (ty - 0.5) * height;
+      for (let ix = 0; ix <= nx; ix++) {
+        const lx = ((ix / nx) - 0.5) * w;
+        verts.push(cx + lx * ca - ly * sa, cy + lx * sa + ly * ca);
+      }
+    }
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const a = idx(ix, iy), b = idx(ix + 1, iy), c = idx(ix, iy + 1), d = idx(ix + 1, iy + 1);
+        if ((ix + iy) & 1) tris.push(a, b, d, a, d, c);
+        else tris.push(a, b, c, b, d, c);
+      }
+    }
+    for (let ix = 0; ix <= nx; ix++) boundary.push(idx(ix, 0));
+    for (let iy = 1; iy <= ny; iy++) boundary.push(idx(nx, iy));
+    for (let ix = nx - 1; ix >= 0; ix--) boundary.push(idx(ix, ny));
+    for (let iy = ny - 1; iy >= 1; iy--) boundary.push(idx(0, iy));
+    return { verts, tris, boundary, kind: 'trapezoid', topW, botW, height, nx, ny, ...opts };
+  }
+
+  function createWedgeMesh(cx, cy, width, height, nx = 4, ny = 3, opts = {}) {
+    const x0 = cx - width * 0.5, y0 = cy - height * 0.5;
+    const verts = [], tris = [], boundary = [];
+    const idx = (ix, iy) => iy * (nx + 1) + ix;
+    for (let iy = 0; iy <= ny; iy++) {
+      const ty = iy / ny;
+      for (let ix = 0; ix <= nx; ix++) {
+        const tx = ix / nx;
+        const localTop = y0 + height * (1 - tx) * 0.82;
+        const y = localTop + ty * (y0 + height - localTop);
+        verts.push(x0 + tx * width, y);
+      }
+    }
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const a = idx(ix, iy), b = idx(ix + 1, iy), c = idx(ix, iy + 1), d = idx(ix + 1, iy + 1);
+        if ((ix + iy) & 1) tris.push(a, b, d, a, d, c);
+        else tris.push(a, b, c, b, d, c);
+      }
+    }
+    for (let ix = 0; ix <= nx; ix++) boundary.push(idx(ix, 0));
+    for (let iy = 1; iy <= ny; iy++) boundary.push(idx(nx, iy));
+    for (let ix = nx - 1; ix >= 0; ix--) boundary.push(idx(ix, ny));
+    for (let iy = ny - 1; iy >= 1; iy--) boundary.push(idx(0, iy));
+    return { verts, tris, boundary, kind: 'wedge', width, height, nx, ny, ...opts };
   }
 
   function createContinuumWorld({
@@ -96,6 +173,7 @@
     let triStress = new Float32Array(0); // 2 per tri: [q, u]
     let triSyy = new Float32Array(0); // 1 per tri: sigma_yy for exact Love-Weber vertical load
     let nodeStress = new Float32Array(0); // 2 per node: [q, u] (area-weighted)
+    let nodePrincipal = new Float32Array(0); // 2 per node: [tension (>=0), compression (>=0)]
     let nodeWeight = new Float32Array(0);
     let nodeCount = 0, triCount = 0;
 
@@ -140,6 +218,7 @@
       triStress = growF32(triStress, newTriCount * 2);
       triSyy = growF32(triSyy, newTriCount);
       nodeStress = growF32(nodeStress, newNodeCount * 2);
+      nodePrincipal = growF32(nodePrincipal, newNodeCount * 2);
       nodeWeight = growF32(nodeWeight, newNodeCount);
 
       for (let i = 0; i < vLen; i++) {
@@ -176,7 +255,8 @@
         dmInv[triG * 4 + 1] = -d01 * invDet;
         dmInv[triG * 4 + 2] = -d10 * invDet;
         dmInv[triG * 4 + 3] = d00 * invDet;
-        const mShare = (area * density) / 3;
+        const bodyDensity = mesh.density ?? density;
+        const mShare = (area * bodyDensity) / 3;
         massAcc[i0] += mShare;
         massAcc[i1] += mShare;
         massAcc[i2] += mShare;
@@ -190,9 +270,17 @@
       const body = {
         id: bodies.length,
         kind: mesh.kind || 'mesh',
+        tag: mesh.tag || '',
+        matId: mesh.matId || 0,
+        density: mesh.density ?? density,
+        removed: false,
+        fractured: false,
+        nx: mesh.nx || 0,
+        ny: mesh.ny || 0,
         vStart, vCount: vLen,
         tStart, tCount: tLen,
         boundary,
+        boundaries: [boundary],
         radius: mesh.radius || 0,
         notchVertex: mesh.notchVertex != null ? vStart + mesh.notchVertex : -1,
         minX: 0, maxX: 0, minY: 0, maxY: 0
@@ -480,8 +568,11 @@
       if (bodies.length > 1) {
         updateBounds();
         for (let a = 0; a < bodies.length; a++) {
+          const ba = bodies[a];
+          if (ba.removed) continue;
           for (let b = a + 1; b < bodies.length; b++) {
-            const ba = bodies[a], bb = bodies[b];
+            const bb = bodies[b];
+            if (bb.removed) continue;
             if (ba.maxX < bb.minX || ba.minX > bb.maxX || ba.maxY < bb.minY || ba.minY > bb.maxY) continue;
             resolveBodyPair(ba, bb);
             resolveBodyPair(bb, ba);
@@ -494,6 +585,7 @@
 
     function computeElementStress() {
       nodeStress.fill(0);
+      nodePrincipal.fill(0);
       nodeWeight.fill(0);
       for (let t = 0; t < triCount; t++) {
         const i0 = triIdx[t * 3], i1 = triIdx[t * 3 + 1], i2 = triIdx[t * 3 + 2];
@@ -531,15 +623,25 @@
         triStress[t * 2 + 1] = u;
 
         const w = restArea[t];
+        const dev = 0.5 * Math.hypot(q, u);
+        const sig1 = meanSig + dev;
+        const sig2 = meanSig - dev;
+        const tens = sig1 > 0 ? sig1 : 0;
+        const comp = sig2 < 0 ? -sig2 : 0;
         nodeStress[i0 * 2] += q * w; nodeStress[i0 * 2 + 1] += u * w; nodeWeight[i0] += w;
         nodeStress[i1 * 2] += q * w; nodeStress[i1 * 2 + 1] += u * w; nodeWeight[i1] += w;
         nodeStress[i2 * 2] += q * w; nodeStress[i2 * 2 + 1] += u * w; nodeWeight[i2] += w;
+        nodePrincipal[i0 * 2] += tens * w; nodePrincipal[i0 * 2 + 1] += comp * w;
+        nodePrincipal[i1 * 2] += tens * w; nodePrincipal[i1 * 2 + 1] += comp * w;
+        nodePrincipal[i2 * 2] += tens * w; nodePrincipal[i2 * 2 + 1] += comp * w;
       }
       for (let i = 0; i < nodeCount; i++) {
         const w = nodeWeight[i];
         if (w > 1e-12) {
           nodeStress[i * 2] /= w;
           nodeStress[i * 2 + 1] /= w;
+          nodePrincipal[i * 2] /= w;
+          nodePrincipal[i * 2 + 1] /= w;
         }
       }
     }
@@ -640,6 +742,145 @@
     function moveGrab(gx, gy) { if (grab) { grab.x = gx; grab.y = gy; } }
     function releaseGrab() { grab = null; }
 
+    function bodyCenter(body) {
+      let sx = 0, sy = 0;
+      for (let i = body.vStart; i < body.vStart + body.vCount; i++) {
+        sx += x[i]; sy += y[i];
+      }
+      const n = Math.max(1, body.vCount);
+      return { x: sx / n, y: sy / n };
+    }
+
+    function setBodyPosition(body, targetCx, targetCy) {
+      const c = bodyCenter(body);
+      const dx = targetCx - c.x, dy = targetCy - c.y;
+      for (let i = body.vStart; i < body.vStart + body.vCount; i++) {
+        x[i] += dx; y[i] += dy;
+        px[i] = x[i]; py[i] = y[i];
+        vx[i] = 0; vy[i] = 0;
+      }
+    }
+
+    function setBodyRemoved(body, flag) {
+      body.removed = Boolean(flag);
+      for (let i = body.vStart; i < body.vStart + body.vCount; i++) {
+        if (flag) { vx[i] = 0; vy[i] = 0; }
+      }
+    }
+
+    function fractureNotchedBeam(body) {
+      if (!body || body.kind !== 'beam' || body.fractured || !body.nx || !body.ny) return false;
+      const nx = body.nx, ny = body.ny;
+      const mid = Math.round(nx / 2);
+      const v0 = body.vStart;
+      const seamCount = ny + 1;
+      const newStart = nodeCount;
+      const newNodeCount = nodeCount + seamCount;
+      const growF64 = (arr, n) => { const out = new Float64Array(n); out.set(arr); return out; };
+      const growF32 = (arr, n) => { const out = new Float32Array(n); out.set(arr); return out; };
+      const growU8 = (arr, n) => { const out = new Uint8Array(n); out.set(arr); return out; };
+
+      x = growF64(x, newNodeCount); y = growF64(y, newNodeCount);
+      px = growF64(px, newNodeCount); py = growF64(py, newNodeCount);
+      vx = growF64(vx, newNodeCount); vy = growF64(vy, newNodeCount);
+      invMass = growF64(invMass, newNodeCount);
+      pinned = growU8(pinned, newNodeCount);
+      nodeStress = growF32(nodeStress, newNodeCount * 2);
+      nodePrincipal = growF32(nodePrincipal, newNodeCount * 2);
+      nodeWeight = growF32(nodeWeight, newNodeCount);
+
+      const seamMap = new Map();
+      for (let iy = 0; iy <= ny; iy++) {
+        const oldIdx = v0 + iy * (nx + 1) + mid;
+        const dupIdx = newStart + iy;
+        seamMap.set(oldIdx, dupIdx);
+        // Slightly separate the two halves along the crack seam so fracture opens cleanly.
+        const kick = 0.014 * (0.4 + 0.6 * (iy / ny));
+        x[dupIdx] = x[oldIdx] + kick;
+        y[dupIdx] = y[oldIdx];
+        px[dupIdx] = x[dupIdx]; py[dupIdx] = y[dupIdx];
+        vx[dupIdx] = vx[oldIdx] + 0.25; vy[dupIdx] = vy[oldIdx];
+        x[oldIdx] -= kick; px[oldIdx] = x[oldIdx];
+        vx[oldIdx] -= 0.25;
+        invMass[oldIdx] *= 2;
+        invMass[dupIdx] = invMass[oldIdx];
+        pinned[dupIdx] = pinned[oldIdx];
+      }
+      // Rewire right-half triangles (columns ix >= mid) to use the duplicated seam vertices.
+      for (let iy = 0; iy < ny; iy++) {
+        for (let ix = mid; ix < nx; ix++) {
+          const cellBase = body.tStart + (iy * nx + ix) * 2;
+          for (let k = 0; k < 6; k++) {
+            const gi = triIdx[cellBase * 3 + k];
+            if (seamMap.has(gi)) triIdx[cellBase * 3 + k] = seamMap.get(gi);
+          }
+        }
+      }
+      // Build two separate closed boundary loops (left half and right half).
+      const gIdx = (ix, iy) => v0 + iy * (nx + 1) + ix;
+      const leftLoop = [];
+      for (let ix = 0; ix <= mid; ix++) leftLoop.push(gIdx(ix, 0));
+      for (let iy = 1; iy <= ny; iy++) leftLoop.push(gIdx(mid, iy));
+      for (let ix = mid - 1; ix >= 0; ix--) leftLoop.push(gIdx(ix, ny));
+      for (let iy = ny - 1; iy >= 1; iy--) leftLoop.push(gIdx(0, iy));
+
+      const rightLoop = [];
+      for (let ix = mid; ix <= nx; ix++) rightLoop.push(ix === mid ? seamMap.get(gIdx(mid, 0)) : gIdx(ix, 0));
+      for (let iy = 1; iy <= ny; iy++) rightLoop.push(gIdx(nx, iy));
+      for (let ix = nx - 1; ix >= mid; ix--) rightLoop.push(ix === mid ? seamMap.get(gIdx(mid, ny)) : gIdx(ix, ny));
+      for (let iy = ny - 1; iy >= 1; iy--) rightLoop.push(seamMap.get(gIdx(mid, iy)));
+
+      body.boundaries = [leftLoop, rightLoop];
+      body.boundary = leftLoop;
+      body.fractured = true;
+      nodeCount = newNodeCount;
+      return true;
+    }
+
+    function snapshot() {
+      return {
+        nodeCount,
+        x: new Float64Array(x.subarray(0, nodeCount)),
+        y: new Float64Array(y.subarray(0, nodeCount)),
+        vx: new Float64Array(vx.subarray(0, nodeCount)),
+        vy: new Float64Array(vy.subarray(0, nodeCount)),
+        invMass: new Float64Array(invMass.subarray(0, nodeCount)),
+        triIdx: new Int32Array(triIdx),
+        supports: supports.map(s => ({ ...s })),
+        bodies: bodies.map(b => ({
+          removed: b.removed,
+          fractured: b.fractured,
+          boundary: b.boundary.slice(),
+          boundaries: b.boundaries.map(loop => loop.slice())
+        }))
+      };
+    }
+
+    function restore(snap) {
+      if (!snap) return;
+      nodeCount = snap.nodeCount;
+      x = new Float64Array(snap.x);
+      y = new Float64Array(snap.y);
+      px = new Float64Array(snap.x);
+      py = new Float64Array(snap.y);
+      vx = new Float64Array(snap.vx);
+      vy = new Float64Array(snap.vy);
+      invMass = new Float64Array(snap.invMass);
+      pinned = new Uint8Array(nodeCount);
+      nodeStress = new Float32Array(nodeCount * 2);
+      nodePrincipal = new Float32Array(nodeCount * 2);
+      nodeWeight = new Float32Array(nodeCount);
+      triIdx.set(snap.triIdx);
+      supports = snap.supports.map(s => ({ ...s }));
+      for (let i = 0; i < bodies.length && i < snap.bodies.length; i++) {
+        bodies[i].removed = snap.bodies[i].removed;
+        bodies[i].fractured = snap.bodies[i].fractured;
+        bodies[i].boundary = snap.bodies[i].boundary.slice();
+        bodies[i].boundaries = snap.bodies[i].boundaries.map(loop => loop.slice());
+      }
+      computeElementStress();
+    }
+
     function bodyCenterStress(body) {
       // Center node is vStart for disc meshes
       const i = body.vStart;
@@ -651,9 +892,11 @@
       addBody, step, computeElementStress, updateMaterial,
       setPlate, setSupports, setIndenter, setGravity,
       setGrab, moveGrab, releaseGrab, bodyCenterStress,
+      bodyCenter, setBodyPosition, setBodyRemoved, fractureNotchedBeam, snapshot, restore,
       get x() { return x; }, get y() { return y; },
       get triIdx() { return triIdx; }, get triStress() { return triStress; },
-      get nodeStress() { return nodeStress; }, get bodies() { return bodies; },
+      get nodeStress() { return nodeStress; }, get nodePrincipal() { return nodePrincipal; },
+      get bodies() { return bodies; },
       get nodeCount() { return nodeCount; }, get triCount() { return triCount; },
       get dofCount() { return nodeCount * 2; },
       get plateY() { return plateY; }, get plateActive() { return plateActive; },
@@ -664,7 +907,9 @@
     };
   }
 
-  const continuum = { createDiscMesh, createNotchedBeamMesh, createContinuumWorld };
+  const continuum = {
+    createDiscMesh, createNotchedBeamMesh, createBoxMesh, createTrapezoidMesh, createWedgeMesh, createContinuumWorld
+  };
   if (typeof module === 'object') module.exports = continuum;
   else root.forceContinuum = continuum;
 })(globalThis);

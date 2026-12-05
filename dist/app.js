@@ -120,6 +120,7 @@ const stackPrevLiftedByLevel = new Map();
 let stackLiftedThisRun = new Set();
 let stackMoveSeq = [];
 let stackPendingPlace = null;
+let continuumSession = null;
 let stackPrevLiftedIds = new Set();
 let stackStrainedIds = new Set();
 let maxArchTension = 0, maxStrainedX = 6, lastTensionAt = -Infinity;
@@ -199,6 +200,7 @@ function buildShareArtifact(level, tier, score, moves) {
   const scoreStr = level.goal.type === 'height' ? `+${Number(score).toFixed(1)} discs`
     : level.goal.type === 'excavate' ? `${Math.round(score)} carved (0 drops)`
     : level.goal.type === 'unclog' ? `unclogged in ${Math.round(score)} ${Math.round(score) === 1 ? 'pull' : 'pulls'}`
+    : level.goal.type === 'span' ? `${Number(score).toFixed(1)}u clear span`
     : `${Math.round(moves)} moves`;
   const url = new URL(isPuzzlesHost ? PUZZLES_ORIGIN + '/' : location.href);
   url.searchParams.delete('stack');
@@ -242,6 +244,7 @@ function formatGlobalScore(lv, val) {
   if (lv.goal.type === 'height') return `+${Number(val).toFixed(1)}`;
   if (lv.goal.type === 'excavate') return `${Math.round(val)}`;
   if (lv.goal.type === 'unclog') return `${Math.round(val)}p`;
+  if (lv.goal.type === 'span') return `${Number(val).toFixed(1)}u`;
   return `${Math.round(val)}m`;
 }
 function checkWorldRecord(level, score) {
@@ -400,6 +403,7 @@ function puzzleGoalTag(level) {
   if (g.type === 'height') return `+${g.bronze.toFixed(1)} · +${g.silver.toFixed(1)} · +${g.gold.toFixed(1)}`;
   if (g.type === 'excavate') return `${g.bronze} · ${g.silver} · ${g.gold} discs`;
   if (g.type === 'unclog') return `Unclog · ≤${g.silver} · ${g.gold} pull`;
+  if (g.type === 'span') return `${g.bronze.toFixed(1)}u · ${g.silver.toFixed(1)}u · ${g.gold.toFixed(1)}u span`;
   return `Free · ≤${g.silver} · ≤${g.gold} moves`;
 }
 
@@ -447,7 +451,8 @@ function syncHandUi() {
 }
 
 function syncUndoButton() {
-  if (undoButton) undoButton.disabled = !stackGame || !stackUndoHistory.length || stackPlacing;
+  const hasUndo = continuumSession ? continuumSession.undoCount > 0 : stackUndoHistory.length > 0;
+  if (undoButton) undoButton.disabled = !stackGame || !hasUndo || stackPlacing;
 }
 
 function pushStackUndo() {
@@ -478,6 +483,18 @@ function pushStackUndo() {
 }
 
 function undoStackMove() {
+  if (continuumSession) {
+    if (!continuumSession.undo()) return;
+    if (stackRound) stackRound.collapsed = false;
+    stage.classList.remove('is-collapsed');
+    resetButton.textContent = 'Restart';
+    showStackAction(null);
+    stackHelp.textContent = '';
+    audio?.detent?.(45);
+    vibrate(6);
+    requestFrame(true);
+    return;
+  }
   if (!stackGame || !stackRound || !stackUndoHistory.length || stackPlacing) return;
   const snap = stackUndoHistory.pop();
   if (stackMoveSeq.length) stackMoveSeq.pop();
@@ -827,7 +844,8 @@ function renderLevelsTree() {
   branches.append(
     makeBranch('Carve & Unclog', ['hollow', 'rescue', 'silo']),
     makeBranch('Spans & Scale', ['overhang', 'bridges', 'boulders']),
-    makeBranch('Forces & Optics', ['ballast', 'tripod', 'squeeze', 'blindspot'])
+    makeBranch('Forces & Optics', ['ballast', 'tripod', 'squeeze', 'blindspot']),
+    makeBranch('Masonry & Continuum', ['lintel'])
   );
   const c2 = makeSvgConnector('merge', [
     levelMedal('silo') >= 1 || levelMedal('rescue') >= 1,
@@ -1357,6 +1375,91 @@ function resetStackRound() {
   }
   stackPrevLiftedIds = currentPuzzle ? (stackPrevLiftedByLevel.get(currentPuzzle.id) || new Set()) : new Set();
   stackRound = undefined;
+  continuumSession = null;
+  if (stackGame && currentPuzzle?.engine === 'continuum' && typeof forceContinuumPuzzles !== 'undefined') {
+    stackRound = { start: 0, best: 0, diameter: 1, initial: 1, removed: 0, placed: 0, targetRescued: false, collapsed: false, cleared: false, medal: 0 };
+    continuumSession = forceContinuumPuzzles.createContinuumPuzzleSession(currentPuzzle, {
+      onStressCreak: (t, pan) => audio?.stressCreak?.(t, pan),
+      onDetent: lvl => audio?.detent?.(lvl),
+      onLift: (wx, heavy) => audio?.lift?.(panAt(wx), heavy),
+      onClink: str => audio?.clink?.(str),
+      onUndoChange: () => syncUndoButton(),
+      onFracture: info => {
+        if (!stackRound) return;
+        stackRound.collapsed = true;
+        audio?.glassCrack?.(0);
+        vibrate(28);
+        stackHelp.textContent = info.reason === 'hogging_tension'
+          ? 'Top fiber snapped in hogging tension! Undo to balance the counterweights.'
+          : 'V-notch snapped in tension! Undo and drop brass counterweights on the ends.';
+        resetButton.textContent = 'Play again';
+        showStackAction('collapse');
+        telemetry?.track('collapse', {
+          level: currentPuzzle.id,
+          attempt: puzzleAttemptCount.get(currentPuzzle.id) || 1,
+          reason: info.reason,
+          score: info.span,
+          moves: continuumSession?.moveCount || 0,
+          durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
+          meta: { seq: info.seq, cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs }
+        });
+        requestFrame(true);
+      },
+      onStableSpan: (span, info) => {
+        if (!currentPuzzle || !stackRound || stackRound.collapsed) return;
+        const id = currentPuzzle.id;
+        const prevRec = puzzleRecords[id] || 0;
+        const isRecord = span > prevRec + 0.02;
+        if (isRecord) {
+          puzzleRecords[id] = span;
+          savePuzzleRecords();
+        }
+        const tier = puzzleCatalog.medalFor(currentPuzzle, span);
+        const isWr = checkWorldRecord(currentPuzzle, span);
+        if (tier > stackRound.medal) {
+          stackRound.medal = tier;
+          stackRound.cleared = true;
+          savePuzzleMedal(id, tier);
+          renderLevelsTree();
+          audio?.chime?.(isWr ? 4 : tier);
+          vibrate(tier >= 3 ? 18 : 12);
+          stackMedalSweep = { tier, start: performance.now() };
+          const name = puzzleCatalog.MEDAL_NAMES[tier];
+          const next = puzzleCatalog.nextMedalTarget(currentPuzzle, tier);
+          stackHelp.textContent = isWr
+            ? `★ New World Record! ${span.toFixed(1)}u span (${name})`
+            : next ? `${name} banked (${span.toFixed(1)}u) — push for ${next.name} (${next.value.toFixed(1)}u)!`
+            : `${name} mastered (${span.toFixed(1)}u span)!`;
+          showStackAction('medal');
+          telemetry?.track('medal', {
+            level: id,
+            attempt: puzzleAttemptCount.get(id) || 1,
+            tier,
+            score: span,
+            moves: continuumSession?.moveCount || 0,
+            durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
+            silhouette: info.silhouette,
+            meta: { cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs }
+          });
+        } else if (isRecord || isWr) {
+          audio?.chime?.(isWr ? 4 : 3);
+          stackHelp.textContent = isWr ? `★ New World Record! ${span.toFixed(1)}u span` : `New record! ${span.toFixed(1)}u span`;
+          telemetry?.track('record', {
+            level: id,
+            attempt: puzzleAttemptCount.get(id) || 1,
+            score: span,
+            moves: continuumSession?.moveCount || 0,
+            durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
+            silhouette: info.silhouette,
+            meta: { cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs }
+          });
+        }
+        requestFrame(true);
+      }
+    });
+    stackHelp.textContent = '';
+    syncUndoButton();
+  }
   stackFirstMoveSent = false;
   stackRoundStartedAt = performance.now();
   const lvlId = currentPuzzle?.id || 'vault';
@@ -2478,6 +2581,27 @@ function trayIsMoving() {
 
 function render(now) {
   scheduled = false;
+  if (continuumSession && scale) {
+    continuumSession.step();
+    const deg = Number(filterAngle?.value ?? 90);
+    const polarBlend = Math.min(1, Math.abs(deg - 90) / 35);
+    const cScene = {
+      left: -offsetX / scaleX,
+      right: (board.width - offsetX) / scaleX,
+      top: -offsetY / scale,
+      floor: (board.height - offsetY) / scale,
+      fractureLimit: continuumSession.fractureLimit,
+      polarBlend
+    };
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, board.width, board.height);
+    if (renderGpuOptics?.renderContinuum) {
+      renderGpuOptics.renderContinuum(continuumSession.world, filters, scaleX, scale, offsetX, offsetY, 1, cScene);
+    }
+    continuumSession.drawOverlay(ctx, scaleX, scale, offsetX, offsetY, currentPuzzle?.goal);
+    requestFrame(true);
+    return;
+  }
   if (lastFrame) frameInterval += .15 * (Math.min(100, now - lastFrame) - frameInterval);
   const elapsed = lastFrame ? Math.min(.1, (now - lastFrame) / 1000) : 1 / 60;
   lastFrame = now;
@@ -3317,6 +3441,15 @@ board.addEventListener('pointerdown', event => {
   quietTicks = 0;
   const point = boardPoint(event);
   if (stackGame) {
+    if (continuumSession) {
+      if (continuumSession.onPointerDown(point, event.pointerType)) {
+        gesture = { mode: 'continuum', pointer: event.pointerId, x: event.clientX, y: event.clientY, pointerType: event.pointerType };
+        board.setPointerCapture(event.pointerId);
+        board.style.cursor = 'grabbing';
+        requestFrame(true);
+      }
+      return;
+    }
     if (!stackRound || stackRound.collapsed || stackPlacing) return;
     const rackIdx = canPlaceInPuzzle() && stackHand.length ? pickRackSlot(point) : -1;
     if (rackIdx >= 0 && rackIdx < stackHand.length) {
@@ -3429,6 +3562,11 @@ board.addEventListener('contextmenu', event => {
 
 board.addEventListener('pointermove', event => {
   if (gesture?.pointer === event.pointerId) {
+    if (gesture.mode === 'continuum' && continuumSession) {
+      continuumSession.onPointerMove(boardPoint(event));
+      requestFrame(true);
+      return;
+    }
     trackPointer(event);
     if (gesture.mode === 'stack') {
       stackHoverPoint = boardPoint(event);
@@ -3475,6 +3613,13 @@ function inStackDropZone(point, r, right) {
 
 function endPointer(event) {
   if (gesture?.pointer !== event.pointerId) return;
+  if (gesture.mode === 'continuum' && continuumSession) {
+    continuumSession.onPointerUp();
+    board.style.cursor = 'default';
+    gesture = null;
+    requestFrame(true);
+    return;
+  }
   if (event.type === 'pointerup') {
     trackPointer(event);
     if (gesture.mode === 'stack' && !stackRound.collapsed) {

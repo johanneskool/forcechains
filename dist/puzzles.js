@@ -182,6 +182,24 @@
       }
     },
     {
+      id: 'lintel',
+      num: 13,
+      title: 'The Cracked Lintel',
+      branch: 'masonry',
+      engine: 'continuum',
+      parents: ['vault'],
+      next: 'cathedral',
+      goal: { type: 'span', bronze: 3.0, silver: 3.6, gold: 4.6 },
+      prompt: 'Slide the brass supports wider without snapping the V-notch. Drop brass counterweights on the ends to rechannel tension!',
+      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true, fractureLimit: 11.5 },
+      setup(api, { left, floor, centeredOpening }) {
+        const innerR = 11.33 - .46;
+        hexAdd(api, left, floor, 20, 6, .7284);
+        api.step(225);
+        api.releaseFloor(...centeredOpening(innerR, .50));
+      }
+    },
+    {
       id: 'tripod',
       num: 8,
       title: 'The Pin Tripod',
