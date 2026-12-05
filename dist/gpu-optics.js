@@ -451,6 +451,7 @@ ${atlasSample}
     const minRow = minSlot >> 4, maxRow = maxSlot >> 4;
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, minRow, loadTexWidth, maxRow - minRow + 1,
       gl.RGBA, gl.FLOAT, diskLoads, minRow * loadTexWidth * 4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, instances, 0, count * 7);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -614,6 +615,7 @@ ${atlasSample}
           const uploadRows = Math.ceil(packedRows / loadRowsPerTile);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, loadTexWidth, uploadRows, gl.RGBA, gl.FLOAT, diskLoads);
         }
+        gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, instances, 0, slot * 7);
         gl.drawArraysInstanced(gl.TRIANGLE_FAN, 0, 8, slot);
       }
@@ -732,6 +734,8 @@ ${atlasSample}
       gl.useProgram(cProg);
       gl.uniform1i(gl.getUniformLocation(cProg, 'backdropTexture'), 3);
       gl.uniform1i(gl.getUniformLocation(cProg, 'michelLevyLUT'), 2);
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
       continuum = {
         prog: cProg, vao: cVao, vbo: cVbo,
         verts: new Float32Array(4096 * 7),

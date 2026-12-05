@@ -1412,14 +1412,15 @@ function resetStackRound() {
         const isRecord = span > prevRec + 0.02;
         if (isRecord) {
           puzzleRecords[id] = span;
-          savePuzzleRecords();
+          savePuzzleProgress();
         }
         const tier = puzzleCatalog.medalFor(currentPuzzle, span);
         const isWr = checkWorldRecord(currentPuzzle, span);
         if (tier > stackRound.medal) {
           stackRound.medal = tier;
           stackRound.cleared = true;
-          savePuzzleMedal(id, tier);
+          if (tier > (puzzleMedals[id] || 0)) puzzleMedals[id] = tier;
+          savePuzzleProgress();
           renderLevelsTree();
           audio?.chime?.(isWr ? 4 : tier);
           vibrate(tier >= 3 ? 18 : 12);
