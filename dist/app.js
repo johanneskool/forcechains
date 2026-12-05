@@ -76,27 +76,42 @@ const controlsMenu = document.querySelector('#controls-menu');
 const readout = document.querySelector('.readout');
 const topTools = document.querySelector('.top-tools');
 const sideArchLayout = { top: -11, right: chamber.right, target: Math.min(320, defaultDiscs) };
-let archLayout = stackGame ? forceModel.stackLayout : sideArchLayout;
+const puzzleCatalog = typeof forcePuzzles !== 'undefined' ? forcePuzzles : null;
+let currentPuzzle = stackGame && puzzleCatalog ? puzzleCatalog.getLevel(query.get('level')) : null;
+let archLayout = stackGame ? (currentPuzzle?.layout ?? forceModel.stackLayout) : sideArchLayout;
+const levelsButton = document.querySelector('#levels-button');
+const levelsMenu = document.querySelector('#levels-menu');
+const levelsTree = document.querySelector('#levels-tree');
+const levelsProgress = document.querySelector('#levels-progress');
+const levelsClose = document.querySelector('#levels-close');
+const stackAction = document.querySelector('#stack-action');
 const stackStats = document.querySelector('#stack-stats');
 const stackHelp = document.querySelector('#stack-help');
 const stackBudget = document.querySelector('#stack-budget');
+const stackGoalWrap = document.querySelector('#stack-goal-wrap');
+const stackGoalOutput = document.querySelector('#stack-goal');
 const stackHeight = document.querySelector('#stack-height');
 const stackRecordWrap = document.querySelector('#stack-record-wrap');
 const stackRecordOutput = document.querySelector('#stack-record');
-const stackRadii = [];
+const stackHand = [];
 let stackRound, stackPlacing = false, stackScorePending = false;
 let stackHoverPoint = null, stackHoverDisk = null, stackLastRemoved = null, stackCollapseMark = null;
 let stackCelebrateTimer = null;
-let stackRecord = 0;
+const clearedPuzzles = new Set();
+let puzzleRecords = {};
 try {
-  const saved = Number(localStorage.getItem('force-chains-stack-record'));
-  if (Number.isFinite(saved) && saved > 0) stackRecord = saved;
+  const savedCleared = JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
+  if (Array.isArray(savedCleared)) for (const id of savedCleared) clearedPuzzles.add(id);
+  const savedRecs = JSON.parse(localStorage.getItem('force-chains-puzzle-records') || '{}');
+  if (savedRecs && typeof savedRecs === 'object') puzzleRecords = savedRecs;
+  const legacyRec = Number(localStorage.getItem('force-chains-stack-record'));
+  if (Number.isFinite(legacyRec) && legacyRec > 0 && !(puzzleRecords.vault > legacyRec)) puzzleRecords.vault = legacyRec;
 } catch { /* Storage is optional. */ }
-const stackInstructions = 'Tap a disc to take it. Tap or drag above the pile to place it.';
+const stackInstructions = 'Drag a disc onto the top, or tap to take and tap above to place.';
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
 let archJamTick = null, archOpenAfter = 0, archTimer;
-let archGate = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
+let archGate = null, archGate2 = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
 let lastPistonPosition = Infinity, lastDrainOpening = -1;
 try {
   hint.classList.toggle('dismissed', localStorage.getItem('force-chains-hint') === 'seen');
@@ -186,102 +201,283 @@ function chamberInnerRight() {
   return trayRight;
 }
 
-function updateStackRecordUi() {
-  if (!stackRecordWrap || !stackRecordOutput) return;
-  stackRecordWrap.hidden = !(stackRecord > .05);
-  stackRecordOutput.value = `+${stackRecord.toFixed(1)}`;
+function puzzleGoalTag(level) {
+  if (!level) return '';
+  const g = level.goal;
+  if (g.type === 'height') return `Reach +${g.target.toFixed(1)}`;
+  if (g.type === 'excavate') return `Remove ${g.target}`;
+  return 'Free golden disc';
 }
 
-function flashStackStats() {
+function currentPuzzleRecord() {
+  return Number(puzzleRecords[currentPuzzle?.id || 'vault']) || 0;
+}
+
+function savePuzzleProgress() {
+  try {
+    localStorage.setItem('force-chains-puzzles-cleared', JSON.stringify([...clearedPuzzles]));
+    localStorage.setItem('force-chains-puzzle-records', JSON.stringify(puzzleRecords));
+  } catch { /* Storage is optional. */ }
+}
+
+function updateStackRecordUi() {
+  if (!stackRecordWrap || !stackRecordOutput) return;
+  const rec = currentPuzzleRecord();
+  const isHeight = !currentPuzzle || currentPuzzle.goal.type === 'height';
+  stackRecordWrap.hidden = !isHeight || !(rec > .05);
+  stackRecordOutput.value = `+${rec.toFixed(1)}`;
+}
+
+function updateStackGoalUi() {
+  if (!stackGoalWrap || !stackGoalOutput) return;
+  if (!currentPuzzle) { stackGoalWrap.hidden = true; return; }
+  stackGoalWrap.hidden = false;
+  const g = currentPuzzle.goal;
+  if (g.type === 'height') {
+    stackGoalOutput.value = `+${g.target.toFixed(1)}`;
+  } else if (g.type === 'excavate') {
+    const done = stackRound?.removed ?? 0;
+    stackGoalOutput.value = `${Math.min(done, g.target)}/${g.target}`;
+  } else {
+    stackGoalOutput.value = stackRound?.cleared ? 'Freed' : 'Unload & pull';
+  }
+}
+
+function nextRecommendedPuzzle() {
+  if (!puzzleCatalog) return null;
+  if (currentPuzzle?.next && !clearedPuzzles.has(currentPuzzle.next)) return puzzleCatalog.getLevel(currentPuzzle.next);
+  if (currentPuzzle?.next) return puzzleCatalog.getLevel(currentPuzzle.next);
+  return puzzleCatalog.levels.find(l => !clearedPuzzles.has(l.id)) || null;
+}
+
+function showStackAction(kind) {
+  if (!stackAction) return;
+  if (!kind) { stackAction.hidden = true; stackAction.replaceChildren(); return; }
+  stackAction.hidden = false;
+  const makeBtn = (label, cls, fn) => Object.assign(document.createElement('button'), {
+    type: 'button', className: cls, textContent: label, onclick: fn
+  });
+  if (kind === 'collapse') {
+    stackAction.replaceChildren(
+      makeBtn('Try again', 'action-primary', () => reset()),
+      makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.())
+    );
+  } else if (kind === 'clear') {
+    const next = nextRecommendedPuzzle();
+    const btns = [];
+    if (next && next.id !== currentPuzzle?.id) {
+      btns.push(makeBtn(`Next: ${next.title} →`, 'action-win', () => selectPuzzle(next.id)));
+    }
+    btns.push(makeBtn('Keep going', 'action-secondary', () => showStackAction(null)));
+    btns.push(makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.()));
+    stackAction.replaceChildren(...btns);
+  }
+}
+
+function renderLevelsTree() {
+  if (!stackGame || !puzzleCatalog || !levelsTree) return;
+  if (levelsButton && currentPuzzle) {
+    levelsButton.hidden = false;
+    const mark = clearedPuzzles.has(currentPuzzle.id) ? '✓ ' : '';
+    levelsButton.textContent = `${mark}${currentPuzzle.num}/${puzzleCatalog.levels.length} · ${currentPuzzle.title}`;
+  }
+  if (levelsProgress) {
+    levelsProgress.textContent = `${clearedPuzzles.size} of ${puzzleCatalog.levels.length} cleared · pick any branch`;
+  }
+  const makeNode = id => {
+    const lv = puzzleCatalog.getLevel(id);
+    const cleared = clearedPuzzles.has(id);
+    const active = currentPuzzle?.id === id;
+    const parentsOk = !lv.parents.length || lv.parents.some(p => clearedPuzzles.has(p));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'level-node' + (active ? ' active' : '') + (cleared ? ' cleared' : '') + (parentsOk && !cleared ? ' recommended' : '');
+    btn.dataset.level = id;
+    btn.innerHTML = `<span class="node-num">${cleared ? '✓' : lv.num}</span>` +
+      `<span class="node-meta"><span class="node-name">${lv.title}</span><span class="node-goal">${puzzleGoalTag(lv)}</span></span>` +
+      `<span class="node-badge">${cleared ? '✓' : active ? '●' : ''}</span>`;
+    btn.onclick = () => selectPuzzle(id);
+    return btn;
+  };
+  const makeBranch = (title, ids) => {
+    const col = document.createElement('div');
+    col.className = 'tree-branch';
+    const h = document.createElement('div');
+    h.className = 'branch-title';
+    h.textContent = title;
+    col.append(h);
+    ids.forEach((id, i) => {
+      if (i > 0) {
+        const arrow = document.createElement('div');
+        arrow.className = 'tree-connector';
+        arrow.textContent = '↓';
+        col.append(arrow);
+      }
+      col.append(makeNode(id));
+    });
+    return col;
+  };
+  const rootRow = document.createElement('div');
+  rootRow.className = 'tree-row-center';
+  rootRow.append(makeNode('vault'));
+  const c1 = document.createElement('div'); c1.className = 'tree-connector'; c1.textContent = '↙   ↓   ↘';
+  const branches = document.createElement('div');
+  branches.className = 'tree-branches';
+  branches.append(
+    makeBranch('Carve & Rescue', ['hollow', 'rescue']),
+    makeBranch('Spans & Scale', ['overhang', 'bridges', 'boulders']),
+    makeBranch('Forces & Anchors', ['ballast', 'tripod', 'squeeze'])
+  );
+  const c2 = document.createElement('div'); c2.className = 'tree-connector'; c2.textContent = '↘   ↓   ↙';
+  const capRow = document.createElement('div');
+  capRow.className = 'tree-row-center';
+  capRow.append(makeNode('cathedral'));
+  levelsTree.replaceChildren(rootRow, c1, branches, c2, capRow);
+}
+
+function selectPuzzle(id) {
+  if (!puzzleCatalog) return;
+  currentPuzzle = puzzleCatalog.getLevel(id);
+  const url = new URL(location.href);
+  url.searchParams.set('stack', '1');
+  if (currentPuzzle.id === 'vault') url.searchParams.delete('level');
+  else url.searchParams.set('level', currentPuzzle.id);
+  history.replaceState(null, '', url);
+  levelsMenu?.hidePopover?.();
+  reset();
+}
+
+function flashStackStats(cleared = false) {
   if (!stackStats) return;
-  stackStats.classList.add('celebrate');
+  const cls = cleared ? 'cleared' : 'celebrate';
+  stackStats.classList.add(cls);
   clearTimeout(stackCelebrateTimer);
-  stackCelebrateTimer = setTimeout(() => stackStats.classList.remove('celebrate'), 900);
+  stackCelebrateTimer = setTimeout(() => stackStats.classList.remove('celebrate', 'cleared'), 1100);
 }
 
 function finishStackPlacement(accepted) {
   stackPlacing = false;
   if (accepted) {
-    stackRadii.shift();
+    stackHand.shift();
     stackScorePending = true;
-    stackBudget.value = stackRadii.length;
+    stackBudget.value = stackHand.length;
     stackHelp.textContent = 'Settling…';
     audio?.clink(.26);
   } else {
-    stackHelp.textContent = 'Tap empty space above the pile.';
+    stackHelp.textContent = 'Drag or tap open space above the pile.';
   }
+  requestFrame();
+}
+
+function completeCurrentPuzzle() {
+  if (!stackRound || stackRound.cleared || !currentPuzzle) return;
+  stackRound.cleared = true;
+  clearedPuzzles.add(currentPuzzle.id);
+  savePuzzleProgress();
+  renderLevelsTree();
+  updateStackGoalUi();
+  audio?.chime?.(true);
+  vibrate(14);
+  flashStackStats(true);
+  stackHelp.textContent = `${currentPuzzle.title} cleared!`;
+  showStackAction('clear');
   requestFrame();
 }
 
 function updateStackRound() {
   archGate = experiment.stackGate;
+  archGate2 = experiment.stackGate2 ?? null;
   if (!archGate) return;
   floorOpenedAt = -Infinity;
   if (stackRound?.collapsed) return;
   let top = chamber.floor;
   let count = 0, diameterSum = 0;
   for (const disk of experiment.disks) {
-    if (disk.hidden) continue;
+    if (disk.hidden || disk.pinned) continue;
     top = Math.min(top, disk.body.getPosition().y - disk.radius);
     diameterSum += disk.radius * 2;
     count++;
   }
   if (!stackRound) {
     if (!count) return;
-    stackRound = { start: top, best: top, diameter: diameterSum / count, initial: count, collapsed: false };
-    stackHelp.textContent = stackInstructions;
+    const diam = currentPuzzle?.layout.scoreDiameter ?? (diameterSum / count);
+    stackRound = {
+      start: top, best: top, diameter: diam, initial: count,
+      removed: 0, targetRescued: false, collapsed: false, cleared: false
+    };
+    stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
     updateStackRecordUi();
+    updateStackGoalUi();
+    renderLevelsTree();
     requestFrame();
     return;
   }
   if (stackPlacing) return;
-  if (stackRound.initial - (count + stackRadii.length) >= Math.max(4, Math.ceil(stackRound.initial * .05))) {
+  const dropped = stackRound.initial - (count + stackHand.length);
+  const maxAllowedDrop = Math.max(3, Math.ceil(stackRound.initial * .05));
+  if (dropped >= maxAllowedDrop) {
     stackRound.collapsed = true;
     audio?.collapse?.();
     vibrate(24);
-    const reached = stackRound.best < stackRound.start
-      ? `Reached +${((stackRound.start - stackRound.best) / stackRound.diameter).toFixed(1)} — ` : '';
+    const prefix = stackRound.best < stackRound.start
+      ? `Reached +${((stackRound.start - stackRound.best) / stackRound.diameter).toFixed(1)} — `
+      : 'Arch collapsed — ';
     if (stackLastRemoved) {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
-      stackHelp.textContent = reached + (stackLastRemoved.wasKeystone
+      stackHelp.textContent = prefix + (stackLastRemoved.wasKeystone
         ? 'you pulled a load-bearing keystone!'
         : 'the arch shifted under load.');
     } else {
-      stackHelp.textContent = reached ? `${reached}arch collapsed.` : 'Arch collapsed.';
+      stackHelp.textContent = stackRound.best < stackRound.start ? `${prefix}arch collapsed.` : 'Arch collapsed.';
     }
     resetButton.textContent = 'Play again';
+    showStackAction('collapse');
     requestFrame();
     return;
   }
-  if (stackScorePending && !simulationMoving()) {
+  const settled = !simulationMoving();
+  if (settled && currentPuzzle && !stackRound.cleared) {
+    const g = currentPuzzle.goal;
+    if (g.type === 'excavate' && stackRound.removed >= g.target) {
+      completeCurrentPuzzle();
+    } else if (g.type === 'rescue' && stackRound.targetRescued) {
+      completeCurrentPuzzle();
+    }
+  }
+  if (stackScorePending && settled) {
     stackScorePending = false;
+    const delta = (stackRound.start - top) / stackRound.diameter;
     if (top < stackRound.best - .02) {
       stackRound.best = top;
-      const delta = (stackRound.start - top) / stackRound.diameter;
       stackHeight.value = `+${delta.toFixed(1)} discs`;
-      const isRecord = delta > stackRecord + .05;
+      const id = currentPuzzle?.id || 'vault';
+      const isRecord = delta > currentPuzzleRecord() + .05;
       if (isRecord) {
-        stackRecord = delta;
-        try { localStorage.setItem('force-chains-stack-record', delta.toFixed(2)); } catch { /* Storage is optional. */ }
+        puzzleRecords[id] = Number(delta.toFixed(2));
+        savePuzzleProgress();
         updateStackRecordUi();
       }
-      stackHelp.textContent = isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
-      audio?.chime?.(isRecord);
-      flashStackStats();
-      requestFrame();
-    } else {
-      stackHelp.textContent = stackInstructions;
+      if (currentPuzzle?.goal.type === 'height' && !stackRound.cleared && delta >= currentPuzzle.goal.target - .02) {
+        completeCurrentPuzzle();
+      } else {
+        stackHelp.textContent = isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
+        audio?.chime?.(isRecord);
+        flashStackStats(false);
+        requestFrame();
+      }
+    } else if (!stackRound.cleared) {
+      stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
     }
   }
 }
 
 function placeStackDisc(point) {
-  if (!stackRadii.length || stackPlacing) return;
-  const radius = stackRadii[0];
+  if (!stackHand.length || stackPlacing) return;
+  const item = stackHand[0];
   stackPlacing = true;
-  if (experiment.threaded) experiment.placeOnStack(point.x, point.y, radius);
+  if (experiment.threaded) experiment.placeOnStack(point.x, point.y, item.radius, item.density);
   else {
-    const disk = experiment.placeOnStack(point.x, point.y, radius);
+    const disk = experiment.placeOnStack(point.x, point.y, item.radius, item.density);
     finishStackPlacement(Boolean(disk));
     if (disk) { quietTicks = 0; framesLeft = 420; }
   }
@@ -375,7 +571,7 @@ function simulationMoving() {
 
 function overlaysMoving() {
   const position = experiment.piston.getPosition()[pusherAxis];
-  return !gpuScene || (waterfall ? experiment.drainOpening !== lastDrainOpening
+  return !gpuScene || stackGame || (waterfall ? experiment.drainOpening !== lastDrainOpening
     : Math.abs(position - lastPistonPosition) > 1e-4) || pathsEnabled || keystoneEnabled ||
     Boolean(floating.length || selectedDiscs.size || stackHoverPoint || stackHoverDisk ||
       (selected && (gesture?.mode !== 'push' || !gesture.moved)));
@@ -445,24 +641,28 @@ function resetStackRound() {
   stackRound = undefined;
   stackPlacing = stackScorePending = false;
   stackHoverPoint = stackHoverDisk = stackLastRemoved = stackCollapseMark = null;
-  stackRadii.length = 0;
+  stackHand.length = 0;
   stackBudget.value = 0;
   stackHeight.value = '+0.0 discs';
   stackHelp.textContent = 'Setting the arch…';
   resetButton.textContent = 'Restart';
+  showStackAction(null);
   updateStackRecordUi();
+  updateStackGoalUi();
+  renderLevelsTree();
 }
 
 function reset(demo = false) {
   showingArchDemo = demo || stackGame;
   const topArch = demo && pusherAxis === 'y';
-  archLayout = stackGame ? forceModel.stackLayout : topArch ? forceModel.topArchLayout : sideArchLayout;
+  archLayout = stackGame ? (currentPuzzle?.layout ?? forceModel.stackLayout) : topArch ? forceModel.topArchLayout : sideArchLayout;
   if (stackGame) resetStackRound();
   hasSnapshot = false;
   directVise = false;
   if (gesture && board.hasPointerCapture(gesture.pointer)) board.releasePointerCapture(gesture.pointer);
   cancelArchOpening();
   archGate = null;
+  archGate2 = null;
   archPulled = 0;
   localTick = 0;
   floorOpenedAt = null;
@@ -473,7 +673,7 @@ function reset(demo = false) {
   resize(true);
   experiment?.dispose?.();
   meterStart = undefined;
-  const target = showingArchDemo ? archLayout.target : targetDiscs;
+  const target = showingArchDemo ? (archLayout.target || 32) : targetDiscs;
   const neededCapacity = Math.ceil(Math.max(maxDiscs, target + 40) / 16) * 16;
   if (neededCapacity > trayCapacity) {
     renderGpuOptics?.dispose?.();
@@ -486,7 +686,7 @@ function reset(demo = false) {
   }
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled || stackGame, bidisperse, timeStep: physicsTimeStep,
-    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame };
+    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null };
   const makeFallback = () => {
     experiment = forceCircleExperiment.createCircleExperiment(options);
     experiment.setPaths(pathsEnabled || keystoneEnabled || stackGame);
@@ -685,24 +885,43 @@ function drawShutter(now, jawWidth) {
   roundedRect(chamber.left - jawWidth, chamber.floor - .01, jawWidth + .06, lip + .04, .03, '#2d322b', '#696f62');
   const rightRailW = stackGame ? jawWidth + .06 : housingRight - innerRight + .06;
   roundedRect(innerRight - .06, chamber.floor - .01, rightRailW, lip + .04, .03, '#2d322b', '#696f62');
-  if (archGate) {
+  if (archGate && archGate2) {
+    // Twin-span viaduct: left abutment, central masonry pier, right abutment.
+    const [g1L, g1R] = archGate;
+    const [g2L, g2R] = archGate2;
+    if (g1L > chamber.left + .05) {
+      roundedRect(chamber.left, chamber.floor, g1L - chamber.left, lip + .03, .03, '#4c5347', '#9c9e89');
+    }
+    if (g2L > g1R + .05) {
+      roundedRect(g1R, chamber.floor, g2L - g1R, lip + .04, .03, '#575e50', '#b2b49d');
+    }
+    if (innerRight > g2R + .05) {
+      roundedRect(g2R, chamber.floor, innerRight - g2R, lip + .03, .03, '#4c5347', '#9c9e89');
+    }
+  } else if (archGate) {
     // Draw solid machined masonry abutments on left/right + sliding central arch trapdoor.
     const [gL, gR] = archGate;
-    const gateW = Math.max(0, gR - gL);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(gL, chamber.floor - .02, gateW, lip * 2);
-    ctx.clip();
-    const seg = gateW / 8;
-    for (let i = 0; i < 8; i++) {
-      const shift = (i < 4 ? -1 : 1) * open * gateW * .56;
-      roundedRect(gL + i * seg + shift, chamber.floor, seg - .016, lip,
-        .025, i % 2 ? '#444a40' : '#53594c', '#8b8e7b');
+    const gateW = Math.max(0, Math.min(innerRight, gR) - Math.max(chamber.left, gL));
+    if (open < 1 && gateW > .05) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(gL, chamber.floor - .02, gateW, lip * 2);
+      ctx.clip();
+      const seg = gateW / 8;
+      for (let i = 0; i < 8; i++) {
+        const shift = (i < 4 ? -1 : 1) * open * gateW * .56;
+        roundedRect(gL + i * seg + shift, chamber.floor, seg - .016, lip,
+          .025, i % 2 ? '#444a40' : '#53594c', '#8b8e7b');
+      }
+      ctx.restore();
     }
-    ctx.restore();
-    // Solid left & right corner abutments anchoring the catenary arch.
-    roundedRect(chamber.left, chamber.floor, Math.max(0, gL - chamber.left), lip + .03, .03, '#4c5347', '#9c9e89');
-    roundedRect(gR, chamber.floor, Math.max(0, innerRight - gR), lip + .03, .03, '#4c5347', '#9c9e89');
+    // Solid left & right corner abutments anchoring the catenary arch (omitted on 100%-open-floor puzzles).
+    if (gL > chamber.left + .05) {
+      roundedRect(chamber.left, chamber.floor, gL - chamber.left, lip + .03, .03, '#4c5347', '#9c9e89');
+    }
+    if (innerRight > gR + .05) {
+      roundedRect(gR, chamber.floor, innerRight - gR, lip + .03, .03, '#4c5347', '#9c9e89');
+    }
   } else {
     ctx.save();
     ctx.beginPath();
@@ -804,10 +1023,16 @@ function drawChamber(now) {
   }
   if (stackGame) {
     drawShutter(now, jawWidth);
+    const rightWall = position - pistonHalfWidth;
+    if (currentPuzzle?.layout.lockedVise && trayRight > rightWall + .2) {
+      const midY = (trayTop + chamber.floor) * .56;
+      roundedRect(rightWall + jawWidth, midY - .12, Math.max(0, trayRight - rightWall - jawWidth), .24, .06, '#393d33', '#7f836e');
+      roundedRect(trayRight - jawWidth * .6, trayTop, jawWidth * .8, chamber.floor - trayTop, .04, '#43483d', '#747866');
+    }
     roundedRect(chamber.left - jawWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, '#5e6455', '#838671');
-    roundedRect(position - pistonHalfWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, '#5e6455', '#838671');
+    roundedRect(rightWall, trayTop, jawWidth, chamber.floor - trayTop, .04, '#5e6455', '#838671');
     drawRubberSide(chamber.left, -1);
-    drawRubberSide(position - pistonHalfWidth, 1);
+    drawRubberSide(rightWall, 1);
     return;
   }
   const x = position;
@@ -1288,9 +1513,80 @@ function paintBoard(now, holdProgress) {
     drawDisk(disk, x, y);
   }
   if (lens && !renderGpuOptics) drawForces(now);
+  if (stackGame) {
+    // In-world visual affordances for special puzzle discs: fixed steel pins, heavy brass ballast, rescue targets.
+    const css = ratio / scale;
+    ctx.save();
+    for (const disk of experiment.disks) {
+      if (disk.hidden) continue;
+      if (!disk.pinned && !disk.heavy && !disk.isTarget) continue;
+      const { x, y } = disk.body.getPosition();
+      const r = disk.radius;
+      if (disk.pinned) {
+        // Machined fixed steel bolt anchor (unmistakably immovable).
+        const g = ctx.createRadialGradient(x - r * .28, y - r * .28, r * .08, x, y, r);
+        g.addColorStop(0, '#6a726c');
+        g.addColorStop(.6, '#363c38');
+        g.addColorStop(1, '#1d211f');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#9aa39c';
+        ctx.lineWidth = Math.max(.032, 1.8 * css);
+        ctx.stroke();
+        // Hex socket + cross bolt mark.
+        ctx.strokeStyle = '#c5cdc6aa';
+        ctx.lineWidth = Math.max(.026, 1.4 * css);
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = k * Math.PI / 3;
+          const px = x + Math.cos(a) * r * .46, py = y + Math.sin(a) * r * .46;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      } else if (disk.heavy) {
+        // Brushed-brass ballast rim & lathe ring (keeps photoelastic interior readable!).
+        ctx.strokeStyle = 'rgba(242, 192, 92, 0.92)';
+        ctx.lineWidth = Math.max(.058, 3.2 * css);
+        ctx.beginPath();
+        ctx.arc(x, y, r * .93, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 224, 150, 0.45)';
+        ctx.lineWidth = Math.max(.022, 1.2 * css);
+        ctx.beginPath();
+        ctx.arc(x, y, r * .68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(242, 192, 92, 0.78)';
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(.06, r * .13), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (disk.isTarget) {
+        // Golden target rescue reticle directly on the disc.
+        ctx.strokeStyle = '#ffe07d';
+        ctx.lineWidth = Math.max(.052, 2.6 * css);
+        ctx.setLineDash([6 * css, 4 * css]);
+        ctx.beginPath();
+        ctx.arc(x, y, r + .08, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (let k = 0; k < 4; k++) {
+          const a = k * Math.PI / 2;
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a) * (r + .02), y + Math.sin(a) * (r + .02));
+          ctx.lineTo(x + Math.cos(a) * (r + .20), y + Math.sin(a) * (r + .20));
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
   if (pathsEnabled) drawPaths(now);
   if (keystoneEnabled) drawKeystones(now);
   if (stackGame && stackRound) {
+    const right = chamberInnerRight();
     const css = ratio / scale;
     ctx.save();
     ctx.lineWidth = Math.max(.018, 1.1 * css);
@@ -1312,6 +1608,28 @@ function paintBoard(now, holdProgress) {
       if (major) {
         ctx.fillStyle = reached ? 'rgba(255, 219, 145, 0.76)' : 'rgba(148, 182, 174, 0.48)';
         ctx.fillText(`+${Math.round(discsUp)}`, chamber.left + tickW + 4 * css, yTick);
+      }
+    }
+    // Etched in-world height target line for Height puzzles.
+    if (currentPuzzle?.goal.type === 'height') {
+      const goalY = stackRound.start - currentPuzzle.goal.target * stackRound.diameter;
+      if (goalY > trayTop + .1) {
+        ctx.strokeStyle = stackRound.cleared ? 'rgba(136, 238, 178, 0.75)' : 'rgba(255, 205, 115, 0.58)';
+        ctx.lineWidth = Math.max(.024, 1.4 * css);
+        ctx.setLineDash([7 * css, 4 * css]);
+        ctx.beginPath();
+        ctx.moveTo(chamber.left, goalY);
+        ctx.lineTo(right, goalY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = `700 ${Math.max(.24, 11 * css)}px system-ui`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = stackRound.cleared ? '#9cf5be' : '#ffd584';
+        ctx.fillText(
+          `${stackRound.cleared ? '✓ ' : ''}GOAL +${currentPuzzle.goal.target.toFixed(1)}`,
+          right - .14, goalY - .06
+        );
       }
     }
     ctx.restore();
@@ -1338,35 +1656,36 @@ function paintBoard(now, holdProgress) {
   }
   if (stackGame && stackRound && !stackRound.collapsed && !stackPlacing) {
     const right = chamberInnerRight();
-    if (stackHoverDisk && !stackHoverDisk.hidden) {
+    if (stackHoverDisk && !stackHoverDisk.hidden && !stackHoverDisk.pinned) {
       const { x, y } = stackHoverDisk.body.getPosition();
       ctx.save();
-      ctx.strokeStyle = '#ffdb91cc';
+      ctx.strokeStyle = stackHoverDisk.isTarget ? '#fff1a8' : '#ffdb91cc';
       ctx.lineWidth = Math.max(.048, 2.2 * ratio / scale);
       ctx.beginPath();
       ctx.arc(x, y, stackHoverDisk.radius + .07, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-    } else if (stackRadii.length && stackHoverPoint) {
-      const r = stackRadii[0];
+    } else if (stackHand.length && stackHoverPoint) {
+      const item = stackHand[0];
+      const r = item.radius;
+      const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, stackHoverPoint.x));
       const previewY = forceModel.stackPlacementY(
-        experiment.disks, stackHoverPoint.x, stackHoverPoint.y, r, right, trayTop
+        experiment.disks, clampedX, stackHoverPoint.y, r, right, trayTop
       );
       ctx.save();
       if (previewY !== null) {
-        // Subtle vertical drop guide from cursor to snap point.
         if (stackHoverPoint.y < previewY - r * .5) {
-          ctx.strokeStyle = 'rgba(255, 219, 145, 0.34)';
+          ctx.strokeStyle = item.heavy ? 'rgba(242, 192, 92, 0.48)' : 'rgba(255, 219, 145, 0.34)';
           ctx.lineWidth = Math.max(.022, 1.2 * ratio / scale);
           ctx.setLineDash([4 * ratio / scale, 4 * ratio / scale]);
           ctx.beginPath();
-          ctx.moveTo(stackHoverPoint.x, Math.max(trayTop + .1, stackHoverPoint.y));
-          ctx.lineTo(stackHoverPoint.x, previewY - r);
+          ctx.moveTo(clampedX, Math.max(trayTop + .1, stackHoverPoint.y));
+          ctx.lineTo(clampedX, previewY - r);
           ctx.stroke();
         }
         const newTop = previewY - r;
         const beatsBest = newTop < stackRound.best - .02;
-        if (beatsBest) {
+        if (beatsBest && (!currentPuzzle || currentPuzzle.goal.type === 'height')) {
           ctx.strokeStyle = 'rgba(136, 238, 178, 0.65)';
           ctx.lineWidth = Math.max(.024, 1.4 * ratio / scale);
           ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
@@ -1384,11 +1703,11 @@ function paintBoard(now, holdProgress) {
           ctx.fillText(`+${delta.toFixed(1)}`, right - .14, newTop - .08);
         }
         ctx.setLineDash([5 * ratio / scale, 3.5 * ratio / scale]);
-        ctx.fillStyle = beatsBest ? 'rgba(136, 238, 178, 0.16)' : 'rgba(255, 219, 145, 0.16)';
-        ctx.strokeStyle = beatsBest ? '#9cf5be' : '#ffdb91';
+        ctx.fillStyle = item.heavy ? 'rgba(242, 192, 92, 0.28)' : beatsBest ? 'rgba(136, 238, 178, 0.16)' : 'rgba(255, 219, 145, 0.16)';
+        ctx.strokeStyle = item.heavy ? '#f5c76b' : beatsBest ? '#9cf5be' : '#ffdb91';
         ctx.lineWidth = Math.max(.042, 2 * ratio / scale);
         ctx.beginPath();
-        ctx.arc(stackHoverPoint.x, previewY, r, 0, Math.PI * 2);
+        ctx.arc(clampedX, previewY, r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else if (stackHoverPoint.x >= chamber.left && stackHoverPoint.x <= right &&
@@ -1469,6 +1788,7 @@ function animateLift(disk, lift = 0) {
 }
 
 function removeDiscs(disks, lift = 0) {
+  disks = disks.filter(d => d && !d.pinned && !d.hidden);
   if (!disks.length) return;
   if (stackGame && disks.length === 1) {
     const target = disks[0];
@@ -1496,9 +1816,20 @@ function removeDiscs(disks, lift = 0) {
   if (stackGame) {
     stackScorePending = false;
     stackHoverDisk = null;
-    for (const disk of disks) stackRadii.push(disk.radius);
-    stackBudget.value = stackRadii.length;
-    stackHelp.textContent = stackInstructions;
+    for (const disk of disks) {
+      stackHand.push({ radius: disk.radius, density: disk.density || 1, heavy: Boolean(disk.heavy) });
+      if (stackRound) {
+        stackRound.removed++;
+        if (disk.isTarget) stackRound.targetRescued = true;
+      }
+    }
+    stackBudget.value = stackHand.length;
+    updateStackGoalUi();
+    if (!stackRound?.cleared) {
+      stackHelp.textContent = currentPuzzle?.goal.type === 'excavate'
+        ? `Removed ${stackRound?.removed ?? 0} of ${currentPuzzle.goal.target} discs.`
+        : currentPuzzle?.prompt || stackInstructions;
+    }
   } else if (!experiment.floorClosed) {
     archPulled += disks.length;
     notice.textContent = `${archPulled} ${archPulled === 1 ? 'disc' : 'discs'} removed`;
@@ -1603,11 +1934,15 @@ board.addEventListener('pointerdown', event => {
     if (!stackRound || stackRound.collapsed || stackPlacing) return;
     const slop = (event.pointerType === 'touch' ? 8 : 0) * ratio / scale;
     const startDisk = pick(point, slop);
-    const aiming = !startDisk && stackRadii.length > 0;
+    if (startDisk?.pinned) {
+      audio?.detent(95);
+      return;
+    }
+    const aiming = !startDisk && stackHand.length > 0;
     stackHoverPoint = point;
     stackHoverDisk = startDisk;
     gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
-      slop: dragSlop, moved: false, aiming, pointerType: event.pointerType };
+      slop: startDisk ? 12 : dragSlop, moved: false, startDisk, lifted: false, aiming, pointerType: event.pointerType };
     board.setPointerCapture(event.pointerId);
     requestFrame();
     return;
@@ -1676,6 +2011,15 @@ board.addEventListener('pointermove', event => {
     trackPointer(event);
     if (gesture.mode === 'stack') {
       stackHoverPoint = boardPoint(event);
+      // Fluid 1-gesture drag-and-drop: dragging a disc lifts it straight into hand with live ghost aim!
+      if (gesture.startDisk && !gesture.lifted && gesture.moved && !gesture.startDisk.hidden && !gesture.startDisk.pinned) {
+        removeDiscs([gesture.startDisk]);
+        // Put the just-lifted disc at the front of hand so releasing drops THIS exact disc!
+        if (stackHand.length > 1) stackHand.unshift(stackHand.pop());
+        gesture.lifted = true;
+        gesture.aiming = true;
+        stackHoverDisk = null;
+      }
       if (gesture.aiming) stackHoverDisk = null;
       requestFrame();
       return;
@@ -1687,7 +2031,8 @@ board.addEventListener('pointermove', event => {
     boardRect = board.getBoundingClientRect();
     const pt = boardPoint(event);
     stackHoverPoint = pt;
-    stackHoverDisk = pick(pt, 0);
+    const over = pick(pt, 0);
+    stackHoverDisk = over && !over.pinned ? over : null;
     requestFrame();
   }
 });
@@ -1705,13 +2050,26 @@ function endPointer(event) {
     trackPointer(event);
     if (gesture.mode === 'stack' && !stackRound.collapsed) {
       const point = boardPoint(event);
-      if (gesture.aiming && stackRadii.length) {
-        placeStackDisc(point);
+      const right = chamberInnerRight();
+      if (gesture.lifted && stackHand.length) {
+        const r = stackHand[0].radius;
+        const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, point.x));
+        if (forceModel.stackPlacementY(experiment.disks, clampedX, point.y, r, right, trayTop) !== null) {
+          placeStackDisc({ x: clampedX, y: point.y });
+        }
+      } else if (gesture.aiming && stackHand.length) {
+        const r = stackHand[0].radius;
+        const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, point.x));
+        placeStackDisc({ x: clampedX, y: point.y });
       } else if (!gesture.moved) {
         const slop = (gesture.pointerType === 'touch' ? 8 : 0) * ratio / scale;
         const disk = pick(point, slop);
-        if (disk) removeDiscs([disk]);
-        else placeStackDisc(point);
+        if (disk && !disk.pinned) removeDiscs([disk]);
+        else if (!disk && stackHand.length) {
+          const r = stackHand[0].radius;
+          const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, point.x));
+          placeStackDisc({ x: clampedX, y: point.y });
+        }
       }
       if (gesture.pointerType === 'touch') stackHoverPoint = stackHoverDisk = null;
     }
@@ -2022,12 +2380,30 @@ function backToTray() {
 }
 const quickModeButton = document.querySelector('#quick-mode');
 if (quickModeButton) {
-  quickModeButton.textContent = stackGame || waterfall ? 'Back to tray' : 'Stack game';
+  quickModeButton.textContent = stackGame || waterfall ? 'Back to tray' : 'Puzzles';
   quickModeButton.addEventListener('click', () => {
     if (stackGame || waterfall) backToTray();
     else openStackGame();
   });
 }
+levelsClose?.addEventListener('click', () => levelsMenu?.hidePopover?.());
+window.addEventListener('keydown', event => {
+  if (!stackGame || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.target?.tagName === 'INPUT') return;
+  if (event.key === 'r' || event.key === 'R') {
+    event.preventDefault();
+    reset();
+  } else if (stackRound?.collapsed && event.key === ' ') {
+    event.preventDefault();
+    reset();
+  } else if (stackRound?.cleared && event.key === 'Enter' && !stackAction?.hidden) {
+    const next = nextRecommendedPuzzle();
+    if (next && next.id !== currentPuzzle?.id) {
+      event.preventDefault();
+      selectPuzzle(next.id);
+    }
+  }
+});
 const waterfallButton = document.querySelector('#waterfall-mode');
 waterfallButton.textContent = waterfall ? 'Back to tray' : 'Waterfall';
 waterfallButton.addEventListener('click', () => {

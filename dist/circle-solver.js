@@ -74,7 +74,7 @@
     const mpeN0 = new Float64Array(maxContacts), mpeN1 = new Float64Array(maxContacts);
     const mpeT0 = new Float64Array(maxContacts), mpeT1 = new Float64Array(maxContacts);
     const dwSlot = new Int32Array(capacity * 4);
-    let gateLeft = -1e9, gateRight = 1e9;
+    let gateLeft = -1e9, gateRight = 1e9, gate2Left = 1e9, gate2Right = -1e9;
     let contacts = 0, solveCount = 0, ddCount = 0, dwCount = 0, prevContacts = 0, tick = 0, length = 0, count = 0, closed = true;
     // The plate coordinate increases outward in both orientations (right or up).
     const plateAxis = topPusher ? 0 : 1;
@@ -126,7 +126,7 @@
       plateAwake = true;
     }
 
-    function add(cx, cy, r = radius) {
+    function add(cx, cy, r = radius, density = 1, pinned = false) {
       let id;
       if (freeIds.length) {
         // FIFO reuse avoids colliding with any contact cache entries expiring over 4 ticks.
@@ -143,8 +143,8 @@
       x[id] = cx; y[id] = cy;
       radii[id] = Math.min(radius, r);
       invRadius[id] = 1 / radii[id];
-      invMass[id] = 1 / (Math.PI * radii[id] * radii[id]);
-      invInertia[id] = 2 * invMass[id] / (radii[id] * radii[id]);
+      invMass[id] = pinned ? 0 : 1 / (Math.PI * radii[id] * radii[id] * (density > 0 ? density : 1));
+      invInertia[id] = pinned ? 0 : 2 * invMass[id] / (radii[id] * radii[id]);
       vx[id] = vy[id] = spin[id] = rim[id] = angle[id] = 0;
       return id;
     }
@@ -155,7 +155,12 @@
       present[id] = awake[id] = hasContact[id] = 0;
       sleepTicks[id] = 0;
       const base = id * slotsPerBody, end = base + slotCount[id];
-      for (let p = base; p < end; p++) { seen[p] = 0; b[p] = -99; }
+      for (let p = base; p < end; p++) {
+        const other = b[p];
+        if (other >= 0) wakeBody(other);
+        else if (other === -1) wakePlate();
+        seen[p] = 0; b[p] = -99;
+      }
       slotCount[id] = 0;
       freeIds.push(id);
       resting = false;
@@ -237,7 +242,8 @@
       }
       // Pack directly into contiguous PSOR/projection buffers while values are hot in registers.
       const m = ddCount++;
-      const inN = cachedInvN || 1 / (invMass[i] + invMass[j]);
+      const imSum = invMass[i] + invMass[j];
+      const inN = cachedInvN || (imSum > 0 ? 1 / imSum : 0);
       ddSlot[m] = slot; ddI[m] = i; ddJ[m] = j;
       ddNx[m] = nx; ddNy[m] = ny;
       ddBias[m] = targetBias;
@@ -310,7 +316,8 @@
     function recordVerletPair(lo, hi, dx, dy, d2, sumR) {
       const skinD = sumR + skin;
       const skinSq = skinD * skinD;
-      const inN = 1 / (invMass[lo] + invMass[hi]);
+      const imSum = invMass[lo] + invMass[hi];
+      const inN = imSum > 0 ? 1 / imSum : 0;
       const minD = sumR - posSlop;
       const minSq = minD * minD;
       let slot = -1;
@@ -368,7 +375,7 @@
         } else if (w === -5) {
           const sep = farWallGap(i, rI);
           if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
-        } else if (closed || x[i] < gateLeft || x[i] > gateRight) {
+        } else if (closed || ((x[i] < gateLeft || x[i] > gateRight) && (x[i] < gate2Left || x[i] > gate2Right))) {
           const sep = floor - y[i] - rI;
           if (sep < skin) contactWall(i, -4, 0, 1, sep);
         }
@@ -490,7 +497,7 @@
                 if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -5; } else verletValid = false;
                 if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
               }
-              if (closed || xI < gateLeft || xI > gateRight) {
+              if (closed || ((xI < gateLeft || xI > gateRight) && (xI < gate2Left || xI > gate2Right))) {
                 sep = floor - yI - rI;
                 if (sep < verletSkin) {
                   if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -4; } else verletValid = false;
@@ -529,7 +536,7 @@
           if (sep < skin) contactWall(i, -1, plateAxis, plateNormalY, sep);
           sep = farWallGap(i, rI);
           if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
-          if (closed || xI < gateLeft || xI > gateRight) {
+          if (closed || ((xI < gateLeft || xI > gateRight) && (xI < gate2Left || xI > gate2Right))) {
             sep = floor - yI - rI;
             if (sep < skin) contactWall(i, -4, 0, 1, sep);
           }
@@ -719,7 +726,7 @@
         else if (j === -1) sep = plateGap(i, radii[i]);
         else if (j === -5) sep = farWallGap(i, radii[i]);
         else {
-          if (!closed && x[i] >= gateLeft && x[i] <= gateRight) continue;
+          if (!closed && ((x[i] >= gateLeft && x[i] <= gateRight) || (x[i] >= gate2Left && x[i] <= gate2Right))) continue;
           sep = floor - y[i] - radii[i];
         }
         const overlap = -(sep + posSlop);
@@ -783,7 +790,7 @@
         }
       }
       for (let i = 0; i < length; i++) {
-        if (!present[i] || !awake[i]) continue;
+        if (!present[i] || !awake[i] || invMass[i] === 0) continue;
         vx[i] *= air;
         vy[i] = (vy[i] + gravity * dt) * air;
         spin[i] /= 1 + .35 * dt;
@@ -903,6 +910,11 @@
       let readyCount = 0, removedAny = false;
       for (let i = 0; i < length; i++) {
         if (!present[i] || !awake[i]) continue;
+        if (invMass[i] === 0) {
+          sleepTicks[i] = sleepThreshold;
+          readyCount++;
+          continue;
+        }
         x[i] += vx[i] * dt; y[i] += vy[i] * dt; angle[i] += spin[i] * dt;
         if (!closed && y[i] - radii[i] > floor + 1) {
           remove(i);
@@ -930,7 +942,7 @@
       if (readyCount > 0 || (plateAwake && !grip && Math.abs(plateVelocity) < .01)) {
         for (let i = 0; i < length; i++) {
           parent[i] = i;
-          islandAwake[i] = present[i] && awake[i] && sleepTicks[i] < sleepThreshold ? 1 : 0;
+          islandAwake[i] = present[i] && awake[i] && invMass[i] > 0 && sleepTicks[i] < sleepThreshold ? 1 : 0;
         }
         let plateRoot = -1;
         let plateBusy = Boolean(grip) || Math.abs(plateVelocity) >= .01 ||
@@ -1012,6 +1024,17 @@
         closed = false;
         gateLeft = leftEdge;
         gateRight = rightEdge;
+        gate2Left = 1e9;
+        gate2Right = -1e9;
+        verletValid = false;
+        wakeAll();
+      },
+      releaseFloor2(l1, r1, l2, r2) {
+        closed = false;
+        gateLeft = l1;
+        gateRight = r1;
+        gate2Left = l2;
+        gate2Right = r2;
         verletValid = false;
         wakeAll();
       },

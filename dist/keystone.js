@@ -41,8 +41,9 @@
       const l1 = Math.max(0, p + q);
       const l2 = Math.max(0, p - q);
       if (l1 <= 1e-4) continue;
-      // Undo the 1/r optical stress scaling to recover true physical contact force F carried by disc s.
-      const physThrust = l1 * (disks[s].radius || 1);
+      // Recover the Love-Weber force-moment M_i = sum(r_c x f_c) ~ r^2 * opticalStress (invariant on uniform discs).
+      const r = disks[s].radius || 1;
+      const physThrust = l1 * r * r;
       thrust[s] = physThrust;
       thrustSum += physThrust;
       loadedCount++;

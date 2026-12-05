@@ -51,8 +51,13 @@
     return result;
   }
 
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
+    const puzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
+    if (puzzle) {
+      trayTop = puzzle.layout.top;
+      bulkRight = puzzle.layout.right;
+    }
     const useTopPusher = topPusher && !waterfall && !stackGame;
     if (stackGame) bidisperse = false;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
@@ -62,10 +67,11 @@
     const columns = Math.max(2, Math.round(Math.sqrt(target * usable / fillHeight * Math.sqrt(3) / 2)));
     const rows = Math.ceil(target / columns);
     const archSeed = topArch ? prepareTopArch(trayTop, bulkRight, target, capacity) : null;
-    const radius = archSeed?.radius ?? Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
+    const radius = puzzle?.layout.radius ?? archSeed?.radius ?? Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
       capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
-      fixedSide: stackGame, contactRadius: topArch ? topArchLayout.smallRadius : radius,
+      fixedSide: puzzle ? puzzle.layout.fixedSide !== false : stackGame,
+      contactRadius: puzzle?.layout.contactRadius ?? (topArch ? topArchLayout.smallRadius : radius),
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120
     });
     const disks = [], byId = new Array(capacity);
@@ -79,7 +85,7 @@
     const compression = new Float64Array(i.length), flags = new Uint8Array(i.length);
     const pathBuffers = { idOf, i, j, x, y, compression, flags };
     let nextId = 0, contactCount = 0, push = null, floorClosed = true, pathsEnabled = true;
-    let stackGate = null;
+    let stackGate = null, stackGate2 = null, puzzleTargetId = -1;
 
     // Available grains form a closed inventory. A drained grain re-enters with its original radius.
     const reservoir = waterfall ? new Float64Array(target) : null;
@@ -98,8 +104,8 @@
         : radius * (.96 + .04 * variation);
     }
 
-    function add(px, py, actualRadius = grainRadius(nextId)) {
-      const index = solver.add(px, py, actualRadius);
+    function add(px, py, actualRadius = grainRadius(nextId), density = 1, pinned = false) {
+      const index = solver.add(px, py, actualRadius, density, pinned);
       if (index < 0) return null;
       const pos = { x: px, y: py };
       const velocity = { x: 0, y: 0, lengthSquared() { return this.x*this.x + this.y*this.y; } };
@@ -114,7 +120,7 @@
       // The dark-field waterfall uses higher optical gain to reveal brief impacts.
       const stressScale = (waterfall ? -5 : -2) / (Math.PI * actualRadius);
       const disk = {
-        id, index, slot, radius: actualRadius, body,
+        id, index, slot, radius: actualRadius, density, pinned, heavy: density > 1.5, isTarget: false, body,
         stressScale, get angle() { return solver.angle[index]; }
       };
       disks.push(disk);
@@ -132,7 +138,9 @@
       else solver.releaseFloor(center - span * opening / 2, center + span * opening / 2);
     }
 
-    if (archSeed) {
+    if (puzzle) {
+      solver.setPressure(0);
+    } else if (archSeed) {
       let top = chamber.floor;
       for (const disk of archSeed.packing) {
         add(disk.x, disk.y, disk.radius);
@@ -236,7 +244,7 @@
     function removeMany(discs) {
       if (waterfall || !discs.length) return;
       for (const disk of discs) {
-        if (disks[disk.slot] !== disk) continue;
+        if (disk.pinned || disks[disk.slot] !== disk) continue;
         solver.remove(disk.index);
         detach(disk);
       }
@@ -256,29 +264,111 @@
       if (Math.abs(solver.plateVelocity) > .015) return true;
       const svx = solver.vx, svy = solver.vy, ssp = solver.spin, shc = solver.hasContact;
       for (let k = 0, n = disks.length; k < n; k++) {
-        const d = disks[k], idx = d.index;
+        const d = disks[k];
+        if (d.pinned) continue;
+        const idx = d.index;
         const vx = svx[idx], vy = svy[idx];
         if (vx * vx + vy * vy > .000225 || Math.abs(ssp[idx]) * d.radius > .015 || !shc[idx]) return true;
       }
       return false;
     }
 
-    if (stackGame) {
-      for (let n = 0; n < Math.round(1.25 / solver.timeStep); n++) step(0, false);
-      stackGate = centeredOpening(solver.plate, stackLayout.opening);
-      floorClosed = false;
-      solver.releaseFloor(...stackGate);
+    function settleQuiet(maxSeconds = 10) {
       let quiet = 0;
-      for (let n = 0; n < Math.round(10 / solver.timeStep); n++) {
+      const maxSteps = Math.round(maxSeconds / solver.timeStep);
+      for (let n = 0; n < maxSteps; n++) {
         step(0, false);
         quiet = isMoving() ? 0 : quiet + 1;
         if (quiet * solver.timeStep >= .25) break;
       }
+    }
+
+    if (puzzle) {
+      const api = {
+        add,
+        step(ticks) { for (let n = 0; n < ticks; n++) step(0, false); },
+        settle(ticks) {
+          let quiet = 0;
+          for (let n = 0; n < ticks; n++) {
+            step(0, false);
+            quiet = isMoving() ? 0 : quiet + 1;
+            if (quiet >= 30) break;
+          }
+        },
+        setPressure(v) { solver.setPressure(v); },
+        lockAtPreload(preload) { solver.setPlateTarget(solver.plate - preload); },
+        releaseFloor(gL, gR) {
+          floorClosed = false;
+          if (gL !== undefined && gR !== undefined) {
+            stackGate = [gL, gR];
+            stackGate2 = null;
+            solver.releaseFloor(gL, gR);
+          } else {
+            stackGate = [chamber.left, bulkRight];
+            stackGate2 = null;
+            solver.releaseFloor();
+          }
+        },
+        releaseFloor2(l1, r1, l2, r2) {
+          floorClosed = false;
+          stackGate = [l1, r1];
+          stackGate2 = [l2, r2];
+          solver.releaseFloor2(l1, r1, l2, r2);
+        },
+        placeOnTop(px, r, density = 1) {
+          const surface = root.forceModel.stackPlacementY(
+            disks, px, trayTop, r, solver.plate, trayTop,
+            disk => solver.x[disk.index], disk => solver.y[disk.index]
+          );
+          if (surface === null) return null;
+          return add(px, surface, r, density, false);
+        },
+        pickRescueTarget() {
+          refreshLoads();
+          // Choose a mid-arch disc with strong load AND discs above it (so unloading it is genuinely solvable!).
+          const loads = new Float64Array(disks.length);
+          solver.forEachContact((ci, cj, _x, _y, _fx, _fy, n) => {
+            const si = slotOf[ci], sj = cj >= 0 ? slotOf[cj] : -1;
+            if (si >= 0) loads[si] += n;
+            if (sj >= 0) loads[sj] += n;
+          });
+          let best = null, bestScore = -1;
+          for (let s = 0; s < disks.length; s++) {
+            const d = disks[s];
+            if (d.pinned) continue;
+            const py = solver.y[d.index], px = solver.x[d.index];
+            if (py < 4.4 || py > 6.8) continue;
+            let above = 0;
+            for (let k = 0; k < disks.length; k++) {
+              const o = disks[k];
+              if (o === d || o.pinned) continue;
+              const oy = solver.y[o.index], ox = solver.x[o.index];
+              if (oy < py - d.radius * .5 && Math.abs(ox - px) < d.radius * 2.2) above++;
+            }
+            if (above < 2) continue;
+            const score = loads[s] * (1 + .25 * above);
+            if (score > bestScore) { bestScore = score; best = d; }
+          }
+          if (best) {
+            best.isTarget = true;
+            puzzleTargetId = best.id;
+          }
+        }
+      };
+      puzzle.setup(api, { left: chamber.left, floor: chamber.floor, centeredOpening });
+      settleQuiet(10);
+      solver.takeAudioEvents();
+    } else if (stackGame) {
+      for (let n = 0; n < Math.round(1.25 / solver.timeStep); n++) step(0, false);
+      stackGate = centeredOpening(solver.plate, stackLayout.opening);
+      floorClosed = false;
+      solver.releaseFloor(...stackGate);
+      settleQuiet(10);
       solver.takeAudioEvents();
     }
     refreshLoads();
     return {
-      stackGate, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
+      stackGate, stackGate2, puzzleTargetId, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
       contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contactCount; } },
       setTrayBounds(top) { trayTop = top; solver.setTop(top); return false; },
       hasContact(index) { return Boolean(solver.hasContact[index]); },
@@ -316,14 +406,14 @@
       },
       remove(disk) { removeMany([disk]); },
       removeMany,
-      placeOnStack(x, y, r) {
-        if (!stackGame || !(r > 0) || r > radius) return null;
+      placeOnStack(x, y, r, density = 1) {
+        if (!stackGame || !(r > 0) || r > radius + .01) return null;
         const surface = root.forceModel.stackPlacementY(
           disks, x, y, r, solver.plate, trayTop,
           disk => solver.x[disk.index], disk => solver.y[disk.index]
         );
         if (surface === null) return null;
-        const disk = add(x, surface, r);
+        const disk = add(x, surface, r, density, false);
         if (disk) refreshLoads();
         return disk;
       },
@@ -343,6 +433,7 @@
           values[offset + 4] = svy[idx];
           values[offset + 5] = d.radius;
           values[offset + 6] = sang[idx];
+          values[offset + 7] = (d.pinned ? 1 : 0) | (d.heavy ? 2 : 0) | (d.isTarget ? 4 : 0);
           offset += stride;
         }
       },

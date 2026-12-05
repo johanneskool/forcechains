@@ -1,0 +1,82 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const scope = vm.createContext({
+  forceModel: require('../dist/physics-geometry.js'),
+  forcePuzzles: require('../dist/puzzles.js')
+});
+for (const name of ['circle-solver', 'circle-experiment']) {
+  vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
+}
+const create = scope.forceCircleExperiment.createCircleExperiment;
+const { levels } = scope.forcePuzzles;
+
+test('all 10 puzzle levels settle stably with valid arch structures and metadata', () => {
+  assert.equal(levels.length, 10);
+  for (const level of levels) {
+    const exp = create({
+      trayTop: level.layout.top,
+      bulkRight: level.layout.right,
+      target: 32,
+      stackGame: true,
+      puzzleId: level.id
+    });
+    const dyn = exp.disks.filter(d => !d.pinned);
+    assert.equal(exp.floorClosed, false, `${level.id}: floor should be open`);
+    assert.equal(exp.isMoving(), false, `${level.id}: puzzle should start at rest`);
+    assert.ok(dyn.length >= 10, `${level.id}: expected >=10 dynamic discs, got ${dyn.length}`);
+    assert.ok(Array.isArray(exp.stackGate) && exp.stackGate.length === 2, `${level.id}: missing stackGate`);
+
+    if (level.id === 'bridges' || level.id === 'cathedral') {
+      assert.ok(Array.isArray(exp.stackGate2) && exp.stackGate2[1] > exp.stackGate2[0],
+        `${level.id}: twin-span level must expose stackGate2`);
+    }
+    if (level.id === 'ballast' || level.id === 'cathedral') {
+      const heavy = dyn.find(d => d.heavy);
+      assert.ok(heavy, `${level.id}: expected a heavy brass disc`);
+      exp.remove(heavy);
+      const placed = exp.placeOnStack(
+        scope.forceModel.chamber.left + heavy.radius + .2,
+        level.layout.top,
+        heavy.radius,
+        heavy.density
+      );
+      assert.ok(placed && placed.heavy && placed.density > 3, `${level.id}: recycled brass disc must preserve mass`);
+    }
+    if (level.id === 'rescue') {
+      assert.ok(exp.puzzleTargetId >= 0, 'rescue level must mark a target disc');
+      const target = dyn.find(d => d.isTarget);
+      assert.ok(target && exp.loadCounts[target.slot] > 0, 'rescue target disc must start under load');
+    }
+    if (level.id === 'tripod') {
+      const pins = exp.disks.filter(d => d.pinned);
+      assert.equal(pins.length, 3, 'tripod level must have 3 fixed steel pins');
+      const before = exp.disks.length;
+      exp.remove(pins[0]);
+      assert.equal(exp.disks.length, before, 'fixed steel pins must not be removable');
+    }
+  }
+});
+
+test('removing a resting arch stone with lower ID than all its neighbors immediately wakes the island', () => {
+  const vault = levels[0];
+  const exp = create({
+    trayTop: vault.layout.top,
+    bulkRight: vault.layout.right,
+    target: 32,
+    stackGame: true,
+    puzzleId: vault.id
+  });
+  assert.equal(exp.isMoving(), false);
+  // First stone on the right abutment (id === 5) only touches higher-ID neighbors (10, 11).
+  const rightSpringer = exp.disks.find(d => d.id === 5);
+  assert.ok(rightSpringer, 'expected right springer stone id=5');
+  const beforeCount = exp.disks.length;
+  exp.remove(rightSpringer);
+  for (let t = 0; t < 30; t++) exp.step(0, false);
+  assert.equal(exp.isMoving(), true, 'removing right springer id=5 must immediately wake sleeping neighbors');
+  for (let t = 0; t < 450; t++) exp.step(0, t === 449);
+  assert.ok(exp.disks.length < beforeCount - 5, 'removing right springer must collapse the arch');
+});

@@ -8,7 +8,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
   const layout = forcePhysicsSnapshot.forCapacity(options.capacity || forcePhysicsSnapshot.capacity);
   const generation = ++physicsGeneration;
   const disks = [], byId = new Map();
-  let frameStamp = 0, stackGate = null;
+  let frameStamp = 0, stackGate = null, stackGate2 = null, puzzleTargetId = -1;
   const i = new Int32Array(layout.maxContacts), j = new Int32Array(layout.maxContacts);
   const x = new Float64Array(layout.maxContacts), y = new Float64Array(layout.maxContacts);
   const compression = new Float64Array(layout.maxContacts);
@@ -53,7 +53,11 @@ function createThreadedCircleExperiment(options, updated, failed) {
     }
     plateLoad = values[21];
     fed = values[22]; drained = values[23]; drainOpening = values[24];
-    if (options.stackGame && !stackGate) stackGate = [values[25], values[26]];
+    if (options.stackGame && !stackGate) {
+      stackGate = [values[25], values[26]];
+      if (values[28] > values[27]) stackGate2 = [values[27], values[28]];
+      puzzleTargetId = values[29];
+    }
     frameStamp++;
     const prevLen = disks.length;
     if (prevLen > count) disks.length = count;
@@ -76,6 +80,11 @@ function createThreadedCircleExperiment(options, updated, failed) {
       disk.velocity.x = values[offset+3]; disk.velocity.y = values[offset+4];
       disk.radius = values[offset+5];
       disk.angle = values[offset+6];
+      const dFlags = values[offset+7] | 0;
+      disk.pinned = Boolean(dFlags & 1);
+      disk.heavy = Boolean(dFlags & 2);
+      disk.isTarget = Boolean(dFlags & 4);
+      disk.density = disk.heavy ? 3.8 : 1;
       disks[slot] = disk;
       offset += layout.diskStride;
     }
@@ -120,7 +129,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
       return true;
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
-    placeOnStack(x, y, radius) { send('placeOnStack', { x, y, radius }); },
+    placeOnStack(x, y, radius, density = 1) { send('placeOnStack', { x, y, radius, density }); },
     removeMany(discs) { send('removeMany', { ids: discs.map(disk => disk.id) }); },
     grab(disk, point) { push = { disk }; send('grab', { id: disk.id, point }); },
     dragSamples(targets) { send('drag', { targets }); },
@@ -143,6 +152,8 @@ function createThreadedCircleExperiment(options, updated, failed) {
     get fed() { return fed; },
     get drained() { return drained; },
     get drainOpening() { return drainOpening; },
-    get stackGate() { return stackGate; }
+    get stackGate() { return stackGate; },
+    get stackGate2() { return stackGate2; },
+    get puzzleTargetId() { return puzzleTargetId; }
   };
 }

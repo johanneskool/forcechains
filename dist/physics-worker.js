@@ -1,6 +1,6 @@
 /* global importScripts, forceCircleExperiment, forcePhysicsSnapshot, forceModel */
 const physicsBuildQuery = self.location?.search || '';
-importScripts(...['physics-geometry.js', 'circle-solver.js', 'circle-experiment.js', 'physics-snapshot.js']
+importScripts(...['physics-geometry.js', 'puzzles.js', 'circle-solver.js', 'circle-experiment.js', 'physics-snapshot.js']
   .map(file => file + physicsBuildQuery));
 
 let pistonAxis = 'x';
@@ -50,6 +50,9 @@ function snapshot() {
   values[24] = simulation.drainOpening ?? 0;
   values[25] = simulation.stackGate?.[0] ?? 0;
   values[26] = simulation.stackGate?.[1] ?? 0;
+  values[27] = simulation.stackGate2?.[0] ?? 0;
+  values[28] = simulation.stackGate2?.[1] ?? 0;
+  values[29] = simulation.puzzleTargetId ?? -1;
   if (simulation.writeDisks) {
     simulation.writeDisks(values, headerSize, diskStride);
   } else {
@@ -214,7 +217,7 @@ self.onmessage = ({ data }) => {
       if (!simulation.drop(data.x, data.y)) postMessage({ generation, full: true });
       break;
     case 'placeOnStack': {
-      const accepted = Boolean(simulation.placeOnStack(data.x, data.y, data.radius));
+      const accepted = Boolean(simulation.placeOnStack(data.x, data.y, data.radius, data.density));
       postMessage({ generation, placementAccepted: accepted });
       if (!accepted) return;
       break;
