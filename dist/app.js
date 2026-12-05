@@ -1,7 +1,18 @@
 /* global forceModel, forceOptics, forcePaths, forceKeystone, forceAudio */
 const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
 const query = new URLSearchParams(location.search);
-const stackGame = query.get('stack') === '1';
+const SANDBOX_ORIGIN = 'https://forcechains.jkool.dev';
+const PUZZLES_ORIGIN = 'https://puzzles.forcechains.jkool.dev';
+const isPuzzlesHost = /^(puzzles|play|game)\./i.test(location.hostname);
+const isProdSandboxHost = /^forcechains\.jkool\.dev$/i.test(location.hostname);
+const stackGame = isPuzzlesHost || query.get('stack') === '1';
+const buildStampEl = document.querySelector('#build-stamp');
+const buildId = buildStampEl?.textContent?.match(/Build\s*·\s*([0-9a-f]{7}|local dev)/i)?.[1] || 'dev';
+const telemetry = typeof forceTelemetry !== 'undefined'
+  ? forceTelemetry.createTelemetry({ active: isPuzzlesHost || (stackGame && query.get('telemetry') === '1'), build: buildId })
+  : null;
+const puzzleAttemptCount = new Map();
+let stackRoundStartedAt = 0;
 const waterfall = !stackGame && query.get('waterfall') === '1';
 let pusherAxis = !stackGame && query.get('pusher') === 'top' ? 'y' : 'x';
 const sidePusherButton = document.querySelector('#pusher-side');
@@ -352,6 +363,12 @@ function undoStackMove() {
   updateStackGoalUi();
   updateBoardCursor();
   syncUndoButton();
+  telemetry?.track('move', {
+    level: currentPuzzle?.id || 'vault',
+    attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
+    action: 'undo',
+    moves: stackRound.removed + stackRound.placed
+  });
   audio?.detent?.(45);
   vibrate(6);
   requestFrame();
@@ -584,13 +601,22 @@ function renderLevelsTree() {
 
 function selectPuzzle(id) {
   if (!puzzleCatalog) return;
+  if (currentPuzzle && stackRound) {
+    telemetry?.track('level_switch', {
+      level: currentPuzzle.id,
+      attempt: puzzleAttemptCount.get(currentPuzzle.id) || 1,
+      moves: stackRound.removed + stackRound.placed,
+      durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+    });
+  }
   if (currentPuzzle && stackLiftedThisRun.size) {
     stackPrevLiftedByLevel.set(currentPuzzle.id, new Set(stackLiftedThisRun));
     stackLiftedThisRun = new Set();
   }
   currentPuzzle = puzzleCatalog.getLevel(id);
   const url = new URL(location.href);
-  url.searchParams.set('stack', '1');
+  if (isPuzzlesHost) url.searchParams.delete('stack');
+  else url.searchParams.set('stack', '1');
   if (currentPuzzle.id === 'vault') url.searchParams.delete('level');
   else url.searchParams.set('level', currentPuzzle.id);
   history.replaceState(null, '', url);
@@ -612,6 +638,12 @@ function finishStackPlacement(accepted) {
   if (accepted) {
     stackHand.shift();
     if (stackRound) stackRound.placed++;
+    telemetry?.track('move', {
+      level: currentPuzzle?.id || 'vault',
+      attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
+      action: 'place',
+      moves: (stackRound?.removed || 0) + (stackRound?.placed || 0)
+    });
     stackScorePending = true;
     stackBudget.value = stackHand.length;
     stackHelp.textContent = 'Settling…';
@@ -632,6 +664,17 @@ function awardPuzzleMedal(tier) {
     savePuzzleProgress();
   }
   stackMedalSweep = { tier, start: performance.now() };
+  const scoreVal = currentPuzzle.goal.type === 'height'
+    ? Number(Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter).toFixed(2))
+    : stackRound.removed;
+  telemetry?.track('medal', {
+    level: currentPuzzle.id,
+    attempt: puzzleAttemptCount.get(currentPuzzle.id) || 1,
+    tier,
+    score: scoreVal,
+    moves: stackRound.removed + stackRound.placed,
+    durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+  });
   renderLevelsTree();
   updateStackGoalUi();
   audio?.chime?.(tier);
@@ -729,6 +772,22 @@ function updateStackRound() {
     }
     resetButton.textContent = 'Play again';
     showStackAction('collapse');
+    const collapseReason = bridgeLostReason ? 'bridge_lost'
+      : recentPlace ? 'impact'
+      : stackLastRemoved?.wasKeystone ? 'keystone'
+      : dropped >= maxAllowedDrop ? 'drop' : 'other';
+    const scoreVal = currentPuzzle?.goal.type === 'height'
+      ? Number(Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter).toFixed(2))
+      : stackRound.removed;
+    telemetry?.track('collapse', {
+      level: currentPuzzle?.id || 'vault',
+      attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
+      reason: collapseReason,
+      dropped,
+      score: scoreVal,
+      moves: stackRound.removed + stackRound.placed,
+      durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+    });
     requestFrame();
     return;
   }
@@ -979,6 +1038,11 @@ function resetStackRound() {
   stackLiftedThisRun = new Set();
   stackPrevLiftedIds = currentPuzzle ? (stackPrevLiftedByLevel.get(currentPuzzle.id) || new Set()) : new Set();
   stackRound = undefined;
+  stackRoundStartedAt = performance.now();
+  const lvlId = currentPuzzle?.id || 'vault';
+  const attempt = (puzzleAttemptCount.get(lvlId) || 0) + 1;
+  puzzleAttemptCount.set(lvlId, attempt);
+  telemetry?.track('level_start', { level: lvlId, attempt });
   stackPlacing = stackScorePending = stackRestoring = false;
   stackHoverPoint = stackHoverDisk = stackLastRemoved = stackLastPlaced = stackCollapseMark = stackPinnedFlash = stackMedalSweep = null;
   stackHand.length = 0;
@@ -2455,6 +2519,12 @@ function removeDiscs(disks, lift = 0) {
         if (disk.isTarget) stackRound.targetRescued = true;
       }
     }
+    telemetry?.track('move', {
+      level: currentPuzzle?.id || 'vault',
+      attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
+      action: 'lift',
+      moves: (stackRound?.removed || 0) + (stackRound?.placed || 0)
+    });
     stackBudget.value = stackHand.length;
     updateStackGoalUi();
     updateBoardCursor();
@@ -3038,12 +3108,20 @@ if (targetDiscs === 1000) {
 }
 selectPusher(pusherAxis);
 function openStackGame() {
+  if (isProdSandboxHost) {
+    location.assign(PUZZLES_ORIGIN + '/');
+    return;
+  }
   const url = new URL(location.href);
   url.searchParams.delete('waterfall');
   url.searchParams.set('stack', '1');
   location.assign(url);
 }
 function backToTray() {
+  if (isPuzzlesHost) {
+    location.assign(SANDBOX_ORIGIN + '/');
+    return;
+  }
   const url = new URL(location.href);
   url.searchParams.delete('waterfall');
   url.searchParams.delete('stack');
@@ -3142,12 +3220,39 @@ stackModeButton.addEventListener('click', () => {
   else openStackGame();
 });
 if (stackGame) {
-  document.title = 'Force Chains · Stack game';
+  document.title = isPuzzlesHost ? 'Force Chains Puzzles — Photoelastic Arch Game' : 'Force Chains · Stack game';
   stage.setAttribute('aria-label', 'Force Chains stack game');
   board.setAttribute('aria-label', 'Stack game. Use arrows to choose a disc, Enter to take it, or Shift and Enter to place one above it.');
   board.setAttribute('aria-describedby', 'stack-help');
   document.querySelector('#stack-stats').hidden = false;
   stackHelp.hidden = false;
+  const telemetryToggle = document.querySelector('#telemetry-toggle');
+  const telemetryBanner = document.querySelector('#telemetry-banner');
+  const telemetryOptout = document.querySelector('#telemetry-optout');
+  const telemetryOk = document.querySelector('#telemetry-ok');
+  const syncTelemetryUi = () => {
+    if (!telemetry) return;
+    if (telemetryToggle) telemetryToggle.setAttribute('aria-pressed', String(!telemetry.isOptedOut()));
+    if (telemetryBanner) telemetryBanner.hidden = !telemetry.shouldShowBanner();
+  };
+  telemetryToggle?.addEventListener('click', () => {
+    if (!telemetry) return;
+    telemetry.setOptOut(!telemetry.isOptedOut());
+    syncTelemetryUi();
+  });
+  telemetryOptout?.addEventListener('click', () => {
+    telemetry?.setOptOut(true);
+    syncTelemetryUi();
+  });
+  telemetryOk?.addEventListener('click', () => {
+    telemetry?.acknowledgeBanner();
+    syncTelemetryUi();
+  });
+  syncTelemetryUi();
+  telemetry?.track('session_start', {
+    viewport: isCompactScreen() ? 'mobile' : 'desktop',
+    gpu: gpuScene
+  });
 }
 if (waterfall) {
   document.title = 'Force Chains · Waterfall';

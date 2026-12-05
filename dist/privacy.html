@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy &amp; Telemetry Notice — Force Chains Puzzles</title>
+  <meta name="description" content="Plain-language privacy and anonymous gameplay telemetry notice for Force Chains Puzzles.">
+  <meta name="theme-color" content="#111312">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="doc-page">
+  <main class="doc-shell">
+    <header class="doc-header">
+      <a class="doc-back" href="/">← Back to Force Chains Puzzles</a>
+      <h1>Privacy &amp; Telemetry Notice</h1>
+      <p class="doc-meta">Effective: December 5, 2026 · Applies to <code>puzzles.forcechains.jkool.dev</code></p>
+    </header>
+
+    <section class="doc-card">
+      <h2>Short version</h2>
+      <p><strong>Force Chains Puzzles</strong> collects <strong>strictly anonymous, cookieless gameplay telemetry</strong> (which levels are played, moves taken, collapses, and medals earned) so we can balance difficulty and catch physics or mobile layout bugs. We do <strong>not</strong> use cookies, ads, third-party trackers, or store IP addresses or personal data.</p>
+      <p>The original physics sandbox at <a href="https://forcechains.jkool.dev/">forcechains.jkool.dev</a> collects <strong>zero telemetry</strong>.</p>
+    </section>
+
+    <section class="doc-card">
+      <h2>1. Data controller</h2>
+      <p>Operated by <strong>Johannes Kool</strong> (<a href="mailto:johannes.kool@protonmail.com">johannes.kool@protonmail.com</a>). Source code is public at <a href="https://github.com/johanneskool/forcechains">github.com/johanneskool/forcechains</a>.</p>
+    </section>
+
+    <section class="doc-card">
+      <h2>2. What data is collected</h2>
+      <p>When telemetry is enabled on <code>puzzles.forcechains.jkool.dev</code>, your browser sends small first-party JSON batches to <code>/api/telemetry</code> containing only:</p>
+      <ul>
+        <li><strong>Ephemeral tab ID:</strong> A random UUID stored only in <code>sessionStorage</code> so events within one tab visit can be grouped into a run. It is erased automatically when you close the tab and is never linked across visits.</li>
+        <li><strong>Gameplay events:</strong> Level ID, attempt counter, action type (<code>lift</code>, <code>place</code>, <code>undo</code>, <code>pinned_tap</code>), move count, score, medal tier, collapse reason, and elapsed round duration.</li>
+        <li><strong>Technical context:</strong> Broad viewport class (<code>mobile</code> or <code>desktop</code>), rounded screen bucket, whether WebGL2 is active, and the deployed build SHA.</li>
+      </ul>
+      <h3>What is never collected</h3>
+      <ul>
+        <li>No cookies, advertising IDs, or cross-site tracking pixels.</li>
+        <li>No IP addresses stored (the edge function ignores <code>CF-Connecting-IP</code> and <code>User-Agent</code> and never logs them to the database).</li>
+        <li>No names, email addresses, accounts, or browser/hardware fingerprints.</li>
+      </ul>
+    </section>
+
+    <section class="doc-card">
+      <h2>3. Legal basis &amp; local storage</h2>
+      <ul>
+        <li><strong>Anonymous gameplay telemetry (GDPR Art. 6(1)(f)):</strong> Legitimate interest in operating, debugging, and calibrating a free puzzle game using strictly anonymous, non-personal technical events, with instant opt-out and automatic respect for browser privacy signals.</li>
+        <li><strong>Local browser storage (ePrivacy strictly necessary):</strong> Your earned medals, personal records, sound/optics preferences, and telemetry opt-out preference are stored locally in your browser’s <code>localStorage</code> and are never used to identify you.</li>
+      </ul>
+    </section>
+
+    <section class="doc-card">
+      <h2>4. Your choices &amp; opt-out</h2>
+      <ul>
+        <li><strong>Do Not Track (DNT) &amp; Global Privacy Control (GPC):</strong> Honored automatically — if your browser sends DNT or GPC, telemetry is disabled by default.</li>
+        <li><strong>In-game opt-out:</strong> Open <strong>Optics</strong> in the top bar and switch <strong>Anonymous telemetry</strong> to <strong>Off</strong> (or click <strong>Opt out</strong> in the first-visit notice). Your preference is stored locally in <code>localStorage</code> (<code>force-chains-telemetry-optout</code>) and takes effect immediately.</li>
+        <li><strong>Clear local data:</strong> You can delete all locally saved medals and preferences at any time via your browser’s site-data controls.</li>
+      </ul>
+    </section>
+
+    <section class="doc-card">
+      <h2>5. Hosting, retention &amp; rights</h2>
+      <ul>
+        <li><strong>Infrastructure:</strong> Hosted on Cloudflare Pages and Cloudflare D1 (Cloudflare, Inc., participant in the EU–US Data Privacy Framework).</li>
+        <li><strong>Retention:</strong> Raw anonymous event records are aggregated and pruned after 90 days.</li>
+        <li><strong>Your rights:</strong> Under GDPR, UK GDPR, and CCPA/CPRA, you have the right to object to processing, ask questions, or request deletion. Because we store no personal identifiers, we cannot look up an individual user’s events, but you can contact <a href="mailto:johannes.kool@protonmail.com">johannes.kool@protonmail.com</a> with any privacy inquiry.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

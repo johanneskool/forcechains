@@ -1,0 +1,147 @@
+/* Cloudflare Pages Function: Cookieless, zero-PII gameplay telemetry collector.
+ * Strictly allowlists known gameplay fields; never reads or stores IP, User-Agent, or cookies.
+ */
+const ALLOWED_TYPES = new Set([
+  'session_start', 'level_start', 'move', 'medal', 'collapse', 'restart', 'level_switch'
+]);
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS telemetry_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  sid TEXT NOT NULL,
+  type TEXT NOT NULL,
+  level TEXT,
+  attempt INTEGER,
+  action TEXT,
+  tier INTEGER,
+  reason TEXT,
+  score REAL,
+  moves INTEGER,
+  dropped INTEGER,
+  duration_ms INTEGER,
+  viewport TEXT,
+  gpu INTEGER,
+  build TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type);
+CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at);
+`;
+
+let schemaReady = false;
+async function ensureSchema(db) {
+  if (schemaReady) return;
+  await db.exec(SCHEMA_SQL);
+  schemaReady = true;
+}
+
+function cleanStr(v, max = 32) {
+  if (typeof v !== 'string') return null;
+  return v.slice(0, max);
+}
+function cleanNum(v, min = -1e6, max = 1e9) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, n));
+}
+
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (contentLength > 12288) {
+    return new Response(null, { status: 413 });
+  }
+  let payload;
+  try {
+    payload = await request.json();
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  const rawEvents = Array.isArray(payload?.events) ? payload.events.slice(0, 25) : [];
+  if (!rawEvents.length) return new Response(null, { status: 204 });
+
+  const rows = [];
+  for (const ev of rawEvents) {
+    if (!ev || !ALLOWED_TYPES.has(ev.type)) continue;
+    rows.push({
+      sid: cleanStr(ev.sid, 24) || 'anon',
+      type: ev.type,
+      level: cleanStr(ev.level, 24),
+      attempt: cleanNum(ev.attempt, 0, 10000),
+      action: cleanStr(ev.action, 24),
+      tier: cleanNum(ev.tier, 0, 3),
+      reason: cleanStr(ev.reason, 32),
+      score: cleanNum(ev.score, -100, 10000),
+      moves: cleanNum(ev.moves, 0, 10000),
+      dropped: cleanNum(ev.dropped, 0, 1000),
+      duration_ms: cleanNum(ev.durationMs, 0, 3600000),
+      viewport: ev.viewport === 'mobile' || ev.viewport === 'desktop' ? ev.viewport : null,
+      gpu: typeof ev.gpu === 'boolean' ? (ev.gpu ? 1 : 0) : null,
+      build: cleanStr(ev.build, 24)
+    });
+  }
+  if (!rows.length) return new Response(null, { status: 204 });
+
+  if (env?.TELEMETRY_DB) {
+    try {
+      await ensureSchema(env.TELEMETRY_DB);
+      const stmt = env.TELEMETRY_DB.prepare(
+        `INSERT INTO telemetry_events
+          (sid, type, level, attempt, action, tier, reason, score, moves, dropped, duration_ms, viewport, gpu, build)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
+      );
+      await env.TELEMETRY_DB.batch(rows.map(r => stmt.bind(
+        r.sid, r.type, r.level, r.attempt, r.action, r.tier, r.reason,
+        r.score, r.moves, r.dropped, r.duration_ms, r.viewport, r.gpu, r.build
+      )));
+    } catch {
+      // Never fail the player's request on telemetry storage hiccups.
+    }
+  }
+  return new Response(null, {
+    status: 204,
+    headers: { 'Cache-Control': 'no-store' }
+  });
+}
+
+export async function onRequestGet(context) {
+  const { request, env } = context;
+  if (!env?.TELEMETRY_READ_TOKEN) {
+    return new Response(JSON.stringify({ error: 'Read endpoint not configured' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+  const auth = request.headers.get('authorization') || '';
+  if (auth !== `Bearer ${env.TELEMETRY_READ_TOKEN}`) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+  if (!env?.TELEMETRY_DB) {
+    return new Response(JSON.stringify({ error: 'TELEMETRY_DB not bound' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+  await ensureSchema(env.TELEMETRY_DB);
+  const byLevel = await env.TELEMETRY_DB.prepare(`
+    SELECT
+      level,
+      COUNT(DISTINCT sid) AS sessions,
+      SUM(CASE WHEN type = 'level_start' THEN 1 ELSE 0 END) AS starts,
+      SUM(CASE WHEN type = 'collapse' THEN 1 ELSE 0 END) AS collapses,
+      SUM(CASE WHEN type = 'medal' AND tier = 1 THEN 1 ELSE 0 END) AS bronze,
+      SUM(CASE WHEN type = 'medal' AND tier = 2 THEN 1 ELSE 0 END) AS silver,
+      SUM(CASE WHEN type = 'medal' AND tier = 3 THEN 1 ELSE 0 END) AS gold,
+      SUM(CASE WHEN type = 'move' AND action = 'undo' THEN 1 ELSE 0 END) AS undos
+    FROM telemetry_events
+    WHERE level IS NOT NULL
+    GROUP BY level
+    ORDER BY starts DESC
+  `).all();
+  return new Response(JSON.stringify({ generatedAt: new Date().toISOString(), levels: byLevel.results }), {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+  });
+}

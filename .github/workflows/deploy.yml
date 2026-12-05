@@ -40,6 +40,73 @@ jobs:
           STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
           sed -i "s|local dev|${SHA} · ${STAMP}|g" dist/index.html
           sed -i "s|?build=dev|?build=${GITHUB_SHA}|g" dist/index.html dist/diagnostics.html
+      - name: Ensure puzzles subdomain and D1 telemetry binding (idempotent)
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -e
+          api() {
+            local method="$1" path="$2" data="${3:-}"
+            if [ -n "$data" ]; then
+              curl -sS -X "$method" "https://api.cloudflare.com/client/v4${path}" \
+                -H "Authorization: Bearer ${CF_TOKEN}" -H "Content-Type: application/json" --data "$data"
+            else
+              curl -sS -X "$method" "https://api.cloudflare.com/client/v4${path}" \
+                -H "Authorization: Bearer ${CF_TOKEN}"
+            fi
+          }
+          echo "::group::Attach custom domain puzzles.forcechains.jkool.dev"
+          api POST "/accounts/${CF_ACCOUNT}/pages/projects/forcechains/domains" '{"name":"puzzles.forcechains.jkool.dev"}' | node -e '
+            const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+            console.log("Pages domain:", r.success ? "attached" : (r.errors||[]).map(e=>e.message).join("; "));
+          '
+          echo "::endgroup::"
+
+          echo "::group::Ensure DNS CNAME for puzzles.forcechains.jkool.dev"
+          ZONE_ID=$(api GET "/zones?name=jkool.dev" | node -e '
+            const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+            console.log(r.result?.[0]?.id || "");
+          ')
+          if [ -n "$ZONE_ID" ]; then
+            EXISTING=$(api GET "/zones/${ZONE_ID}/dns_records?type=CNAME&name=puzzles.forcechains.jkool.dev" | node -e '
+              const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+              console.log(r.result?.[0]?.id || "");
+            ')
+            if [ -z "$EXISTING" ]; then
+              api POST "/zones/${ZONE_ID}/dns_records" '{"type":"CNAME","name":"puzzles.forcechains","content":"forcechains.pages.dev","proxied":true}' | node -e '
+                const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+                console.log("DNS CNAME:", r.success ? "created" : (r.errors||[]).map(e=>e.message).join("; "));
+              '
+            else
+              echo "DNS CNAME already exists."
+            fi
+          else
+            echo "Zone lookup skipped (token may not have Zone:Read/DNS:Edit)."
+          fi
+          echo "::endgroup::"
+
+          echo "::group::Ensure D1 telemetry database & Pages binding"
+          DB_ID=$(api GET "/accounts/${CF_ACCOUNT}/d1/database?name=forcechains-telemetry" | node -e '
+            const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+            console.log(r.result?.find(d => d.name === "forcechains-telemetry")?.uuid || "");
+          ')
+          if [ -z "$DB_ID" ]; then
+            DB_ID=$(api POST "/accounts/${CF_ACCOUNT}/d1/database" '{"name":"forcechains-telemetry"}' | node -e '
+              const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+              console.log(r.result?.uuid || "");
+            ')
+          fi
+          if [ -n "$DB_ID" ]; then
+            echo "D1 DB ready (${DB_ID:0:8}...)."
+            api PATCH "/accounts/${CF_ACCOUNT}/pages/projects/forcechains" "{\"deployment_configs\":{\"production\":{\"d1_databases\":{\"TELEMETRY_DB\":{\"id\":\"${DB_ID}\"}}},\"preview\":{\"d1_databases\":{\"TELEMETRY_DB\":{\"id\":\"${DB_ID}\"}}}}}" | node -e '
+              const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+              console.log("D1 binding:", r.success ? "bound" : (r.errors||[]).map(e=>e.message).join("; "));
+            '
+          else
+            echo "D1 provisioning skipped (token may not have D1:Edit)."
+          fi
+          echo "::endgroup::"
       - name: Deploy dist/ to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:
