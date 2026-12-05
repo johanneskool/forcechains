@@ -367,11 +367,11 @@
       const wx = world.x, wy = world.y;
       ctx.save();
       ctx.setTransform(sx, 0, 0, sy, ox, oy);
-      // Etched overhang Bronze / Silver / Gold markers projecting right of cliffEdge!
+      // Etched overhang Bronze / Silver / Gold markers cleanly below the deck floor!
       if (goal) {
         ctx.font = '600 0.20px "IBM Plex Mono", ui-monospace, monospace';
         ctx.textAlign = 'center';
-        const markerY = cliffY + 1.05;
+        const markerY = world.bounds.floor + 0.34;
         for (const [val, col, lbl] of [[goal.bronze, 'rgba(205,138,78,.78)', 'B'], [goal.silver, 'rgba(195,212,224,.82)', 'S'], [goal.gold, 'rgba(246,204,104,.94)', 'G']]) {
           const tx = cliffEdge + val;
           ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 0.035;
@@ -379,13 +379,13 @@
           ctx.fillText(lbl, tx, markerY + 0.36);
         }
       }
-      // Overhang caliper readout (% of slab length)
+      // Overhang caliper readout (% of slab length) below markers
       const oh = overhang();
       const ohPct = Math.max(0, Math.round((oh / 4.4) * 100));
       ctx.fillStyle = 'rgba(245, 224, 172, 0.92)';
-      ctx.font = '600 0.25px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.font = '600 0.24px "IBM Plex Mono", ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`${ohPct}% overhang`, cliffEdge + oh * 0.5, cliffY + 1.72);
+      ctx.fillText(`${ohPct}% overhang`, cliffEdge + oh * 0.5, world.bounds.floor + 1.08);
 
       for (const body of world.bodies) {
         if (body.removed) continue;

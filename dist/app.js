@@ -424,7 +424,7 @@ function puzzleGoalTag(level) {
   if (level.id === 'lintel') return 'Widen span without crack';
   if (level.id === 'wedge') return 'Extend the cantilever';
   if (level.id === 'blindspot') return 'Rotate dial · carve 4–8';
-  if (level.id === 'cushion') return 'Cushion drops · stack high';
+  if (level.id === 'cushion') return 'Cushion & stack high';
   if (g.type === 'height') return `Stack +${g.gold.toFixed(1)} stones`;
   if (g.type === 'excavate') return `Remove ${g.bronze}–${g.gold} stones`;
   if (g.type === 'unclog') return `Unclog in ${g.gold}–${g.bronze} pulls`;

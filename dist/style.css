@@ -729,7 +729,7 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
 #levels-menu {
   inset: calc(var(--hud-top) + 3.15rem) auto auto max(.6rem, env(safe-area-inset-left));
   margin: 0;
-  width: min(56rem, calc(100% - 1.2rem));
+  width: min(59rem, calc(100% - 1.2rem));
   max-height: calc(100dvh - var(--hud-top) - var(--hud-bottom) - 4.5rem);
   overflow: auto;
   scrollbar-width: thin;
@@ -798,7 +798,7 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
 }
 .tree-branch:first-child { border-left: 0; padding-left: .1rem; }
 @media (max-width: 560px) { .tree-branch { border-left: 0; padding: .45rem 0 0; border-top: 1px solid rgba(140, 152, 138, 0.14); } .tree-branch:first-child { border-top: 0; padding-top: 0; } }
-.tree-connector { width: 1px; height: 10px; background: #46534b; margin: 0 auto; font-size: 0; line-height: 0; color: transparent; }
+.tree-connector { width: 1px; height: 10px; background: #46534b; justify-self: center; margin: 0 auto; font-size: 0; line-height: 0; color: transparent; }
 .branch-title { font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; color: #8ea398; padding: 0 .1rem .22rem; }
 .level-node {
   display: grid;
