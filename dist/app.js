@@ -524,8 +524,7 @@ function undoStackMove() {
 
 function canPlaceInPuzzle() {
   if (!stackGame || !currentPuzzle) return true;
-  if (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'unclog') return false;
-  if (currentPuzzle.goal.type === 'rescue' && stackRound?.targetRescued) return false;
+  if (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'unclog' || currentPuzzle.goal.type === 'rescue') return false;
   return true;
 }
 
@@ -533,7 +532,7 @@ function updateBoardCursor(overDisk = null) {
   if (!stackGame) return;
   if (gesture?.lifted || gesture?.aiming) { board.style.cursor = 'grabbing'; return; }
   if (overDisk?.pinned) { board.style.cursor = 'not-allowed'; return; }
-  if (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog') {
+  if (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog' || currentPuzzle?.goal.type === 'rescue') {
     board.style.cursor = overDisk ? 'pointer' : 'default';
     return;
   }
@@ -976,7 +975,8 @@ function updateStackRound() {
   if (currentPuzzle?.goal.type === 'rescue' && !stackRound.medal) updateStackGoalUi();
   const isExcavate = currentPuzzle?.goal.type === 'excavate';
   const isUnclog = currentPuzzle?.goal.type === 'unclog';
-  const removedByPlayer = (isExcavate || isUnclog) ? stackRound.removed : stackHand.length;
+  const isRescue = currentPuzzle?.goal.type === 'rescue';
+  const removedByPlayer = (isExcavate || isUnclog || isRescue) ? stackRound.removed : stackHand.length;
   const dropped = stackRound.initial - (count + removedByPlayer);
   if (isUnclog) {
     const minDrops = currentPuzzle.goal.minDrops || 10;
@@ -3170,7 +3170,7 @@ function removeDiscs(disks, lift = 0) {
   resetButton.hidden = false;
   if (stackGame) {
     stackHoverDisk = null;
-    const keepInHand = currentPuzzle?.goal.type !== 'excavate' && currentPuzzle?.goal.type !== 'unclog';
+    const keepInHand = !currentPuzzle || currentPuzzle.goal.type === 'height';
     for (const disk of disks) {
       stackLiftedThisRun.add(disk.id);
       stackMoveSeq.push(['r', disk.id]);

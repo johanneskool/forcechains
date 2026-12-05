@@ -2,7 +2,18 @@
 /* Pull aggregated anonymous gameplay telemetry from https://play.jkool.dev/api/telemetry
  * Usage: TELEMETRY_READ_TOKEN=<token> node scripts/telemetry-report.mjs
  */
-const token = process.env.TELEMETRY_READ_TOKEN;
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+let token = process.env.TELEMETRY_READ_TOKEN || '';
+if (!token) {
+  const envFile = path.join(os.homedir(), '.config/cloudflare/telemetry-read.env');
+  if (fs.existsSync(envFile)) {
+    const m = fs.readFileSync(envFile, 'utf8').match(/TELEMETRY_READ_TOKEN=(\S+)/);
+    if (m) token = m[1];
+  }
+}
 const insights = process.argv.includes('--insights');
 const baseUrl = process.env.TELEMETRY_URL || 'https://play.jkool.dev/api/telemetry';
 const endpoint = insights ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}view=insights` : baseUrl;

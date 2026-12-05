@@ -67,7 +67,8 @@ function testCandidate(spec) {
     const dyn = exp.disks.filter(d => !d.pinned);
     if (dyn.length < 13 || dyn.length > 32) return null;
     const ks = scope.forceKeystone.computeKeystones(exp);
-    const ranked = dyn.map(d => ({ id: d.id, c: ks.criticality[d.slot] || 0, l: exp.loadCounts[d.slot] || 0, y: d.body.getPosition().y }));
+    const ranked = exp.disks.map((d, idx) => ({ id: d.id, pinned: d.pinned, isTarget: d.isTarget, c: ks.criticality[idx] || 0, l: exp.loadCounts[d.slot] || 0, y: d.body.getPosition().y })).filter(d => !d.pinned);
+    const allDark = ranked.filter(d => d.c < 0.15 && !d.isTarget);
     const darkest = [...ranked].sort((a, b) => a.c - b.c || a.l - b.l || a.y - b.y).slice(0, 3);
     const brightest = [...ranked].sort((a, b) => b.c - a.c || b.l - a.l).slice(0, 2);
 
@@ -86,7 +87,9 @@ function testCandidate(spec) {
 
     const safeDark = darkest.filter(d => testPull(d.id) === 0).length;
     const fatalBright = brightest.filter(d => testPull(d.id) >= 3).length;
-    if (safeDark < 2 || fatalBright < 1) return null;
+    if (safeDark < 3 || fatalBright < 1) return null;
+    // Strict Optical Honesty Gate: ZERO dark stones (crit < 0.15) may cause >=2 drops.
+    if (allDark.some(d => testPull(d.id) >= 2)) return null;
 
     if (spec.goal.type === 'rescue') {
       const target = dyn.find(d => d.isTarget);

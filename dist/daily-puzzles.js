@@ -3,15 +3,15 @@
   const DAILY_SPECS = [
   {
     "title": "Dawn Vault",
-    "seed": 103,
+    "seed": 105,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.766,
-    "target": 26,
-    "opening": 0.52,
+    "radius": 0.742,
+    "target": 24,
+    "opening": 0.5,
     "twin": false,
     "heavyIndices": [
-      22
+      20
     ],
     "goal": {
       "type": "height",
@@ -23,12 +23,12 @@
   },
   {
     "title": "Brass Span",
-    "seed": 104,
+    "seed": 106,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.79,
+    "radius": 0.78,
     "target": 27,
-    "opening": 0.52,
+    "opening": 0.5,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -41,60 +41,6 @@
   },
   {
     "title": "Keystone Drift",
-    "seed": 108,
-    "right": 11.33,
-    "cols": 6,
-    "radius": 0.73,
-    "target": 23,
-    "opening": 0.5,
-    "twin": false,
-    "heavyIndices": [],
-    "goal": {
-      "type": "rescue",
-      "bronze": 99,
-      "silver": 4,
-      "gold": 2
-    },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
-  },
-  {
-    "title": "Twin Viaduct",
-    "seed": 109,
-    "right": 13.8,
-    "cols": 8,
-    "radius": 0.75,
-    "target": 32,
-    "opening": 0.24,
-    "twin": true,
-    "heavyIndices": [],
-    "goal": {
-      "type": "height",
-      "bronze": 0.6,
-      "silver": 1.2,
-      "gold": 1.7
-    },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
-  },
-  {
-    "title": "Amber Crown",
-    "seed": 110,
-    "right": 11.33,
-    "cols": 6,
-    "radius": 0.79,
-    "target": 27,
-    "opening": 0.52,
-    "twin": false,
-    "heavyIndices": [],
-    "goal": {
-      "type": "excavate",
-      "bronze": 4,
-      "silver": 6,
-      "gold": 7
-    },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
-  },
-  {
-    "title": "Slate Bridge",
     "seed": 111,
     "right": 11.33,
     "cols": 6,
@@ -112,64 +58,8 @@
     "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
   },
   {
-    "title": "Counterweight",
-    "seed": 115,
-    "right": 11.33,
-    "cols": 6,
-    "radius": 0.766,
-    "target": 26,
-    "opening": 0.52,
-    "twin": false,
-    "heavyIndices": [
-      22
-    ],
-    "goal": {
-      "type": "height",
-      "bronze": 0.6,
-      "silver": 1.2,
-      "gold": 1.7
-    },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
-  },
-  {
-    "title": "Narrow Arch",
-    "seed": 116,
-    "right": 11.33,
-    "cols": 6,
-    "radius": 0.79,
-    "target": 27,
-    "opening": 0.52,
-    "twin": false,
-    "heavyIndices": [],
-    "goal": {
-      "type": "excavate",
-      "bronze": 4,
-      "silver": 6,
-      "gold": 7
-    },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
-  },
-  {
-    "title": "Catenary Study",
-    "seed": 117,
-    "right": 11.33,
-    "cols": 6,
-    "radius": 0.742,
-    "target": 24,
-    "opening": 0.5,
-    "twin": false,
-    "heavyIndices": [],
-    "goal": {
-      "type": "rescue",
-      "bronze": 99,
-      "silver": 4,
-      "gold": 2
-    },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
-  },
-  {
-    "title": "Hollow Rib",
-    "seed": 118,
+    "title": "Twin Viaduct",
+    "seed": 112,
     "right": 13.8,
     "cols": 8,
     "radius": 0.75,
@@ -186,8 +76,8 @@
     "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
   },
   {
-    "title": "Glass Buttress",
-    "seed": 119,
+    "title": "Amber Crown",
+    "seed": 113,
     "right": 11.33,
     "cols": 6,
     "radius": 0.79,
@@ -204,7 +94,7 @@
     "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
   },
   {
-    "title": "Twin Pier",
+    "title": "Slate Bridge",
     "seed": 120,
     "right": 11.33,
     "cols": 6,
@@ -222,7 +112,7 @@
     "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
   },
   {
-    "title": "Silent Keystone",
+    "title": "Counterweight",
     "seed": 123,
     "right": 11.33,
     "cols": 6,
@@ -242,13 +132,13 @@
     "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
   },
   {
-    "title": "Heavy Crown",
-    "seed": 124,
+    "title": "Narrow Arch",
+    "seed": 125,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.78,
-    "target": 27,
-    "opening": 0.5,
+    "radius": 0.79,
+    "target": 28,
+    "opening": 0.52,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -260,7 +150,7 @@
     "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
   },
   {
-    "title": "Deep Span",
+    "title": "Catenary Study",
     "seed": 127,
     "right": 11.33,
     "cols": 6,
@@ -278,7 +168,7 @@
     "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
   },
   {
-    "title": "Polarized Vault",
+    "title": "Hollow Rib",
     "seed": 128,
     "right": 13.8,
     "cols": 8,
@@ -296,7 +186,7 @@
     "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
   },
   {
-    "title": "Cantilever",
+    "title": "Glass Buttress",
     "seed": 130,
     "right": 11.33,
     "cols": 6,
@@ -314,13 +204,13 @@
     "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
   },
   {
-    "title": "Double Keystone",
-    "seed": 131,
+    "title": "Twin Pier",
+    "seed": 132,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.766,
-    "target": 26,
-    "opening": 0.54,
+    "radius": 0.73,
+    "target": 23,
+    "opening": 0.5,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -332,7 +222,7 @@
     "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
   },
   {
-    "title": "Vesper Arch",
+    "title": "Silent Keystone",
     "seed": 135,
     "right": 11.33,
     "cols": 6,
@@ -352,13 +242,13 @@
     "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
   },
   {
-    "title": "Stone Lattice",
-    "seed": 136,
+    "title": "Heavy Crown",
+    "seed": 137,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.78,
-    "target": 27,
-    "opening": 0.5,
+    "radius": 0.79,
+    "target": 28,
+    "opening": 0.52,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -370,13 +260,13 @@
     "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
   },
   {
-    "title": "Ochre Bridge",
-    "seed": 139,
+    "title": "Deep Span",
+    "seed": 144,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.766,
-    "target": 26,
-    "opening": 0.52,
+    "radius": 0.73,
+    "target": 23,
+    "opening": 0.5,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -388,8 +278,8 @@
     "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
   },
   {
-    "title": "Equilibrium",
-    "seed": 140,
+    "title": "Polarized Vault",
+    "seed": 152,
     "right": 13.8,
     "cols": 8,
     "radius": 0.75,
@@ -406,8 +296,8 @@
     "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
   },
   {
-    "title": "High Saddle",
-    "seed": 141,
+    "title": "Cantilever",
+    "seed": 153,
     "right": 11.33,
     "cols": 6,
     "radius": 0.77,
@@ -424,13 +314,13 @@
     "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
   },
   {
-    "title": "Split Span",
-    "seed": 142,
+    "title": "Double Keystone",
+    "seed": 159,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.754,
-    "target": 25,
-    "opening": 0.52,
+    "radius": 0.766,
+    "target": 26,
+    "opening": 0.5,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -442,8 +332,8 @@
     "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
   },
   {
-    "title": "Quiet Crown",
-    "seed": 143,
+    "title": "Vesper Arch",
+    "seed": 167,
     "right": 11.33,
     "cols": 6,
     "radius": 0.766,
@@ -462,13 +352,13 @@
     "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
   },
   {
-    "title": "Load Path",
-    "seed": 145,
+    "title": "Stone Lattice",
+    "seed": 170,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.78,
-    "target": 28,
-    "opening": 0.5,
+    "radius": 0.79,
+    "target": 27,
+    "opening": 0.52,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -480,8 +370,8 @@
     "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
   },
   {
-    "title": "Granular Vault",
-    "seed": 147,
+    "title": "Ochre Bridge",
+    "seed": 171,
     "right": 11.33,
     "cols": 6,
     "radius": 0.766,
@@ -498,8 +388,118 @@
     "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
   },
   {
+    "title": "Equilibrium",
+    "seed": 172,
+    "right": 13.8,
+    "cols": 8,
+    "radius": 0.75,
+    "target": 32,
+    "opening": 0.24,
+    "twin": true,
+    "heavyIndices": [],
+    "goal": {
+      "type": "height",
+      "bronze": 0.6,
+      "silver": 1.2,
+      "gold": 1.7
+    },
+    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+  },
+  {
+    "title": "High Saddle",
+    "seed": 173,
+    "right": 11.33,
+    "cols": 6,
+    "radius": 0.79,
+    "target": 28,
+    "opening": 0.52,
+    "twin": false,
+    "heavyIndices": [],
+    "goal": {
+      "type": "excavate",
+      "bronze": 4,
+      "silver": 6,
+      "gold": 7
+    },
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+  },
+  {
+    "title": "Split Span",
+    "seed": 174,
+    "right": 11.33,
+    "cols": 6,
+    "radius": 0.754,
+    "target": 25,
+    "opening": 0.5,
+    "twin": false,
+    "heavyIndices": [],
+    "goal": {
+      "type": "rescue",
+      "bronze": 99,
+      "silver": 4,
+      "gold": 2
+    },
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+  },
+  {
+    "title": "Quiet Crown",
+    "seed": 175,
+    "right": 11.33,
+    "cols": 6,
+    "radius": 0.766,
+    "target": 26,
+    "opening": 0.52,
+    "twin": false,
+    "heavyIndices": [
+      22
+    ],
+    "goal": {
+      "type": "height",
+      "bronze": 0.6,
+      "silver": 1.2,
+      "gold": 1.7
+    },
+    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+  },
+  {
+    "title": "Load Path",
+    "seed": 177,
+    "right": 11.33,
+    "cols": 6,
+    "radius": 0.77,
+    "target": 28,
+    "opening": 0.48,
+    "twin": false,
+    "heavyIndices": [],
+    "goal": {
+      "type": "excavate",
+      "bronze": 4,
+      "silver": 6,
+      "gold": 7
+    },
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+  },
+  {
+    "title": "Granular Vault",
+    "seed": 179,
+    "right": 11.33,
+    "cols": 6,
+    "radius": 0.766,
+    "target": 26,
+    "opening": 0.54,
+    "twin": false,
+    "heavyIndices": [],
+    "goal": {
+      "type": "rescue",
+      "bronze": 99,
+      "silver": 4,
+      "gold": 2
+    },
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+  },
+  {
     "title": "Iron Abutment",
-    "seed": 148,
+    "seed": 180,
     "right": 13.8,
     "cols": 8,
     "radius": 0.75,
@@ -517,12 +517,12 @@
   },
   {
     "title": "Meridian Arch",
-    "seed": 149,
+    "seed": 181,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.79,
+    "radius": 0.78,
     "target": 28,
-    "opening": 0.52,
+    "opening": 0.5,
     "twin": false,
     "heavyIndices": [],
     "goal": {
@@ -535,12 +535,12 @@
   },
   {
     "title": "Solstice Span",
-    "seed": 152,
+    "seed": 186,
     "right": 11.33,
     "cols": 6,
-    "radius": 0.73,
-    "target": 23,
-    "opening": 0.54,
+    "radius": 0.754,
+    "target": 25,
+    "opening": 0.5,
     "twin": false,
     "heavyIndices": [],
     "goal": {
