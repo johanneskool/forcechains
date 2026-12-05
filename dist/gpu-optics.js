@@ -149,17 +149,17 @@ ${color}
     const sceneBackground = `
       uniform vec4 camera;
       uniform vec2 sceneSize;
-      uniform vec3 bounds;
+      uniform vec4 bounds;
       uniform vec3 filters;
       vec2 worldPoint() {
         return (vec2(gl_FragCoord.x, sceneSize.y - gl_FragCoord.y) - camera.zw) / camera.xy;
       }
       vec3 trayColor(vec2 world) {
         vec3 surround = vec3(15., 19., 18.) / 255.;
-        if (world.x < .67 || world.x > bounds.x || world.y > bounds.y || world.y < bounds.z) return surround;
-        float w = max(.1, bounds.x - .67);
+        if (world.x < bounds.w || world.x > bounds.x || world.y > bounds.y || world.y < bounds.z) return surround;
+        float w = max(.1, bounds.x - bounds.w);
         float h = max(.1, bounds.y - bounds.z);
-        vec2 uv = vec2((world.x - .67) / w, clamp((world.y - bounds.z) / h, 0., 1.));
+        vec2 uv = vec2((world.x - bounds.w) / w, clamp((world.y - bounds.z) / h, 0., 1.));
         // Soft studio polariscope diffuser lamp + polarizer-coupled bright-field lift.
         vec2 centered = (uv - vec2(.5, .56)) * vec2(1.15, 1.35);
         float lamp = exp(-dot(centered, centered) * 1.45);
@@ -176,7 +176,7 @@ ${color}
         vec3 lineTint = mix(vec3(96., 128., 122.) / 255., vec3(42., 54., 50.) / 255., filters.x * .55);
         base = mix(base, lineTint, minorLine * .09 + majorLine * .20 + crossMark * .28);
         // Subtle top-to-bottom optical diffuser rim vignette inside the cell walls.
-        float wallShadow = smoothstep(0., .38, world.x - .67) * smoothstep(0., .38, bounds.x - world.x)
+        float wallShadow = smoothstep(0., .38, world.x - bounds.w) * smoothstep(0., .38, bounds.x - world.x)
           * smoothstep(0., .32, bounds.y - world.y);
         return base * (.84 + .16 * wallShadow);
       }
@@ -206,7 +206,7 @@ ${color}
         uniform sampler2D backdropTexture;
         uniform vec4 camera;
         uniform vec2 sceneSize;
-        uniform vec3 bounds;
+        uniform vec4 bounds;
         uniform bool scene;
         uniform bool lens;`) + `
 ${atlasSample}
@@ -229,7 +229,7 @@ ${atlasSample}
             float nz = cos(tilt);
             vec2 reflected = point * (2. * nz * sin(tilt) / max(.001, radius));
             float worldX = (gl_FragCoord.x - camera.z) / camera.x;
-            float lightBand = (clamp((worldX - .67) / max(.1, bounds.x - .67), 0., 1.) - .5) * .2;
+            float lightBand = (clamp((worldX - bounds.w) / max(.1, bounds.x - bounds.w), 0., 1.) - .5) * .2;
             vec2 strip = vec2(reflected.x + .32 * reflected.y + .48 + lightBand, reflected.y + .55);
             vec2 bounce = reflected - vec2(.35,.67);
             float f1 = 1. - nz;
@@ -481,7 +481,8 @@ ${atlasSample}
         sc.w = pixelWidth; sc.h = pixelHeight; sc.key = '';
       }
       const bgBase = lens ? filters.baseline : .85;
-      const nextKey = `${pixelWidth},${pixelHeight},${(sx*resolution).toFixed(3)},${(sy*resolution).toFixed(3)},${(ox*resolution).toFixed(2)},${(oy*resolution).toFixed(2)},${scene.right.toFixed(4)},${scene.floor.toFixed(3)},${(scene.top ?? -1e4).toFixed(3)},${bgBase.toFixed(4)}`;
+      const bLeft = scene.left ?? .67;
+      const nextKey = `${pixelWidth},${pixelHeight},${(sx*resolution).toFixed(3)},${(sy*resolution).toFixed(3)},${(ox*resolution).toFixed(2)},${(oy*resolution).toFixed(2)},${bLeft.toFixed(4)},${scene.right.toFixed(4)},${scene.floor.toFixed(3)},${(scene.top ?? -1e4).toFixed(3)},${bgBase.toFixed(4)}`;
       if (nextKey !== sc.key) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, sc.fbo);
         gl.viewport(0, 0, pixelWidth, pixelHeight);
@@ -522,7 +523,7 @@ ${atlasSample}
     function setSceneUniforms([camera, size, bounds, bgFilters]) {
       gl.uniform4f(camera, sx*resolution, sy*resolution, ox*resolution, oy*resolution);
       gl.uniform2f(size, pixelWidth, pixelHeight);
-      gl.uniform3f(bounds, scene.right, scene.floor, scene.top ?? -1e4);
+      gl.uniform4f(bounds, scene.right, scene.floor, scene.top ?? -1e4, scene.left ?? .67);
       if (bgFilters) gl.uniform3f(bgFilters, lens ? filters.baseline : .85, filters.cos, filters.sin);
     }
 

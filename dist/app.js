@@ -1309,16 +1309,20 @@ function drawChamber(now) {
   }
   const innerRight = chamberInnerRight();
   if (!gpuScene) {
-    const cx = (chamber.left + innerRight) / 2, cy = trayTop + (chamber.floor - trayTop) * .56;
-    const rad = Math.max(innerRight - chamber.left, chamber.floor - trayTop) * .72;
+    const bx0 = stackGame ? -offsetX / scaleX : chamber.left;
+    const bx1 = stackGame ? (board.width - offsetX) / scaleX : innerRight;
+    const by0 = stackGame ? -offsetY / scale : trayTop;
+    const by1 = stackGame ? (board.height - offsetY) / scale : chamber.floor;
+    const cx = (bx0 + bx1) / 2, cy = by0 + (by1 - by0) * .56;
+    const rad = Math.max(bx1 - bx0, by1 - by0) * .72;
     const bg = ctx.createRadialGradient(cx, cy, .2, cx, cy, rad);
     const bright = lens ? filters.baseline * .58 : .5;
     bg.addColorStop(0, `rgb(${Math.round(44 + 78 * bright)}, ${Math.round(62 + 74 * bright)}, ${Math.round(60 + 68 * bright)})`);
     bg.addColorStop(1, `rgb(${Math.round(20 + 54 * bright)}, ${Math.round(28 + 58 * bright)}, ${Math.round(28 + 54 * bright)})`);
     ctx.fillStyle = bg;
-    ctx.fillRect(chamber.left, trayTop, innerRight - chamber.left, chamber.floor - trayTop);
+    ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
     ctx.fillStyle = trayPattern;
-    ctx.fillRect(chamber.left, trayTop, innerRight - chamber.left, chamber.floor - trayTop);
+    ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
   }
   const jawWidth = Math.max(.14, 10 * ratio / scale);
   if (waterfall) {
@@ -1371,191 +1375,194 @@ function drawChamber(now) {
     const worldTop = -offsetY / scale;
     const worldBottom = (board.height - offsetY) / scale;
     const css = ratio / scale;
+    const jawW = Math.max(.34, 14 * css);
+    const deckH = Math.max(.42, 18 * css);
+    const lip = Math.max(.12, 5 * css);
 
     ctx.save();
-    // 1. Subtle translucent shadow depth in the drop-shaft below the open gate(s) so WebGL falling discs stay visible!
-    const abyss = ctx.createLinearGradient(0, chamber.floor, 0, worldBottom);
-    abyss.addColorStop(0, 'rgba(6, 10, 8, 0.14)');
-    abyss.addColorStop(.65, 'rgba(5, 8, 7, 0.36)');
-    abyss.addColorStop(1, 'rgba(3, 5, 4, 0.62)');
-    ctx.fillStyle = abyss;
-    ctx.fillRect(chamber.left, chamber.floor, Math.max(0, rightWall - chamber.left), Math.max(0, worldBottom - chamber.floor));
-
-    // Subtle soft ambient glow spilling down from the polariscope aperture into the shaft.
-    const spill = ctx.createLinearGradient(0, chamber.floor, 0, chamber.floor + 1.6);
-    spill.addColorStop(0, 'rgba(130, 174, 162, 0.10)');
-    spill.addColorStop(1, 'rgba(130, 174, 162, 0)');
-    ctx.fillStyle = spill;
-    ctx.fillRect(chamber.left, chamber.floor, Math.max(0, rightWall - chamber.left), 1.6);
-
-    // 2. Full-bleed architectural stone/slate monolith piers extending edge-to-edge.
-    const drawMonolith = (x0, y0, w, h, bevelSide) => {
-      if (w <= .01 || h <= .01) return;
-      const g = ctx.createLinearGradient(x0, 0, x0 + w, 0);
-      if (bevelSide === 'right') {
-        g.addColorStop(0, '#121614');
-        g.addColorStop(.82, '#1b211d');
-        g.addColorStop(1, '#29302a');
-      } else if (bevelSide === 'left') {
-        g.addColorStop(0, '#29302a');
-        g.addColorStop(.18, '#1b211d');
-        g.addColorStop(1, '#121614');
-      } else {
-        g.addColorStop(0, '#282f29');
-        g.addColorStop(.5, '#1d231f');
-        g.addColorStop(1, '#282f29');
-      }
-      ctx.fillStyle = g;
-      ctx.fillRect(x0, y0, w, h);
-
-      // Subtle staggered ashlar masonry courses (horizontal beds + alternating vertical joints).
-      const stepY = 1.35;
-      const stepX = 2.6;
-      const startY = Math.ceil(y0 / stepY) * stepY;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
-      ctx.lineWidth = Math.max(.016, 1.1 * css);
+    // 1. Recessed drop-chute cutout shadow ONLY beneath the open floor gap(s) in the full-screen optical bench.
+    const drawCutout = (x0, x1) => {
+      if (x1 - x0 <= .05) return;
+      const chute = ctx.createLinearGradient(0, chamber.floor, 0, worldBottom);
+      chute.addColorStop(0, 'rgba(6, 10, 9, 0.42)');
+      chute.addColorStop(.55, 'rgba(5, 8, 7, 0.58)');
+      chute.addColorStop(1, 'rgba(3, 5, 4, 0.78)');
+      ctx.fillStyle = chute;
+      ctx.fillRect(x0, chamber.floor, x1 - x0, Math.max(0, worldBottom - chamber.floor));
+      ctx.strokeStyle = 'rgba(148, 168, 156, 0.25)';
+      ctx.lineWidth = Math.max(.018, 1.1 * css);
       ctx.beginPath();
-      for (let row = 0, cy = startY; cy < y0 + h; row++, cy += stepY) {
-        ctx.moveTo(x0, cy);
-        ctx.lineTo(x0 + w, cy);
-        const shift = (row % 2) * (stepX * .5);
-        const startX = Math.ceil((x0 - shift) / stepX) * stepX + shift;
-        for (let cx = startX; cx < x0 + w; cx += stepX) {
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(cx, Math.min(y0 + h, cy + stepY));
-        }
-      }
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
-      ctx.lineWidth = Math.max(.014, .9 * css);
-      ctx.beginPath();
-      for (let cy = startY; cy < y0 + h; cy += stepY) {
-        ctx.moveTo(x0, cy + .022);
-        ctx.lineTo(x0 + w, cy + .022);
-      }
+      ctx.moveTo(x0, chamber.floor); ctx.lineTo(x0, worldBottom);
+      ctx.moveTo(x1, chamber.floor); ctx.lineTo(x1, worldBottom);
       ctx.stroke();
     };
-
-    // Left & right full-bleed viewport walls
-    drawMonolith(worldLeft, worldTop, Math.max(0, chamber.left - worldLeft), Math.max(0, worldBottom - worldTop), 'right');
-    drawMonolith(rightWall, worldTop, Math.max(0, worldRight - rightWall), Math.max(0, worldBottom - worldTop), 'left');
-
-    // Soft diffuser light spill grazing the inner stone reveals from the illuminated polariscope aperture.
-    const revealW = Math.min(1.6, Math.max(.6, (chamber.left - worldLeft) * .42));
-    if (revealW > .05) {
-      const spillL = ctx.createLinearGradient(chamber.left, 0, chamber.left - revealW, 0);
-      spillL.addColorStop(0, 'rgba(132, 178, 166, 0.13)');
-      spillL.addColorStop(.45, 'rgba(110, 152, 142, 0.045)');
-      spillL.addColorStop(1, 'rgba(110, 152, 142, 0)');
-      ctx.fillStyle = spillL;
-      ctx.fillRect(chamber.left - revealW, trayTop, revealW, chamber.floor - trayTop);
-    }
-    const revealRW = Math.min(1.6, Math.max(.6, (worldRight - rightWall) * .42));
-    if (revealRW > .05) {
-      const spillR = ctx.createLinearGradient(rightWall, 0, rightWall + revealRW, 0);
-      spillR.addColorStop(0, 'rgba(132, 178, 166, 0.13)');
-      spillR.addColorStop(.45, 'rgba(110, 152, 142, 0.045)');
-      spillR.addColorStop(1, 'rgba(110, 152, 142, 0)');
-      ctx.fillStyle = spillR;
-      ctx.fillRect(rightWall, trayTop, revealRW, chamber.floor - trayTop);
+    if (archGate && archGate2) {
+      drawCutout(archGate[0], archGate[1]);
+      drawCutout(archGate2[0], archGate2[1]);
+    } else if (archGate) {
+      drawCutout(archGate[0], archGate[1]);
+    } else {
+      drawCutout(chamber.left, rightWall);
     }
 
-    // Etched vernier calibration marks on the outer stone abutments flanking the chamber.
-    const vernierW = Math.min(chamber.left - worldLeft, worldRight - rightWall);
-    if (vernierW > .55) {
-      ctx.strokeStyle = 'rgba(176, 188, 170, 0.22)';
-      ctx.lineWidth = Math.max(.015, 1 * css);
+    // 2. Machined horizontal bench floor-deck beams & central masonry pier anchoring the abutments.
+    const drawDeckBeam = (x0, x1) => {
+      const w = x1 - x0;
+      if (w <= .04) return;
+      const g = ctx.createLinearGradient(0, chamber.floor, 0, chamber.floor + deckH);
+      g.addColorStop(0, '#5a6152');
+      g.addColorStop(.28, '#363c33');
+      g.addColorStop(1, '#1d221e');
+      roundedRect(x0, chamber.floor, w, deckH, .04, g, '#888c79');
+      // Subtle recessed rail channel + hex bolts along the deck beam.
+      ctx.fillStyle = '#151916';
+      ctx.fillRect(x0 + .08, chamber.floor + deckH * .52, Math.max(0, w - .16), deckH * .22);
+      const boltStep = 1.6;
+      ctx.fillStyle = '#9aa08c';
+      for (let bx = x0 + .55; bx < x1 - .35; bx += boltStep) {
+        ctx.beginPath();
+        ctx.arc(bx, chamber.floor + deckH * .63, Math.max(.04, 2 * css), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+    if (archGate && archGate2) {
+      drawDeckBeam(worldLeft, archGate[0]);
+      drawDeckBeam(archGate[1], archGate2[0]);
+      drawDeckBeam(archGate2[1], worldRight);
+    } else if (archGate) {
+      drawDeckBeam(worldLeft, archGate[0]);
+      drawDeckBeam(archGate[1], worldRight);
+    } else {
+      drawDeckBeam(worldLeft, chamber.left);
+      drawDeckBeam(rightWall, worldRight);
+    }
+
+    // 3. In-game machined retaining fixtures (threaded brass leadscrews + collars) holding the fixed puzzle width!
+    const drawLeadscrew = (x0, x1, cy, heavy = false) => {
+      const len = x1 - x0;
+      if (len <= .08) return;
+      const r = heavy ? .19 : .125;
+      const shaft = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+      shaft.addColorStop(0, '#5d4a26');
+      shaft.addColorStop(.28, '#d4af64');
+      shaft.addColorStop(.55, '#9d7d3d');
+      shaft.addColorStop(1, '#3e3117');
+      ctx.fillStyle = shaft;
+      ctx.fillRect(x0, cy - r, len, r * 2);
+      // Crisp diagonal leadscrew thread pitch lines.
+      ctx.strokeStyle = 'rgba(32, 24, 10, 0.55)';
+      ctx.lineWidth = Math.max(.018, 1 * css);
+      const pitch = heavy ? .22 : .18;
       ctx.beginPath();
-      const vStart = Math.ceil(trayTop * 2) / 2;
-      for (let vy = vStart; vy <= chamber.floor - .1; vy += .5) {
-        const major = Math.abs(vy - Math.round(vy)) < .01;
-        const len = major ? .28 : .14;
-        ctx.moveTo(chamber.left - jawWidth - .08, vy);
-        ctx.lineTo(chamber.left - jawWidth - .08 - len, vy);
-        ctx.moveTo(rightWall + jawWidth + .08, vy);
-        ctx.lineTo(rightWall + jawWidth + .08 + len, vy);
+      for (let tx = x0 + .06; tx < x1 - .06; tx += pitch) {
+        ctx.moveTo(tx, cy - r);
+        ctx.lineTo(tx + pitch * .45, cy + r);
       }
       ctx.stroke();
-    }
-
-    // Top architectural lintel fascia beam backing the header HUD
-    const lintelH = Math.max(0, trayTop - worldTop);
-    if (lintelH > .01) {
-      const lg = ctx.createLinearGradient(0, worldTop, 0, trayTop);
-      lg.addColorStop(0, '#101412');
-      lg.addColorStop(.85, '#171d19');
-      lg.addColorStop(1, '#232a24');
-      ctx.fillStyle = lg;
-      ctx.fillRect(worldLeft, worldTop, worldRight - worldLeft, lintelH);
-      ctx.strokeStyle = 'rgba(156, 166, 146, 0.28)';
-      ctx.lineWidth = Math.max(.02, 1.2 * css);
+      // Subtle top specular highlight along the brass shaft.
+      ctx.strokeStyle = 'rgba(255, 236, 178, 0.34)';
+      ctx.lineWidth = Math.max(.014, .8 * css);
       ctx.beginPath();
-      ctx.moveTo(chamber.left, trayTop);
-      ctx.lineTo(rightWall, trayTop);
+      ctx.moveTo(x0, cy - r * .55);
+      ctx.lineTo(x1, cy - r * .55);
       ctx.stroke();
+    };
+    const drawCollar = (x, cy, side, heavy = false) => {
+      const cw = heavy ? .42 : .30;
+      const ch = heavy ? .68 : .50;
+      const cx = side === 'left' ? x - cw : x;
+      const g = ctx.createLinearGradient(0, cy - ch * .5, 0, cy + ch * .5);
+      g.addColorStop(0, '#62695b');
+      g.addColorStop(.5, '#3b4137');
+      g.addColorStop(1, '#232822');
+      roundedRect(cx, cy - ch * .5, cw, ch, .04, g, '#8e937f');
+      // Mounting hex bolts on collar
+      ctx.fillStyle = '#c8c4a4';
+      const br = Math.max(.032, 1.6 * css);
+      for (const dy of [-ch * .3, ch * .3]) {
+        ctx.beginPath();
+        ctx.arc(cx + cw * .5, cy + dy, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    const jawTop = Math.max(worldTop, trayTop);
+    const jawH = chamber.floor - jawTop + deckH;
+    const screwYs = [
+      jawTop + (chamber.floor - jawTop) * .30,
+      jawTop + (chamber.floor - jawTop) * .76
+    ];
+    // Left retaining jaw leadscrews (extending from left viewport edge to left jaw)
+    const leftBack = chamber.left - jawW;
+    if (leftBack - worldLeft > .12) {
+      for (const sy of screwYs) {
+        drawLeadscrew(worldLeft, leftBack, sy, false);
+        drawCollar(leftBack, sy, 'left', false);
+      }
+    }
+    // Right retaining jaw leadscrews (or heavy hydraulic vise ram on #9 The Squeeze)
+    const rightBack = rightWall + jawW;
+    if (worldRight - rightBack > .12) {
+      if (currentPuzzle?.layout.lockedVise) {
+        const midY = (jawTop + chamber.floor) * .56;
+        drawLeadscrew(rightBack, worldRight, midY, true);
+        drawCollar(rightBack, midY, 'right', true);
+      } else {
+        for (const sy of screwYs) {
+          drawLeadscrew(rightBack, worldRight, sy, false);
+          drawCollar(rightBack, sy, 'right', false);
+        }
+      }
     }
 
-    // Solid foundation piers plunging into the abyss beneath every floor abutment & central pier.
-    const pierDepth = Math.max(0, worldBottom - chamber.floor);
-    if (archGate && archGate2 && pierDepth > .01) {
-      const [g1L, g1R] = archGate;
-      const [g2L, g2R] = archGate2;
-      if (g1L > chamber.left + .05) drawMonolith(chamber.left, chamber.floor, g1L - chamber.left, pierDepth, 'right');
-      if (g2L > g1R + .05) drawMonolith(g1R, chamber.floor, g2L - g1R, pierDepth, 'both');
-      if (rightWall > g2R + .05) drawMonolith(g2R, chamber.floor, rightWall - g2R, pierDepth, 'left');
-    } else if (archGate && pierDepth > .01) {
-      const [gL, gR] = archGate;
-      if (gL > chamber.left + .05) drawMonolith(chamber.left, chamber.floor, gL - chamber.left, pierDepth, 'right');
-      if (rightWall > gR + .05) drawMonolith(gR, chamber.floor, rightWall - gR, pierDepth, 'left');
-    }
+    // 4. Heavy machined anodized steel retaining jaws + rubber friction liners + abutment caps.
+    drawShutter(now, jawW);
+    const jawGradL = ctx.createLinearGradient(chamber.left - jawW, 0, chamber.left, 0);
+    jawGradL.addColorStop(0, '#3a4136');
+    jawGradL.addColorStop(.55, '#596152');
+    jawGradL.addColorStop(1, '#787e6c');
+    roundedRect(chamber.left - jawW, jawTop, jawW, jawH, .045, jawGradL, '#969b86');
 
-    // Machined hydraulic clamp ram embedded in the right pier for #9 The Squeeze.
-    if (currentPuzzle?.layout.lockedVise) {
-      const midY = (trayTop + chamber.floor) * .56;
-      const ramLen = Math.max(1.4, worldRight - rightWall);
-      roundedRect(rightWall + jawWidth * .8, midY - .22, ramLen, .44, .06, '#2f342c', '#767a67');
-      roundedRect(rightWall + jawWidth * .8, midY - .07, ramLen, .14, .03, '#4c5246');
-    }
+    const jawGradR = ctx.createLinearGradient(rightWall, 0, rightWall + jawW, 0);
+    jawGradR.addColorStop(0, '#787e6c');
+    jawGradR.addColorStop(.45, '#596152');
+    jawGradR.addColorStop(1, '#3a4136');
+    roundedRect(rightWall, jawTop, jawW, jawH, .045, jawGradR, '#969b86');
 
-    // Crisp machined inner chamber reveals + rubber grips + abutment caps.
-    drawShutter(now, jawWidth);
-    roundedRect(chamber.left - jawWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, '#545b4d', '#8b8f7a');
-    roundedRect(rightWall, trayTop, jawWidth, chamber.floor - trayTop, .04, '#545b4d', '#8b8f7a');
     drawRubberSide(chamber.left, -1);
     drawRubberSide(rightWall, 1);
 
-    // Machined metallic aperture corner brackets anchoring the 4 corners of the polariscope frame.
-    const arm = Math.min(.62, (rightWall - chamber.left) * .09);
-    const thick = Math.max(.055, 2.2 * css);
-    const bxL = chamber.left - jawWidth - .02;
-    const bxR = rightWall + jawWidth + .02;
-    const byT = trayTop - .02;
-    const byB = chamber.floor + Math.max(.12, 5 * ratio / scale) + .04;
-    ctx.strokeStyle = '#9aa08c';
+    // Subtle etched vernier calibration ticks on the outer faces of both jaws.
+    ctx.strokeStyle = 'rgba(214, 224, 206, 0.30)';
+    ctx.lineWidth = Math.max(.015, 1 * css);
+    ctx.beginPath();
+    const vStart = Math.ceil(jawTop * 2) / 2;
+    for (let vy = vStart; vy <= chamber.floor - .1; vy += .5) {
+      const major = Math.abs(vy - Math.round(vy)) < .01;
+      const len = major ? jawW * .44 : jawW * .24;
+      ctx.moveTo(chamber.left - jawW + .02, vy);
+      ctx.lineTo(chamber.left - jawW + .02 + len, vy);
+      ctx.moveTo(rightWall + jawW - .02, vy);
+      ctx.lineTo(rightWall + jawW - .02 - len, vy);
+    }
+    ctx.stroke();
+
+    // Machined end-cap corner brackets at the top & bottom of the retaining jaws.
+    const arm = Math.min(.48, (rightWall - chamber.left) * .07);
+    const thick = Math.max(.05, 2 * css);
+    const bxL = chamber.left - jawW - .02;
+    const bxR = rightWall + jawW + .02;
+    const byT = jawTop - .02;
+    const byB = chamber.floor + lip + .04;
+    ctx.strokeStyle = '#aeb49e';
     ctx.lineWidth = thick;
     ctx.lineCap = 'square';
     ctx.beginPath();
-    // Top-left
     ctx.moveTo(bxL, byT + arm); ctx.lineTo(bxL, byT); ctx.lineTo(bxL + arm, byT);
-    // Top-right
     ctx.moveTo(bxR - arm, byT); ctx.lineTo(bxR, byT); ctx.lineTo(bxR, byT + arm);
-    // Bottom-left
     ctx.moveTo(bxL, byB - arm); ctx.lineTo(bxL, byB); ctx.lineTo(bxL + arm, byB);
-    // Bottom-right
     ctx.moveTo(bxR - arm, byB); ctx.lineTo(bxR, byB); ctx.lineTo(bxR, byB - arm);
     ctx.stroke();
-    ctx.fillStyle = '#c8c4a4';
-    const boltR = Math.max(.032, 1.5 * css);
-    for (const [cx, cy] of [
-      [bxL + thick * .9, byT + thick * .9],
-      [bxR - thick * .9, byT + thick * .9],
-      [bxL + thick * .9, byB - thick * .9],
-      [bxR - thick * .9, byB - thick * .9]
-    ]) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, boltR, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
     return;
   }
@@ -1779,8 +1786,17 @@ function drawForces(now) {
   if (renderGpuOptics) {
     if (!opticsDirty) return;
     const resolution = renderGpuOptics.hasStressAtlas ? 1 : Math.min(1, 1.5 / ratio);
-    sceneOptions.right = chamberInnerRight();
-    sceneOptions.top = trayTop;
+    if (stackGame) {
+      sceneOptions.left = -offsetX / scaleX;
+      sceneOptions.right = (board.width - offsetX) / scaleX;
+      sceneOptions.top = -offsetY / scale;
+      sceneOptions.floor = (board.height - offsetY) / scale;
+    } else {
+      sceneOptions.left = chamber.left;
+      sceneOptions.right = chamberInnerRight();
+      sceneOptions.top = trayTop;
+      sceneOptions.floor = chamber.floor;
+    }
     sceneOptions.lens = lens;
     sceneOptions.moving = simulationMoving();
     sceneOptions.prevLifted = stackGame && stackPrevLiftedIds.size ? stackPrevLiftedIds : null;
