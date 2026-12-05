@@ -107,14 +107,20 @@
   const hertzBaseSq = .0025;
   const hertzSlope = .0005;
   const hertzMaxSq = .055;
+  let contactA2 = new Float32Array(32);
 
   function hertzFootprintSq(fx, fy) {
-    const a2 = hertzBaseSq + hertzSlope * Math.hypot(fx, fy);
+    const a2 = hertzBaseSq + hertzSlope * Math.sqrt(fx * fx + fy * fy);
     return a2 > hertzMaxSq ? hertzMaxSq : a2;
   }
 
   function computePackedStress(size, loads, offset, count, stress = new Float32Array(2 * size * size)) {
     const { xs, ys, used } = pixelCenters(size);
+    if (count > contactA2.length) contactA2 = new Float32Array(count);
+    for (let c = 0; c < count; c++) {
+      const k = offset + c * 4;
+      contactA2[c] = hertzFootprintSq(loads[k + 2], loads[k + 3]);
+    }
     for (let index = 0; index < used; index++) {
       const x = xs[index], y = ys[index];
       let q = 0;
@@ -122,12 +128,13 @@
       // Sum the deviatoric parts of the Flamant solutions for boundary loads.
       // The circular disk's isotropic stress correction cancels in q and u.
       // Soften the point-load singularity over a 2D Hertzian contact footprint (a^2 ~ |F|/R).
-      for (let k = offset; k < offset + count * 4; k += 4) {
+      for (let c = 0; c < count; c++) {
+        const k = offset + c * 4;
         const nx = loads[k], ny = loads[k+1], fx = loads[k+2], fy = loads[k+3];
         const dx = x - nx;
         const dy = y - ny;
         const dx2 = dx*dx, dy2 = dy*dy;
-        const distanceSquared = dx2 + dy2 + hertzFootprintSq(fx, fy);
+        const distanceSquared = dx2 + dy2 + contactA2[c];
         const weight = (dx * fx + dy * fy) / (distanceSquared * distanceSquared);
         q += weight * (dx2 - dy2);
         u += weight * 2 * dx * dy;
