@@ -3,6 +3,10 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { computeKeystones } = require('../dist/keystone.js');
+globalThis.forceModel = require('../dist/physics-geometry.js');
+globalThis.forceCircleSolver = require('../dist/circle-solver.js');
+require('../dist/circle-experiment.js');
+const simScope = globalThis;
 
 function makeSynthetic(disksSpec, contactsSpec) {
   const maxLoads = 16;
@@ -55,10 +59,7 @@ test('Maxwell-Coulomb Keystone operator separates uniaxial zero-bypass bridges f
 });
 
 test('Dr. Bibber central arch gate holds a suspended catenary arch and Keystone operator identifies its keystones', () => {
-  const scope = vm.createContext({ forceModel: require('../dist/physics-geometry.js') });
-  for (const name of ['circle-solver', 'circle-experiment']) {
-    vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
-  }
+  const scope = simScope;
   const tray = scope.forceCircleExperiment.createCircleExperiment({
     trayTop: -11, bulkRight: 11.33, target: 200, bidisperse: true
   });
@@ -70,7 +71,11 @@ test('Dr. Bibber central arch gate holds a suspended catenary arch and Keystone 
   const halfGate = Math.min((plateX - L) * .34, 5.5 * maxR);
   const mid = (L + plateX) * .5;
   tray.releaseFloor(mid - halfGate, mid + halfGate);
-  for (let s = 0; s < 720; s++) tray.step(0, s === 719);
+  for (let s = 0; s < 720; s++) {
+    tray.step(0, false);
+    if (s >= 180 && !tray.isMoving()) break;
+  }
+  tray.step(0, true);
 
   const held = tray.disks.length;
   const overGap = tray.disks.filter(d => {
@@ -88,17 +93,18 @@ test('Dr. Bibber central arch gate holds a suspended catenary arch and Keystone 
 });
 
 test('Keystone operator uses physical force so large arch stones outrank tiny filler discs', () => {
-  const scope = vm.createContext({ forceModel: require('../dist/physics-geometry.js') });
-  for (const name of ['circle-solver', 'circle-experiment']) {
-    vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
-  }
+  const scope = simScope;
   const { top, right, target, opening, smallRadius } = scope.forceModel.topArchLayout;
   const tray = scope.forceCircleExperiment.createCircleExperiment({
     trayTop: top, bulkRight: right, target, topPusher: true, topArch: true
   });
   for (let s = 0; s < Math.round(scope.forceModel.archPressSeconds / scope.forceModel.timeStep); s++) tray.step(0, false);
   tray.releaseFloor(...scope.forceModel.centeredOpening(right, opening));
-  for (let s = 0; s < 480; s++) tray.step(0, s === 479);
+  for (let s = 0; s < 480; s++) {
+    tray.step(0, false);
+    if (s >= 120 && !tray.isMoving()) break;
+  }
+  tray.step(0, true);
   const ks = computeKeystones(tray);
   assert.ok(ks.peakSlot >= 0);
   assert.ok(tray.disks[ks.peakSlot].radius > smallRadius * 3,

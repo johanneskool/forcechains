@@ -3,14 +3,12 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const scope = vm.createContext({
-  forceModel: require('../dist/physics-geometry.js'),
-  forceDailyPuzzles: require('../dist/daily-puzzles.js'),
-  forcePuzzles: require('../dist/puzzles.js')
-});
-for (const name of ['circle-solver', 'circle-experiment']) {
-  vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
-}
+globalThis.forceModel = require('../dist/physics-geometry.js');
+globalThis.forceDailyPuzzles = require('../dist/daily-puzzles.js');
+globalThis.forcePuzzles = require('../dist/puzzles.js');
+globalThis.forceCircleSolver = require('../dist/circle-solver.js');
+require('../dist/circle-experiment.js');
+const scope = globalThis;
 const create = scope.forceCircleExperiment.createCircleExperiment;
 const { levels } = scope.forcePuzzles;
 

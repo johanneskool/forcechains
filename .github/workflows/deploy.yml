@@ -6,41 +6,41 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      provision:
+        description: "Re-sync Cloudflare Pages domain, DNS CNAME, D1 binding, and secrets"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  deployments: write
 
 concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  test-and-deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Run unit tests
+      - name: Run unit + static verification tests
         run: node --test tests/*.test.cjs
 
-  deploy:
-    needs: test
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      deployments: write
-    steps:
-      - uses: actions/checkout@v4
       - name: Version assets and stamp the deployed build
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           SHA="${GITHUB_SHA::7}"
           STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
           sed -i "s|local dev|${SHA} · ${STAMP}|g" dist/index.html
-          sed -i "s|?build=dev|?build=${GITHUB_SHA}|g" dist/index.html dist/diagnostics.html
-      - name: Ensure puzzles subdomain and D1 telemetry binding (idempotent)
+          sed -i "s|?build=dev|?build=${GITHUB_SHA}|g" dist/*.html
+
+      - name: Provision Cloudflare domain, DNS, and D1 binding (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.provision == true
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -82,18 +82,7 @@ jobs:
             else
               echo "DNS CNAME already exists."
             fi
-            OLD_DNS=$(api GET "/zones/${ZONE_ID}/dns_records?type=CNAME&name=puzzles.forcechains.jkool.dev" | node -e '
-              const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
-              console.log(r.result?.[0]?.id || "");
-            ')
-            if [ -n "$OLD_DNS" ]; then
-              api DELETE "/zones/${ZONE_ID}/dns_records/${OLD_DNS}" >/dev/null || true
-              echo "Removed old puzzles.forcechains DNS CNAME."
-            fi
-          else
-            echo "Zone lookup skipped (token may not have Zone:Read/DNS:Edit)."
           fi
-          api DELETE "/accounts/${CF_ACCOUNT}/pages/projects/forcechains/domains/puzzles.forcechains.jkool.dev" >/dev/null 2>&1 || true
           echo "::endgroup::"
 
           echo "::group::Ensure D1 telemetry database & Pages binding"
@@ -113,8 +102,6 @@ jobs:
               const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
               console.log("D1 binding:", r.success ? "bound" : (r.errors||[]).map(e=>e.message).join("; "));
             '
-          else
-            echo "D1 provisioning skipped (token may not have D1:Edit)."
           fi
           if [ -n "$READ_TOKEN" ]; then
             api PATCH "/accounts/${CF_ACCOUNT}/pages/projects/forcechains" "{\"deployment_configs\":{\"production\":{\"env_vars\":{\"TELEMETRY_READ_TOKEN\":{\"type\":\"secret_text\",\"value\":\"${READ_TOKEN}\"}}}}}" | node -e '
@@ -123,7 +110,9 @@ jobs:
             '
           fi
           echo "::endgroup::"
+
       - name: Deploy dist/ to Cloudflare Pages
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

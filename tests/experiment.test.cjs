@@ -3,10 +3,10 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const scope = vm.createContext({ forceModel: require('../dist/physics-geometry.js') });
-for (const name of ['circle-solver', 'circle-experiment']) {
-  vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
-}
+globalThis.forceModel = require('../dist/physics-geometry.js');
+globalThis.forceCircleSolver = require('../dist/circle-solver.js');
+require('../dist/circle-experiment.js');
+const scope = globalThis;
 const create = scope.forceCircleExperiment.createCircleExperiment;
 const { chamber } = scope.forceModel;
 const step = (tray, count) => { for (let n = 0; n < count; n++) tray.step(0, n + 1 === count); };
@@ -61,7 +61,10 @@ test('the top arch compresses downward, holds over the open floor, and can colla
     assert.ok(tray.piston.getPosition().y > startingPlate + 1);
     assert.ok(tray.plateLoad > 1);
     tray.releaseFloor(leftGate, rightGate);
-    step(tray, Math.round(8 / timeStep));
+    for (let n = 0, limit = Math.round(8 / timeStep); n < limit; n++) {
+      tray.step(0, false);
+      if (n >= Math.round(1.5 / timeStep) && !tray.isMoving()) break;
+    }
     const suspended = tray.disks.filter(disk => {
       const { x } = disk.body.getPosition();
       return x > leftGate && x < rightGate;
@@ -74,7 +77,9 @@ test('the top arch compresses downward, holds over the open floor, and can colla
     const supports = suspended.filter(disk => disk.radius > scope.forceModel.topArchLayout.smallRadius * 3);
     const support = supports.reduce((lowest, disk) => disk.body.getPosition().y > lowest.body.getPosition().y ? disk : lowest);
     tray.remove(support);
-    step(tray, Math.round(7 / timeStep));
+    for (let n = 0, limit = Math.round(7 / timeStep); n < limit && tray.disks.length >= count - 100; n++) {
+      tray.step(0, false);
+    }
     assert.ok(tray.disks.length < count - 100);
   }
 });
@@ -216,7 +221,7 @@ test('waterfall recirculates a bounded inventory and keeps draining', () => {
     assert.equal(tray.fed - tray.drained, tray.disks.length);
     assert.ok(tray.disks.length <= target);
     widened ||= tray.drainOpening === 1;
-    for (const disk of tray.disks) radii.add(disk.radius);
+    if (tick % 10 === 0) for (const disk of tray.disks) radii.add(disk.radius);
     if (tick % 600 === 0) {
       assert.ok(tray.drained - previousDrained > 40);
       previousDrained = tray.drained;

@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { Worker } = require('node:worker_threads');
 
-test('the 1,000-disc worker advances while the renderer holds both buffers', { timeout: 5000 }, async t => {
+test('the 1,000-disc worker advances while the renderer holds both buffers', { timeout: 5000, concurrency: true }, async t => {
   const dist = path.resolve(__dirname, '../dist');
   const scope = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(dist, 'physics-snapshot.js'), 'utf8'), scope);
@@ -93,7 +93,7 @@ test('queued release applies the final pointer target before releasing under clo
   assert.ok(log.slice(release + 1).every(event => event[0] === 'step'));
 });
 
-test('landscape worker reaches rest with force paths off and supplies contacts on demand', { timeout: 8000 }, async t => {
+test('landscape worker reaches rest with force paths off and supplies contacts on demand', { timeout: 8000, concurrency: true }, async t => {
   const dist = path.resolve(__dirname, '../dist');
   const scope = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(dist, 'physics-snapshot.js'), 'utf8'), scope);

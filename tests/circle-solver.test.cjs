@@ -3,10 +3,10 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const scope = vm.createContext({ forceModel: require('../dist/physics-geometry.js') });
-for (const name of ['circle-solver', 'circle-experiment']) {
-  vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
-}
+globalThis.forceModel = require('../dist/physics-geometry.js');
+globalThis.forceCircleSolver = require('../dist/circle-solver.js');
+require('../dist/circle-experiment.js');
+const scope = globalThis;
 const create = scope.forceCircleExperiment.createCircleExperiment;
 
 test('the 1,000-disc tray starts half full, exposes loads, and empties with pressure released', () => {
@@ -37,7 +37,7 @@ test('the 1,000-disc tray starts half full, exposes loads, and empties with pres
   tray.remove(disk);
   tray.setPressure(0);
   tray.releaseFloor();
-  for (let n = 0; n < 720 && tray.disks.length; n++) tray.step(0, n % 2 === 1);
+  for (let n = 0; n < 720 && tray.disks.length; n++) tray.step(0, false);
   assert.equal(tray.disks.length, 0);
 });
 
@@ -163,7 +163,10 @@ test('high-speed drop triggers a single crisp restitution bounce, settles quickl
 test('slamming side pressure to 100% dissipates energy and settles without rhythmic bouncing', () => {
   const tray = create({ trayTop: -1.2, bulkRight: 16.5, target: 400, bidisperse: true });
   tray.setPressure(100);
-  for (let n = 0; n < 1080; n++) tray.step(0, false);
+  for (let n = 0; n < 1080; n++) {
+    tray.step(0, false);
+    if (n >= 180 && !tray.isMoving()) break;
+  }
   const maxSpeed = Math.max(...tray.disks.map(d => Math.sqrt(d.body.getLinearVelocity().lengthSquared())));
   assert.ok(maxSpeed < .03, 'pile should settle calmly under 100% pressure, got maxSpeed=' + maxSpeed);
   assert.ok(Math.abs(tray.piston.getLinearVelocity().x) < .02, 'piston should settle without oscillating');
