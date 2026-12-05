@@ -710,6 +710,21 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
   opacity: 1;
 }
 .active-dot { color: #ffcd73; font-size: .72rem; }
+.dial-deg {
+  position: absolute;
+  left: calc(100% + 7px);
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--mono);
+  font-size: .72rem;
+  font-weight: 500;
+  color: rgba(235, 224, 194, 0.82);
+  text-shadow: 0 1px 4px #050806;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.daily-node.daily-secondary { opacity: .82; border-color: #3f4840; }
+.daily-node.daily-secondary:hover { opacity: 1; }
 #levels-menu::backdrop { background: rgba(6, 9, 8, 0.45); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 #levels-menu {
   inset: calc(var(--hud-top) + 3.15rem) auto auto max(.6rem, env(safe-area-inset-left));

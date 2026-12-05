@@ -2091,32 +2091,44 @@ function drawChamber(now) {
     ctx.moveTo(bxR - arm, byB); ctx.lineTo(bxR, byB); ctx.lineTo(bxR, byB - arm);
     ctx.stroke();
 
-    // 5. Physical 3-slot stone staging rack bolted beside the right jaw (directly draggable!).
+    // 5. Physical 3-slot stone staging rack: vertical beside right jaw on desktop, horizontal top-cradle on mobile!
     stackRackSlots.length = 0;
     const availRight = worldRight - (rightWall + jawW);
-    if (canPlaceInPuzzle() && availRight > 1.85) {
-      const rackX = rightWall + jawW + .42;
-      const slotPitch = 1.48;
-      const rackH = slotPitch * MAX_STACK_HAND + .42;
-      const rackW = 1.46;
-      const rackY = jawTop + (chamber.floor - jawTop) * .52 - rackH * .5;
-      // Brushed dark-anodized staging cradle
+    if (canPlaceInPuzzle()) {
+      const mobileRack = availRight <= 1.85;
+      const holdingAny = stackHand.length > 0;
+      const socketR = mobileRack ? .44 : .58;
+      const slotPitch = mobileRack ? 1.12 : 1.48;
+      const rackW = mobileRack ? slotPitch * MAX_STACK_HAND + .42 : 1.46;
+      const rackH = mobileRack ? 1.16 : slotPitch * MAX_STACK_HAND + .56;
+      const rackX = mobileRack
+        ? (chamber.left + rightWall) * .5 - rackW * .5
+        : rightWall + jawW + .42;
+      const rackY = mobileRack
+        ? jawTop + .18
+        : jawTop + (chamber.floor - jawTop) * .52 - rackH * .5;
       const rg = ctx.createLinearGradient(rackX, rackY, rackX + rackW, rackY);
       rg.addColorStop(0, '#1e2520e8');
       rg.addColorStop(.5, '#151b17e8');
       rg.addColorStop(1, '#1c221ee8');
-      roundedRect(rackX, rackY, rackW, rackH, .14, rg, '#7f7858aa');
-      // Small mounting brackets tying the rack to the right jaw
-      ctx.fillStyle = '#50574a';
-      ctx.fillRect(rightWall + jawW, rackY + .32, rackX - (rightWall + jawW) + .04, .18);
-      ctx.fillRect(rightWall + jawW, rackY + rackH - .50, rackX - (rightWall + jawW) + .04, .18);
+      roundedRect(rackX, rackY, rackW, rackH, .14, rg, holdingAny ? '#c89e52cc' : '#6e735c99');
+      if (!mobileRack) {
+        ctx.fillStyle = '#50574a';
+        ctx.fillRect(rightWall + jawW, rackY + .36, rackX - (rightWall + jawW) + .04, .18);
+        ctx.fillRect(rightWall + jawW, rackY + rackH - .50, rackX - (rightWall + jawW) + .04, .18);
+        ctx.save();
+        ctx.font = `600 ${Math.max(.18, 9.5 * css)}px "IBM Plex Mono", ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = holdingAny ? 'rgba(246, 214, 140, 0.86)' : 'rgba(154, 174, 162, 0.62)';
+        ctx.fillText('TRAY', rackX + rackW * .5, rackY + .20);
+        ctx.restore();
+      }
       for (let s = 0; s < MAX_STACK_HAND; s++) {
-        const cx = rackX + rackW * .5;
-        const cy = rackY + .21 + slotPitch * (s + .5);
-        const socketR = .58;
+        const cx = mobileRack ? rackX + .21 + slotPitch * (s + .5) : rackX + rackW * .5;
+        const cy = mobileRack ? rackY + rackH * .5 : rackY + .34 + slotPitch * (s + .5);
         const item = stackHand[s];
         if (item) stackRackSlots.push({ index: s, cx, cy, r: socketR });
-        // Recessed circular bench socket
         const sg = ctx.createRadialGradient(cx, cy, .05, cx, cy, socketR);
         sg.addColorStop(0, item ? (s === 0 ? 'rgba(130, 198, 174, 0.24)' : 'rgba(92, 130, 118, 0.14)') : 'rgba(8, 12, 10, 0.72)');
         sg.addColorStop(1, 'rgba(10, 14, 12, 0.88)');
@@ -2124,11 +2136,14 @@ function drawChamber(now) {
         ctx.beginPath();
         ctx.arc(cx, cy, socketR, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = item && s === 0 ? 'rgba(218, 184, 108, 0.78)' : 'rgba(124, 138, 126, 0.34)';
+        ctx.save();
+        if (!item && holdingAny) ctx.setLineDash([.08, .08]);
+        ctx.strokeStyle = item && s === 0 ? 'rgba(232, 192, 110, 0.88)' : holdingAny ? 'rgba(218, 184, 108, 0.44)' : 'rgba(124, 138, 126, 0.34)';
         ctx.lineWidth = Math.max(.024, 1.3 * css);
         ctx.stroke();
+        ctx.restore();
         if (item) {
-          const sr = Math.min(socketR * .86, item.radius * .68);
+          const sr = Math.min(socketR * .86, item.radius * (mobileRack ? .56 : .68));
           const dg = ctx.createRadialGradient(cx - sr * .32, cy - sr * .32, sr * .08, cx, cy, sr);
           if (item.heavy) {
             dg.addColorStop(0, '#fff0b8');
@@ -2150,7 +2165,7 @@ function drawChamber(now) {
       }
     }
 
-    // 6. Diegetic recessed calibration pips on the right jaw for Excavate & Rescue (zero text counters!).
+    // 6. Diegetic recessed calibration pips on the right jaw for Excavate & Rescue.
     if (stackRound && currentPuzzle && (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'rescue')) {
       const g = currentPuzzle.goal;
       const isExc = g.type === 'excavate';
@@ -2159,6 +2174,13 @@ function drawChamber(now) {
       const pitch = Math.min(.52, (chamber.floor - jawTop - 1.4) / Math.max(4, totalPips + 1));
       const baseY = chamber.floor - .85;
       const px = rightWall + jawW * .5;
+      ctx.save();
+      ctx.font = `600 ${Math.max(.16, 8.5 * css)}px "IBM Plex Mono", ui-monospace, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = 'rgba(176, 196, 184, 0.68)';
+      ctx.fillText(isExc ? 'GOAL' : 'MOVES', px, baseY - (totalPips - 1) * pitch - pipR - .16);
+      ctx.restore();
       for (let i = 0; i < totalPips; i++) {
         const py = baseY - i * pitch;
         let lit = false;
@@ -3451,11 +3473,12 @@ function drop(x, y) {
   requestFrame();
 }
 
-function boardPoint(event) {
+function boardPoint(event, touchLiftPx = 0) {
   const rect = boardRect;
+  const liftY = (touchLiftPx && event.pointerType === 'touch') ? touchLiftPx : 0;
   return {
     x: ((event.clientX - rect.left) * ratio - offsetX) / scaleX,
-    y: ((event.clientY - rect.top) * ratio - offsetY) / scale
+    y: ((event.clientY - rect.top - liftY) * ratio - offsetY) / scale
   };
 }
 
@@ -3609,7 +3632,7 @@ board.addEventListener('pointermove', event => {
     }
     trackPointer(event);
     if (gesture.mode === 'stack') {
-      stackHoverPoint = boardPoint(event);
+      stackHoverPoint = boardPoint(event, gesture.aiming ? 48 : 0);
       // Fluid 1-gesture drag-and-drop (on build/rescue levels only; excavate deletes cleanly on tap release so dragging away cancels).
       if (canPlaceInPuzzle() && gesture.startDisk && !gesture.lifted && gesture.moved && !gesture.startDisk.hidden && !gesture.startDisk.pinned) {
         removeDiscs([gesture.startDisk]);
@@ -3663,7 +3686,7 @@ function endPointer(event) {
   if (event.type === 'pointerup') {
     trackPointer(event);
     if (gesture.mode === 'stack' && !stackRound.collapsed) {
-      const point = boardPoint(event);
+      const point = boardPoint(event, (gesture.lifted || gesture.aiming) ? 48 : 0);
       const right = chamberInnerRight();
       if (gesture.lifted && canPlaceInPuzzle() && stackHand.length) {
         const r = stackHand[0].radius;
@@ -4145,8 +4168,13 @@ if (stackGame) {
   });
   syncTelemetryUi();
   const polarizerDial = document.querySelector('#polarizer-dial');
+  const polarizerDeg = document.querySelector('#polarizer-deg');
   if (polarizerDial) {
-    const syncDial = () => polarizerDial.style.setProperty('--dial-angle', `${Number(filterAngle.value)}deg`);
+    const syncDial = () => {
+      const deg = Number(filterAngle.value);
+      polarizerDial.style.setProperty('--dial-angle', `${deg}deg`);
+      if (polarizerDeg) polarizerDeg.textContent = `${deg}°`;
+    };
     filterAngle.addEventListener('input', syncDial);
     stackFilterAngle?.addEventListener('input', syncDial);
     syncDial();
