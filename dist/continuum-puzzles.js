@@ -137,7 +137,7 @@
         }
         if (ratio >= 1.0 && !drag) {
           fractureStreak++;
-          if (fractureStreak >= 5) {
+          if (fractureStreak >= 16) {
             fractured = true;
             fractureCount++;
             fractureFlash = 1;
@@ -157,7 +157,7 @@
 
         if (!fractured && !drag && ratio < 0.96) {
           steadyFrames++;
-          if (steadyFrames === 48) {
+          if (steadyFrames >= 24) {
             const span = Number(clearSpan().toFixed(2));
             if (span > bestSpan + 0.02) {
               bestSpan = span;
@@ -240,10 +240,10 @@
       if (drag.kind === 'support') {
         moveSeq.push(['sup', drag.index, Math.round(supports[drag.index].x * 100) / 100]);
       } else if (drag.kind === 'cw') {
-        // Snap gently above the lintel if released overlapping the beam interior, else drop cleanly at drag point.
+        // Gently set onto the top surface of the lintel if released over the beam (no impact shockwave).
         let dropY = drag.wy;
-        if (Math.abs(drag.wx - cx) <= beamW * 0.5 + 0.35 && dropY > beamY - beamH * 0.5 - 0.36 && dropY < beamY + beamH * 0.5 + 0.25) {
-          dropY = beamY - beamH * 0.5 - 0.36;
+        if (Math.abs(drag.wx - cx) <= beamW * 0.5 + 0.35 && dropY < beamY + beamH * 0.5 + 0.25) {
+          dropY = beamY - beamH * 0.5 - 0.35;
         }
         world.setBodyPosition(drag.body, drag.wx, dropY);
         world.setBodyRemoved(drag.body, false);
