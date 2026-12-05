@@ -118,7 +118,40 @@ const stackHand = [];
 const stackUndoHistory = [];
 const stackPrevLiftedByLevel = new Map();
 let stackLiftedThisRun = new Set();
+let stackMoveSeq = [];
 let stackPrevLiftedIds = new Set();
+let stackStrainedIds = new Set();
+let maxArchTension = 0, maxStrainedX = 6, lastTensionAt = -Infinity;
+const WORDLESS_LEVELS = new Set(['vault', 'hollow', 'rescue']);
+function idlePromptFor(level) {
+  if (!level) return stackInstructions;
+  return WORDLESS_LEVELS.has(level.id) ? '' : (level.prompt || stackInstructions);
+}
+function refreshStructuralTension(now) {
+  if (!stackGame || !experiment || stackRound?.collapsed || typeof forceKeystone === 'undefined') {
+    stackStrainedIds.clear();
+    maxArchTension = 0;
+    return;
+  }
+  if (now - lastTensionAt < 140 && lastTensionAt > 0) return;
+  lastTensionAt = now;
+  const ks = forceKeystone.computeKeystones(experiment);
+  const crit = ks?.criticality;
+  stackStrainedIds.clear();
+  maxArchTension = 0;
+  if (!crit) return;
+  const disks = experiment.disks;
+  for (let i = 0, n = Math.min(disks.length, crit.length); i < n; i++) {
+    const d = disks[i];
+    if (d.hidden || d.pinned || d.isTarget) continue;
+    const c = crit[i];
+    if (c > maxArchTension) {
+      maxArchTension = c;
+      maxStrainedX = (d.position || d.body.getPosition()).x;
+    }
+    if (c >= .74) stackStrainedIds.add(d.id);
+  }
+}
 let stackRound, stackPlacing = false, stackScorePending = false, stackRestoring = false;
 let stackHoverPoint = null, stackHoverDisk = null, stackLastRemoved = null, stackLastPlaced = null, stackCollapseMark = null;
 let stackPinnedFlash = null, stackMedalSweep = null;
@@ -164,6 +197,7 @@ function buildShareArtifact(level, tier, score, moves) {
   const pipBar = [1, 2, 3].map(t => (tier >= t ? emojis[t] : '▫️')).join('');
   const scoreStr = level.goal.type === 'height' ? `+${Number(score).toFixed(1)} discs`
     : level.goal.type === 'excavate' ? `${Math.round(score)} carved (0 drops)`
+    : level.goal.type === 'unclog' ? `unclogged in ${Math.round(score)} ${Math.round(score) === 1 ? 'pull' : 'pulls'}`
     : `${Math.round(moves)} moves`;
   const url = new URL(isPuzzlesHost ? PUZZLES_ORIGIN + '/' : location.href);
   url.searchParams.delete('stack');
@@ -206,12 +240,13 @@ function loadGlobalRecords() {
 function formatGlobalScore(lv, val) {
   if (lv.goal.type === 'height') return `+${Number(val).toFixed(1)}`;
   if (lv.goal.type === 'excavate') return `${Math.round(val)}`;
+  if (lv.goal.type === 'unclog') return `${Math.round(val)}p`;
   return `${Math.round(val)}m`;
 }
 function checkWorldRecord(level, score) {
   if (!level || !Number.isFinite(score)) return false;
   const g = globalRecords[level.id];
-  const lower = level.goal.type === 'rescue';
+  const lower = level.goal.type === 'rescue' || level.goal.type === 'unclog';
   const prev = g?.worldBest;
   const isNew = prev === undefined ? (g?.clears > 0) : (lower ? score < prev - 0.01 : score > prev + (level.goal.type === 'height' ? 0.04 : 0));
   if (isNew) {
@@ -309,6 +344,10 @@ function sampleAudioTelemetry() {
     }
   }
   audio.updateFlow(moving ? speedSum / moving : 0, moving, events, panAt);
+  if (stackGame && !stackRound?.collapsed && maxArchTension >= .64) {
+    const creeping = (events?.slipEnergy > .05) || (moving >= 1 && moving <= 7 && speedSum > .035);
+    if (creeping) audio.stressCreak?.(Math.min(1, (maxArchTension - .55) / .45), panAt(maxStrainedX));
+  }
 }
 
 function updateCount() {
@@ -359,6 +398,7 @@ function puzzleGoalTag(level) {
   const g = level.goal;
   if (g.type === 'height') return `+${g.bronze.toFixed(1)} · +${g.silver.toFixed(1)} · +${g.gold.toFixed(1)}`;
   if (g.type === 'excavate') return `${g.bronze} · ${g.silver} · ${g.gold} discs`;
+  if (g.type === 'unclog') return `Unclog · ≤${g.silver} · ${g.gold} pull`;
   return `Free · ≤${g.silver} · ≤${g.gold} moves`;
 }
 
@@ -438,6 +478,7 @@ function pushStackUndo() {
 function undoStackMove() {
   if (!stackGame || !stackRound || !stackUndoHistory.length || stackPlacing) return;
   const snap = stackUndoHistory.pop();
+  if (stackMoveSeq.length) stackMoveSeq.pop();
   stackPlacing = stackScorePending = false;
   stackHoverDisk = stackLastRemoved = stackLastPlaced = stackCollapseMark = stackPinnedFlash = null;
   stackHand.length = 0;
@@ -483,7 +524,7 @@ function undoStackMove() {
 
 function canPlaceInPuzzle() {
   if (!stackGame || !currentPuzzle) return true;
-  if (currentPuzzle.goal.type === 'excavate') return false;
+  if (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'unclog') return false;
   if (currentPuzzle.goal.type === 'rescue' && stackRound?.targetRescued) return false;
   return true;
 }
@@ -492,7 +533,7 @@ function updateBoardCursor(overDisk = null) {
   if (!stackGame) return;
   if (gesture?.lifted || gesture?.aiming) { board.style.cursor = 'grabbing'; return; }
   if (overDisk?.pinned) { board.style.cursor = 'not-allowed'; return; }
-  if (currentPuzzle?.goal.type === 'excavate') {
+  if (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog') {
     board.style.cursor = overDisk ? 'pointer' : 'default';
     return;
   }
@@ -662,7 +703,7 @@ function showStackAction(kind) {
     });
     items.push(shareBtn);
     if (hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
-    if (currentPuzzle?.goal.type === 'rescue') {
+    if (currentPuzzle?.goal.type === 'rescue' || currentPuzzle?.goal.type === 'unclog') {
       if (nextTarget) items.push(makeBtn(`Retry for ${nextTarget.name}`, 'action-secondary', () => reset()));
     } else {
       const keepLabel = nextTarget ? `Go for ${nextTarget.name}` : 'Keep going';
@@ -781,14 +822,14 @@ function renderLevelsTree() {
   const branches = document.createElement('div');
   branches.className = 'tree-branches';
   branches.append(
-    makeBranch('Carve & Rescue', ['hollow', 'rescue']),
+    makeBranch('Carve & Unclog', ['hollow', 'rescue', 'silo']),
     makeBranch('Spans & Scale', ['overhang', 'bridges', 'boulders']),
-    makeBranch('Forces & Anchors', ['ballast', 'tripod', 'squeeze'])
+    makeBranch('Forces & Optics', ['ballast', 'tripod', 'squeeze', 'blindspot'])
   );
   const c2 = makeSvgConnector('merge', [
-    levelMedal('rescue') >= 1,
+    levelMedal('silo') >= 1 || levelMedal('rescue') >= 1,
     levelMedal('boulders') >= 1,
-    levelMedal('squeeze') >= 1
+    levelMedal('blindspot') >= 1 || levelMedal('squeeze') >= 1
   ]);
   const capRow = document.createElement('div');
   capRow.className = 'tree-row-center';
@@ -809,6 +850,19 @@ function selectPuzzle(id) {
   if (currentPuzzle && stackLiftedThisRun.size) {
     stackPrevLiftedByLevel.set(currentPuzzle.id, new Set(stackLiftedThisRun));
     stackLiftedThisRun = new Set();
+  stackMoveSeq = [];
+  if (stackGame && currentPuzzle) {
+    const wantLinear = Boolean(currentPuzzle.layout?.linearPolarizer);
+    if (circularOptics === wantLinear) {
+      circularOptics = !wantLinear;
+      if (wantLinear && typeof currentPuzzle.layout.initialPolarizerDeg === 'number' && filterAngle) {
+        filterAngle.value = String(currentPuzzle.layout.initialPolarizerDeg);
+      } else if (!wantLinear && filterAngle) {
+        filterAngle.value = '90';
+      }
+      updateFilters?.();
+    }
+  }
   }
   currentPuzzle = puzzleCatalog.getLevel(id);
   const url = new URL(location.href);
@@ -911,7 +965,7 @@ function updateStackRound() {
       initialTargetLoad: measureRescueTargetLoad() || 100,
       removed: 0, placed: 0, targetRescued: false, collapsed: false, cleared: false, medal: 0
     };
-    stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
+    stackHelp.textContent = idlePromptFor(currentPuzzle);
     updateStackRecordUi();
     updateStackGoalUi();
     renderLevelsTree();
@@ -921,8 +975,26 @@ function updateStackRound() {
   if (stackPlacing || stackRestoring) return;
   if (currentPuzzle?.goal.type === 'rescue' && !stackRound.medal) updateStackGoalUi();
   const isExcavate = currentPuzzle?.goal.type === 'excavate';
-  const removedByPlayer = isExcavate ? stackRound.removed : stackHand.length;
+  const isUnclog = currentPuzzle?.goal.type === 'unclog';
+  const removedByPlayer = (isExcavate || isUnclog) ? stackRound.removed : stackHand.length;
   const dropped = stackRound.initial - (count + removedByPlayer);
+  if (isUnclog) {
+    const minDrops = currentPuzzle.goal.minDrops || 10;
+    if (dropped >= minDrops && !stackRound.cleared) {
+      const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
+      if (tier > 0) bankPuzzleMedal(tier);
+      return;
+    }
+    if (!simulationMoving() && stackRound.removed >= currentPuzzle.goal.bronze && dropped < minDrops && !stackRound.cleared) {
+      stackRound.collapsed = true;
+      audio?.collapse?.();
+      stackHelp.textContent = `Still jammed after ${stackRound.removed} pulls — undo or restart to find the keystone!`;
+      resetButton.textContent = 'Play again';
+      showStackAction('collapse');
+      requestFrame();
+    }
+    return;
+  }
   const maxAllowedDrop = isExcavate ? 1 : Math.max(3, Math.ceil(stackRound.initial * .05));
   const settled = !simulationMoving();
   let bridgeLostReason = null;
@@ -986,7 +1058,8 @@ function updateStackRound() {
       dropped,
       score: scoreVal,
       moves: stackRound.removed + stackRound.placed,
-      durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+      durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
+      ...(stackMoveSeq.length ? { meta: { seq: stackMoveSeq.slice(-16) } } : {})
     });
     requestFrame();
     return;
@@ -1070,7 +1143,7 @@ function updateStackRound() {
           ? `${name} banked — aim for ${next.name} (+${next.value.toFixed(1)}).`
           : `${name} medal banked — ${currentPuzzle.title} mastered!`;
       } else {
-        stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
+        stackHelp.textContent = idlePromptFor(currentPuzzle);
       }
     }
   }
@@ -1083,6 +1156,7 @@ function placeStackDisc(point) {
   stackPlacing = true;
   syncUndoButton();
   stackLastPlaced = { x: point.x, y: point.y, radius: item.radius, heavy: item.heavy, time: performance.now() };
+  stackMoveSeq.push(['p', Math.round(point.x * 100) / 100, Math.round(point.y * 100) / 100, Math.round(item.radius * 100) / 100, item.heavy ? 1 : 0]);
   if (experiment.threaded) experiment.placeOnStack(point.x, point.y, item.radius, item.density);
   else {
     const disk = experiment.placeOnStack(point.x, point.y, item.radius, item.density);
@@ -1262,6 +1336,19 @@ function resetStackRound() {
     stackPrevLiftedByLevel.set(currentPuzzle.id, new Set(stackLiftedThisRun));
   }
   stackLiftedThisRun = new Set();
+  stackMoveSeq = [];
+  if (stackGame && currentPuzzle) {
+    const wantLinear = Boolean(currentPuzzle.layout?.linearPolarizer);
+    if (circularOptics === wantLinear) {
+      circularOptics = !wantLinear;
+      if (wantLinear && typeof currentPuzzle.layout.initialPolarizerDeg === 'number' && filterAngle) {
+        filterAngle.value = String(currentPuzzle.layout.initialPolarizerDeg);
+      } else if (!wantLinear && filterAngle) {
+        filterAngle.value = '90';
+      }
+      updateFilters?.();
+    }
+  }
   stackPrevLiftedIds = currentPuzzle ? (stackPrevLiftedByLevel.get(currentPuzzle.id) || new Set()) : new Set();
   stackRound = undefined;
   stackFirstMoveSent = false;
@@ -1351,7 +1438,10 @@ function reset(demo = false) {
   resetButton.hidden = !(demo || stackGame);
   floorButton.disabled = false;
   floorButton.textContent = 'Open floor';
-  filterAngle.value = waterfall ? 84 : 90;
+  const wantLinear = Boolean(stackGame && currentPuzzle?.layout?.linearPolarizer);
+  circularOptics = !wantLinear;
+  filterAngle.value = wantLinear ? (currentPuzzle.layout.initialPolarizerDeg ?? 0) : (waterfall ? 84 : 90);
+  filterAngle.dispatchEvent(new Event('input'));
   updateFilters();
   const initialPressure = stackGame ? 0 : waterfall || pusherAxis === 'y' ? 0 : defaultPressure;
   pressure.value = initialPressure;
@@ -2190,7 +2280,10 @@ function drawForces(now) {
     }
     sceneOptions.lens = lens;
     sceneOptions.moving = simulationMoving();
+    refreshStructuralTension(now);
     sceneOptions.prevLifted = stackGame && stackPrevLiftedIds.size ? stackPrevLiftedIds : null;
+    sceneOptions.strainedIds = stackGame && stackStrainedIds.size ? stackStrainedIds : null;
+    sceneOptions.time = now * .001;
     let onboardingId = -1;
     if (stackGame && currentPuzzle?.id === 'vault' && stackRound &&
         stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length) {
@@ -2204,7 +2297,7 @@ function drawForces(now) {
     }
     sceneOptions.onboardingId = onboardingId;
     if (renderGpuOptics(ctx, experiment, filters, scaleX, scale, offsetX, offsetY, resolution, gpuScene ? sceneOptions : null)) {
-      opticsDirty = Boolean(renderGpuOptics.pending);
+      opticsDirty = Boolean(renderGpuOptics.pending) || Boolean(sceneOptions.strainedIds?.size);
       return;
     }
     disableGpuOptics();
@@ -3077,9 +3170,10 @@ function removeDiscs(disks, lift = 0) {
   resetButton.hidden = false;
   if (stackGame) {
     stackHoverDisk = null;
-    const keepInHand = currentPuzzle?.goal.type !== 'excavate';
+    const keepInHand = currentPuzzle?.goal.type !== 'excavate' && currentPuzzle?.goal.type !== 'unclog';
     for (const disk of disks) {
       stackLiftedThisRun.add(disk.id);
+      stackMoveSeq.push(['r', disk.id]);
       if (keepInHand) stackHand.push({ radius: disk.radius, density: disk.density || 1, heavy: Boolean(disk.heavy) });
       if (stackRound) {
         stackRound.removed++;
@@ -3108,7 +3202,7 @@ function removeDiscs(disks, lift = 0) {
     } else if (currentPuzzle?.goal.type === 'rescue' && stackRound?.targetRescued) {
       stackHelp.textContent = 'Target extracted — waiting for arch to settle…';
     } else if (!stackRound?.medal) {
-      stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
+      stackHelp.textContent = idlePromptFor(currentPuzzle);
     }
   } else if (!experiment.floorClosed) {
     archPulled += disks.length;

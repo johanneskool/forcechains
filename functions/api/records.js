@@ -5,13 +5,15 @@ const LEVEL_BOUNDS = {
   vault:     { type: 'height',   min: 0.4, max: 4.5, minMoves: 1 },
   hollow:    { type: 'excavate', min: 1,   max: 16,  minMoves: 1 },
   rescue:    { type: 'rescue',   min: 1,   max: 20,  minMoves: 1 },
-  overhang:  { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 },
-  bridges:   { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 },
-  boulders:  { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 },
-  ballast:   { type: 'height',   min: 0.4, max: 5.5, minMoves: 1 },
-  tripod:    { type: 'height',   min: 0.4, max: 5.5, minMoves: 1 },
+  overhang:  { type: 'height',   min: 0.4, max: 4.7, minMoves: 1 },
+  bridges:   { type: 'height',   min: 0.4, max: 4.7, minMoves: 1 },
+  boulders:  { type: 'height',   min: 0.4, max: 4.6, minMoves: 1 },
+  ballast:   { type: 'height',   min: 0.4, max: 4.4, minMoves: 1 },
+  tripod:    { type: 'height',   min: 0.4, max: 4.8, minMoves: 1 },
   squeeze:   { type: 'excavate', min: 1,   max: 11,  minMoves: 1 },
-  cathedral: { type: 'height',   min: 0.4, max: 6.0, minMoves: 1 }
+  silo:      { type: 'unclog',   min: 1,   max: 4,   minMoves: 1 },
+  blindspot: { type: 'excavate', min: 1,   max: 16,  minMoves: 1 },
+  cathedral: { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 }
 };
 
 function percentile(sorted, p) {
@@ -64,7 +66,7 @@ export async function onRequestGet(context) {
       if (!Number.isFinite(val) || val < cfg.min || val > cfg.max) continue;
       const key = `${row.level}|${row.sid}`;
       const prev = perSession.get(key);
-      const lower = cfg.type === 'rescue';
+      const lower = cfg.type === 'rescue' || cfg.type === 'unclog';
       if (!prev || (lower ? val < prev.val : val > prev.val) || (val === prev.val && !prev.silhouette && row.silhouette)) {
         perSession.set(key, { level: row.level, val, silhouette: row.silhouette || prev?.silhouette || null });
       }
@@ -81,7 +83,7 @@ export async function onRequestGet(context) {
       const isDaily = /^daily-\d{4}-\d{2}-\d{2}$/.test(id);
       const cfg = LEVEL_BOUNDS[id] || (isDaily ? { type: 'height', min: 0.4, max: 16, minMoves: 1 } : null);
       if (!cfg) continue;
-      const lowerIsBetter = cfg.type === 'rescue';
+      const lowerIsBetter = cfg.type === 'rescue' || cfg.type === 'unclog';
       entries.sort((a, b) => a.val - b.val);
       const vals = entries.map(e => e.val);
       const bestEntry = lowerIsBetter ? entries[0] : entries[entries.length - 1];

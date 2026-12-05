@@ -14,14 +14,19 @@ for (const name of ['circle-solver', 'circle-experiment']) {
 const create = scope.forceCircleExperiment.createCircleExperiment;
 const { levels } = scope.forcePuzzles;
 
-test('all 10 puzzle levels settle stably with valid arch structures and metadata', () => {
-  assert.equal(levels.length, 10);
+test('all 12 puzzle levels settle stably with valid arch structures and metadata', () => {
+  assert.equal(levels.length, 12);
   for (const level of levels) {
     assert.ok(level.goal.bronze > 0 && level.goal.silver > 0 && level.goal.gold > 0, `${level.id}: missing medal tiers`);
     if (level.goal.type === 'rescue') {
       assert.equal(scope.forcePuzzles.medalFor(level, 2), 3);
       assert.equal(scope.forcePuzzles.medalFor(level, 4), 2);
       assert.equal(scope.forcePuzzles.medalFor(level, 8), 1);
+    } else if (level.goal.type === 'unclog') {
+      assert.equal(scope.forcePuzzles.medalFor(level, 1), 3);
+      assert.equal(scope.forcePuzzles.medalFor(level, 2), 2);
+      assert.equal(scope.forcePuzzles.medalFor(level, 4), 1);
+      assert.equal(scope.forcePuzzles.medalFor(level, 5), 0);
     } else {
       assert.ok(level.goal.bronze < level.goal.silver && level.goal.silver < level.goal.gold, `${level.id}: medals must ascend`);
       assert.equal(scope.forcePuzzles.medalFor(level, level.goal.bronze), 1);
@@ -61,6 +66,18 @@ test('all 10 puzzle levels settle stably with valid arch structures and metadata
       assert.ok(exp.puzzleTargetId >= 0, 'rescue level must mark a target disc');
       const target = dyn.find(d => d.isTarget);
       assert.ok(target && exp.loadCounts[target.slot] > 0, 'rescue target disc must start under load');
+    }
+    if (level.id === 'silo') {
+      const before = exp.disks.length;
+      const keystone = exp.disks.find(d => d.id === 23);
+      assert.ok(keystone, 'silo level must contain evolved keystone id=23');
+      exp.remove(keystone);
+      for (let t = 0; t < 480; t++) exp.step(0, t === 479);
+      const dropped = before - 1 - exp.disks.length;
+      assert.ok(dropped >= level.goal.minDrops, `silo 1-pull keystone should drop >=${level.goal.minDrops} stones, got ${dropped}`);
+    }
+    if (level.id === 'blindspot') {
+      assert.equal(level.layout.linearPolarizer, true, 'blindspot must enable linearPolarizer mode');
     }
     if (level.id === 'tripod') {
       const pins = exp.disks.filter(d => d.pinned);

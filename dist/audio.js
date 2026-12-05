@@ -20,7 +20,7 @@
     let rushGain = null, rushBody = null, rushClatter = null, rushEdge = null;
     let enabled = Boolean(defaultEnabled), paused = false, gestureSeen = false;
     let openingSoundPlayed = false;
-    let lastAutoClink = 0, lastSnap = 0;
+    let lastAutoClink = 0, lastSnap = 0, lastCreak = 0;
 
     function ensureContext() {
       if (ctx) return true;
@@ -236,6 +236,43 @@
       src.start(t, Math.random() * .18, .012);
     }
 
+    function stressCreak(tension = .7, pan = 0) {
+      if (!active()) return;
+      const nowMs = performance.now();
+      const minGap = 95 + (1 - Math.max(0, Math.min(1, tension))) * 140;
+      if (nowMs - lastCreak < minGap) return;
+      lastCreak = nowMs;
+
+      const t = ctx.currentTime;
+      const s = Math.max(.08, Math.min(1, tension));
+      // Subtle crystalline polycarbonate micro-creak: high-Q resonant doublet + tiny grain tick.
+      const baseF = 3400 + s * 1650 + Math.random() * 550;
+      for (const [mult, amp, dur] of [[1, .048 * s, .019], [1.47, .026 * s, .012]]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseF * mult, t);
+        osc.frequency.exponentialRampToValueAtTime(baseF * mult * .88, t + dur);
+        gain.gain.setValueAtTime(.0001, t);
+        gain.gain.linearRampToValueAtTime(amp, t + .0016);
+        gain.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        osc.connect(gain); route(gain, pan, true);
+        osc.start(t); osc.stop(t + dur + .004);
+      }
+      const grain = ctx.createBufferSource();
+      grain.buffer = clickBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = baseF * 1.15;
+      bp.Q.value = 9.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(.0001, t);
+      g.gain.linearRampToValueAtTime(.065 * s, t + .001);
+      g.gain.exponentialRampToValueAtTime(.0001, t + .009);
+      grain.connect(bp); bp.connect(g); route(g, pan, false);
+      grain.start(t, Math.random() * .18, .012);
+    }
+
     function updateFlow(avgSpeed, movingCount, events = null, panAtFn = null) {
       if (!ctx || !rushGain) return;
       const t = ctx.currentTime;
@@ -431,7 +468,7 @@
         if (paused && ctx && rushGain) rushGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
         else if (!paused && enabled && ctx) this.unlock(false);
       },
-      clink, snap, updateFlow, shutter, lift, boltTap, detent, chime, collapse,
+      clink, snap, stressCreak, updateFlow, shutter, lift, boltTap, detent, chime, collapse,
       get enabled() { return enabled; },
       get unlocked() { return Boolean(ctx && ctx.state === 'running'); }
     };

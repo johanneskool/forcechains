@@ -208,7 +208,8 @@ ${color}
         uniform vec2 sceneSize;
         uniform vec4 bounds;
         uniform bool scene;
-        uniform bool lens;`) + `
+        uniform bool lens;
+        uniform float shimmerTime;`) + `
 ${atlasSample}
         ${color.replace('texture2D(', 'texture(')}
         vec3 light = lens ? sqrt(max(vec3(0.), intensity)) : vec3(0.);
@@ -246,6 +247,11 @@ ${atlasSample}
           } else if (matId == 5) {
             // Subtle breathing mint-teal internal caustic on the safest L1 stone.
             glass += vec3(.04, .12, .09) * smoothstep(.35, .94, radius);
+          } else if (matId == 6) {
+            // Overloaded keystone carrying >70% arch thrust: birefringent micro-shimmer.
+            float pulse = .5 + .5 * sin(shimmerTime * 8.5 + radius * 14.0);
+            float rimBand = smoothstep(.62, .96, radius);
+            glass += mix(vec3(.09, .05, .02), vec3(.16, .11, .04), pulse) * rimBand;
           }
           if (bevel > 0.) {
             float tilt = bevel * 1.42;
@@ -383,11 +389,13 @@ ${atlasSample}
         scene: gl.getUniformLocation(direct, 'scene'),
         lens: gl.getUniformLocation(direct, 'lens'),
         filters: gl.getUniformLocation(direct, 'filters'),
+        shimmerTime: gl.getUniformLocation(direct, 'shimmerTime'),
         geometry: sceneUniforms(direct)
       } : null,
       showScene: gl.getUniformLocation(display, 'scene'),
       showLens: gl.getUniformLocation(display, 'lens'),
       filters: gl.getUniformLocation(display, 'filters'),
+      shimmerTime: gl.getUniformLocation(display, 'shimmerTime'),
       previousLoads: new Float32Array(maxDiscs * maxLoads * 4),
       previousCounts: new Uint8Array(maxDiscs)
     };
@@ -531,10 +539,11 @@ ${atlasSample}
     } else gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(atlasMode ? atlas.display : atlas?.direct || program);
     if (atlasMode || atlas?.direct) {
-      const controls = atlasMode ? { scene: atlas.showScene, lens: atlas.showLens, geometry: atlas.scene?.displayUniforms }
+      const controls = atlasMode ? { scene: atlas.showScene, lens: atlas.showLens, shimmerTime: atlas.shimmerTime, geometry: atlas.scene?.displayUniforms }
         : atlas.directUniforms;
       gl.uniform1i(controls.scene, Number(sceneActive));
       gl.uniform1i(controls.lens, Number(lens));
+      if (controls.shimmerTime) gl.uniform1f(controls.shimmerTime, scene?.time ?? 0);
       if (sceneActive) setSceneUniforms(controls.geometry);
     }
     gl.uniform3f((atlasMode ? atlas.filters : atlas?.directUniforms?.filters) ?? uniform.filters, filters.baseline, filters.cos, filters.sin);
@@ -580,6 +589,7 @@ ${atlasSample}
           else if (disk.isTarget) matId = 4;
           else if (disk.heavy) matId = 2;
           else if (scene?.onboardingId === disk.id) matId = 5;
+          else if (scene?.strainedIds?.has(disk.id)) matId = 6;
           else if (scene?.prevLifted?.has(disk.id)) matId = 1;
           const offset = slot++ * 7;
           instances[offset] = left;

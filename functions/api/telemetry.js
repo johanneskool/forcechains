@@ -48,8 +48,20 @@ function cleanMeta(v) {
     else if (typeof val === 'number' && Number.isFinite(val)) out[k] = Math.round(val);
     else if (typeof val === 'string') out[k] = val.slice(0, 24);
   }
+  if (Array.isArray(v.seq) && v.seq.length && v.seq.length <= 16) {
+    const seq = [];
+    for (const step of v.seq) {
+      if (!Array.isArray(step) || step.length < 2) continue;
+      if (step[0] === 'r' && Number.isInteger(step[1]) && step[1] >= 0 && step[1] < 200) {
+        seq.push(['r', step[1]]);
+      } else if (step[0] === 'p' && step.length >= 4 && Number.isFinite(step[1]) && Number.isFinite(step[2]) && Number.isFinite(step[3])) {
+        seq.push(['p', Math.round(step[1] * 100) / 100, Math.round(step[2] * 100) / 100, Math.round(step[3] * 100) / 100, step[4] ? 1 : 0]);
+      }
+    }
+    if (seq.length) out.seq = seq;
+  }
   const s = JSON.stringify(out);
-  return s.length > 2 && s.length <= 400 ? s : null;
+  return s.length > 2 && s.length <= 900 ? s : null;
 }
 
 function cleanSilhouette(v) {
@@ -175,6 +187,20 @@ export async function onRequestGet(context) {
     GROUP BY level
     ORDER BY starts DESC
   `).all();
+
+  if (url.searchParams.get('view') === 'forensics') {
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') || 40)));
+    const rows = await env.TELEMETRY_DB.prepare(`
+      SELECT id, created_at, build, level, reason, dropped, moves, meta
+      FROM telemetry_events
+      WHERE type = 'collapse' AND meta IS NOT NULL AND level IS NOT NULL
+      ORDER BY id DESC
+      LIMIT ?
+    `).bind(limit).all();
+    return new Response(JSON.stringify({ generatedAt: new Date().toISOString(), collapses: rows.results }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
 
   if (url.searchParams.get('view') !== 'insights') {
     return new Response(JSON.stringify({ generatedAt: new Date().toISOString(), levels: byLevel.results }), {

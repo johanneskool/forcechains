@@ -25,8 +25,8 @@
       branch: 'root',
       parents: [],
       next: 'hollow',
-      goal: { type: 'height', bronze: .6, silver: 1.3, gold: 1.8 },
-      prompt: 'Drag or tap dark unloaded discs onto the top. +0.6 Bronze · +1.3 Silver · +1.8 Gold.',
+      goal: { type: 'height', bronze: .6, silver: 1.0, gold: 1.6 },
+      prompt: 'Drag or tap dark unloaded discs onto the top. +0.6 Bronze · +1.0 Silver · +1.6 Gold.',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -148,6 +148,40 @@
       }
     },
     {
+      id: 'silo',
+      num: 11,
+      title: 'The Jammed Silo',
+      branch: 'carve',
+      parents: ['rescue'],
+      next: 'cathedral',
+      goal: { type: 'unclog', bronze: 4, silver: 2, gold: 1, minDrops: 10 },
+      prompt: 'The chute is jammed! Pull the single keystone to trigger a 10+ stone avalanche. ≤4 Bronze · ≤2 Silver · 1 Gold.',
+      layout: { top: -2.6, right: 10.75, radius: .6916, fixedSide: true },
+      setup(api, { left, floor, centeredOpening }) {
+        const innerR = 10.75 - .46;
+        hexAdd(api, left, floor, 24, 6, .6916, { seed: 1783 });
+        api.step(240);
+        api.releaseFloor(...centeredOpening(innerR, .375));
+      }
+    },
+    {
+      id: 'blindspot',
+      num: 12,
+      title: 'The Blindspot',
+      branch: 'forces',
+      parents: ['squeeze'],
+      next: 'cathedral',
+      goal: { type: 'excavate', bronze: 4, silver: 6, gold: 8 },
+      prompt: 'Linear polarizers hide keystones at 0°/90°. Turn the brass dial to reveal them, then carve with zero drops!',
+      layout: { top: -2.6, right: 11.29, radius: .7493, fixedSide: true, linearPolarizer: true, initialPolarizerDeg: 0 },
+      setup(api, { left, floor, centeredOpening }) {
+        const innerR = 11.29 - .46;
+        hexAdd(api, left, floor, 26, 6, .7493, { seed: 6098 });
+        api.step(240);
+        api.releaseFloor(...centeredOpening(innerR, .497));
+      }
+    },
+    {
       id: 'tripod',
       num: 8,
       title: 'The Pin Tripod',
@@ -197,7 +231,7 @@
       num: 10,
       title: 'The Cathedral',
       branch: 'capstone',
-      parents: ['rescue', 'boulders', 'squeeze'],
+      parents: ['silo', 'boulders', 'blindspot'],
       next: null,
       goal: { type: 'height', bronze: .7, silver: 1.5, gold: 2.2 },
       prompt: 'Capstone: twin arches + heavy brass ballast. +0.7 Bronze · +1.5 Silver · +2.2 Gold.',
@@ -219,10 +253,11 @@
   function medalFor(level, value) {
     if (!level?.goal) return 0;
     const g = level.goal;
-    if (g.type === 'rescue') {
+    if (g.type === 'rescue' || g.type === 'unclog') {
       if (!(value > 0)) return 0;
       if (value <= g.gold) return 3;
       if (value <= g.silver) return 2;
+      if (g.type === 'unclog' && value > g.bronze) return 0;
       return 1;
     }
     const eps = g.type === 'height' ? .02 : 0;
