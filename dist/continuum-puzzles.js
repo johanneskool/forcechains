@@ -47,20 +47,42 @@
       world.addBody(createBoxMesh(cx + 0.62, 6.72, 0.68, 1.48, 2, 2, { density: 2.2, matId: 2, tag: 'scaf2' })),
       world.addBody(createBoxMesh(cx + 1.72, 7.12, 0.62, 1.05, 2, 2, { density: 2.2, matId: 2, tag: 'scaf3' }))
     ];
+    // 2 heavy brass crown load blocks on the outer deck (stack on top of the un-centered arch for Silver & Gold!).
+    const loads = [
+      world.addBody(createBoxMesh(1.45, 7.36, 0.82, 0.64, 3, 2, { density: 6.5, matId: 2, tag: 'load0' })),
+      world.addBody(createBoxMesh(10.09, 7.36, 0.82, 0.64, 3, 2, { density: 6.5, matId: 2, tag: 'load1' }))
+    ];
     for (let f = 0; f < 55; f++) world.step(1 / 60);
 
     const undoStack = [];
     const moveSeq = [];
     const femSamples = [];
-    let removedCount = 0, collapsed = false, steadyFrames = 0, bestRemoved = 0;
+    let removedCount = 0, collapsed = false, steadyFrames = 0, bestScore = 0, drag = null;
 
+    function captureSilhouette() {
+      return [...voussoirs, ...loads].map(b => {
+        const c = world.bodyCenter(b);
+        return [Math.round(c.x * 100) / 100, Math.round(c.y * 100) / 100, 0.42];
+      });
+    }
+    function archScore() {
+      let onArch = 0;
+      if (removedCount >= 4) {
+        for (const ld of loads) {
+          if (ld.removed) continue;
+          const c = world.bodyCenter(ld);
+          if (c.y < 5.15 && Math.abs(c.x - cx) < 2.6) onArch++;
+        }
+      }
+      return removedCount + onArch;
+    }
     function p95FemMs() {
       if (!femSamples.length) return 0;
       const s = [...femSamples].sort((a, b) => a - b);
       return Number(s[Math.min(s.length - 1, Math.floor(s.length * 0.95))].toFixed(2));
     }
     function pushUndo() {
-      undoStack.push({ world: world.snapshot(), removedCount, collapsed, bestRemoved, seqLen: moveSeq.length });
+      undoStack.push({ world: world.snapshot(), removedCount, collapsed, bestScore, seqLen: moveSeq.length });
       if (undoStack.length > 30) undoStack.shift();
       callbacks.onUndoChange?.(undoStack.length);
     }
@@ -70,7 +92,8 @@
       world.restore(snap.world);
       removedCount = snap.removedCount;
       collapsed = snap.collapsed;
-      bestRemoved = snap.bestRemoved;
+      bestScore = snap.bestScore;
+      drag = null;
       steadyFrames = 0;
       moveSeq.length = snap.seqLen;
       callbacks.onUndoChange?.(undoStack.length);
@@ -82,7 +105,6 @@
       femSamples.push(performance.now() - t0);
       if (femSamples.length > 90) femSamples.shift();
       if (collapsed) return;
-      // Check if any voussoir buckled downward into the chute
       let lowestV = 0;
       for (const v of voussoirs) {
         const cy = world.bodyCenter(v).y;
@@ -91,16 +113,17 @@
       if (lowestV > 7.15) {
         collapsed = true;
         callbacks.onFracture?.({
-          reason: 'arch_buckle', span: removedCount, seq: moveSeq.slice(0, 40),
+          reason: 'arch_buckle', span: archScore(), seq: moveSeq.slice(0, 40),
           cwUsed: false, fractureCount: 1, femMs: p95FemMs()
         });
         return;
       }
-      if (removedCount > bestRemoved) {
+      const sc = archScore();
+      if (!drag && sc > bestScore) {
         steadyFrames++;
         if (steadyFrames >= 30) {
-          bestRemoved = removedCount;
-          callbacks.onStableSpan?.(removedCount, { cwUsed: false, fractureCount: 0, femMs: p95FemMs(), silhouette: null });
+          bestScore = sc;
+          callbacks.onStableSpan?.(sc, { cwUsed: sc > 4, fractureCount: 0, femMs: p95FemMs(), silhouette: captureSilhouette() });
         }
       } else {
         steadyFrames = 0;
@@ -123,7 +146,37 @@
           return true;
         }
       }
+      for (let i = 0; i < loads.length; i++) {
+        const ld = loads[i];
+        const c = world.bodyCenter(ld);
+        if (Math.abs(point.x - c.x) <= 0.54 + boost && Math.abs(point.y - c.y) <= 0.48 + boost) {
+          pushUndo();
+          world.setBodyRemoved(ld, true);
+          const ly = pointerType === 'touch' ? point.y - 0.55 : point.y;
+          drag = { index: i, body: ld, pointerType, wx: point.x, wy: ly };
+          callbacks.onLift?.(c.x, true);
+          return true;
+        }
+      }
       return false;
+    }
+    function onPointerMove(point) {
+      if (!drag) return false;
+      steadyFrames = 0;
+      const ly = drag.pointerType === 'touch' ? point.y - 0.55 : point.y;
+      drag.wx = Math.max(1.2, Math.min(10.3, point.x));
+      drag.wy = Math.max(1.2, Math.min(7.36, ly));
+      return true;
+    }
+    function onPointerUp() {
+      if (!drag) return false;
+      world.setBodyPosition(drag.body, drag.wx, drag.wy);
+      world.setBodyRemoved(drag.body, false);
+      callbacks.onClink?.(0.35);
+      moveSeq.push(['cw', drag.index, Math.round(drag.wx * 100) / 100, Math.round(drag.wy * 100) / 100]);
+      drag = null;
+      steadyFrames = 0;
+      return true;
     }
     function drawOverlay(ctx, sx, sy, ox, oy) {
       const wx = world.x, wy = world.y;
@@ -151,13 +204,21 @@
           ctx.beginPath(); ctx.arc(c.x, c.y, 0.10, 0, Math.PI * 2); ctx.fill();
         }
       }
+      if (drag) {
+        ctx.fillStyle = 'rgba(222, 174, 82, 0.72)';
+        ctx.strokeStyle = '#fff3d0';
+        ctx.lineWidth = 0.045;
+        ctx.beginPath();
+        ctx.roundRect(drag.wx - 0.41, drag.wy - 0.32, 0.82, 0.64, 0.06);
+        ctx.fill(); ctx.stroke();
+      }
       ctx.restore();
     }
     return {
-      world, fractureLimit: 10.0, step, undo, drawOverlay,
-      onPointerDown, onPointerMove: () => false, onPointerUp: () => false,
+      world, fractureLimit: 10.0, step, undo, drawOverlay, captureSilhouette,
+      onPointerDown, onPointerMove, onPointerUp,
       get fractured() { return collapsed; },
-      get dragging() { return false; },
+      get dragging() { return Boolean(drag); },
       get undoCount() { return undoStack.length; },
       get moveCount() { return moveSeq.length; },
       get femMs() { return p95FemMs(); }
@@ -169,7 +230,7 @@
     if (!fc) return null;
     const { createBoxMesh, createWedgeMesh, createContinuumWorld } = fc;
 
-    const cliffEdge = 4.65;
+    const cliffEdge = 4.25;
     const cliffY = 6.05;
     const world = createContinuumWorld({
       left: 0.67, right: 10.87, top: 0.2, floor: 7.75,
@@ -177,15 +238,14 @@
       damping: 0.95, substeps: 16, friction: 0.68, skin: 0.016
     });
     // Pinned dark-steel cliff ledge on the left
-    world.addBody(createBoxMesh(2.66, 6.90, 3.98, 1.70, 3, 2, { pinned: true, matId: 3, tag: 'cliff' }));
-    world.setSupports([{ x: 2.66, y: cliffY, halfWidth: 1.99 }]);
+    world.addBody(createBoxMesh(2.46, 6.90, 3.58, 1.70, 3, 2, { pinned: true, matId: 3, tag: 'cliff' }));
+    world.setSupports([{ x: 2.46, y: cliffY, halfWidth: 1.79 }]);
 
-    // Stiff translucent glass-stone lintel resting on the cliff ledge
-    const slab = world.addBody(createBoxMesh(3.25, 5.54, 5.6, 0.86, 16, 4, { density: 1.2, youngs: 650, matId: 0, tag: 'slab' }));
-    // Visibly squishy opal-silicone wedge (E = 140 — 4.6x softer than the stone!) sitting cleanly on the slab
-    const wedge = world.addBody(createWedgeMesh(2.85, 4.72, 1.05, 0.62, 4, 3, { density: 1.1, youngs: 140, matId: 0, tag: 'wedge' }));
-    // Heavy machined brass counterweight sitting cleanly on the left tail
-    const cw = world.addBody(createBoxMesh(1.65, 4.68, 0.88, 0.68, 3, 2, { density: 9.5, youngs: 700, matId: 2, tag: 'cw' }));
+    // Stiff translucent glass-stone lintel resting safely on the cliff ledge (+1.2u initial overhang)
+    const slab = world.addBody(createBoxMesh(2.65, 5.54, 5.6, 0.86, 16, 4, { density: 1.3, youngs: 650, matId: 0, tag: 'slab' }));
+    // Visibly squishy opal-silicone wedge (E = 140) & heavy brass counterweight rest cleanly on the lower deck!
+    const wedge = world.addBody(createWedgeMesh(6.95, 7.40, 1.05, 0.62, 4, 3, { density: 1.1, youngs: 140, matId: 0, tag: 'wedge' }));
+    const cw = world.addBody(createBoxMesh(5.35, 7.38, 0.88, 0.68, 3, 2, { density: 9.5, youngs: 700, matId: 2, tag: 'cw' }));
     for (let f = 0; f < 45; f++) world.step(1 / 60);
 
     const undoStack = [], moveSeq = [], femSamples = [];
@@ -241,7 +301,11 @@
           const oh = Number(overhang().toFixed(2));
           if (oh > bestOverhang + 0.03) {
             bestOverhang = oh;
-            callbacks.onStableSpan?.(oh, { cwUsed, fractureCount: 0, femMs: p95FemMs(), silhouette: null });
+            const sil = [slab, cw, wedge].map(b => {
+              const c = world.bodyCenter(b);
+              return [Math.round(c.x * 100) / 100, Math.round(c.y * 100) / 100, b === slab ? 0.5 : 0.42];
+            });
+            callbacks.onStableSpan?.(oh, { cwUsed, fractureCount: 0, femMs: p95FemMs(), silhouette: sil });
           }
         }
       } else {

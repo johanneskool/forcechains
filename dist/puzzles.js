@@ -173,12 +173,12 @@
       next: 'cathedral',
       goal: { type: 'excavate', bronze: 4, silver: 6, gold: 8 },
       prompt: 'Linear polarizers hide keystones at 0°/90°. Turn the brass dial to reveal them, then carve with zero drops!',
-      layout: { top: -2.6, right: 11.29, radius: .7493, fixedSide: true, linearPolarizer: true, initialPolarizerDeg: 0 },
+      layout: { top: -2.6, right: 11.29, radius: .7485, fixedSide: true, linearPolarizer: true, initialPolarizerDeg: 0 },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.29 - .46;
-        hexAdd(api, left, floor, 26, 6, .7493, { seed: 6098 });
+        hexAdd(api, left, floor, 26, 6, .7485, { seed: 7001 });
         api.step(240);
-        api.releaseFloor(...centeredOpening(innerR, .497));
+        api.releaseFloor(...centeredOpening(innerR, .513));
       }
     },
     {
@@ -207,8 +207,8 @@
       engine: 'continuum',
       parents: ['lintel'],
       next: 'wedge',
-      goal: { type: 'excavate', bronze: 2, silver: 3, gold: 4 },
-      prompt: 'Tap the 4 brass centering blocks beneath the 7 trapezoidal stone voussoirs to lock the Roman arch!',
+      goal: { type: 'excavate', bronze: 4, silver: 5, gold: 6 },
+      prompt: 'Tap out all 4 brass centering blocks (Bronze), then load 1–2 heavy brass weights onto the Roman arch crown (Silver · Gold)!',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -225,7 +225,7 @@
       engine: 'continuum',
       parents: ['roman'],
       next: 'cushion',
-      goal: { type: 'span', bronze: 1.8, silver: 2.5, gold: 3.1 },
+      goal: { type: 'span', bronze: 2.0, silver: 2.8, gold: 3.5 },
       prompt: 'Slide the stone slab over the abyss — counterweight the tail and squish the soft silicone wedge to stabilize it!',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {

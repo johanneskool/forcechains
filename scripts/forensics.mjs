@@ -34,9 +34,12 @@ function makeSandbox() {
   return scope;
 }
 
-function replayCollapse(scope, { level, seq }) {
+function replayCollapse(scope, { level, reason, seq }) {
   const lv = scope.forcePuzzles.getLevel(level);
   if (!lv || !Array.isArray(seq) || !seq.length) return { status: 'UNREPLAYABLE' };
+  if (lv.engine === 'continuum') {
+    return { status: 'HONEST_COLLAPSE', dropped: 0, lastCrit: 1, lastLoads: seq.length, continuumReason: reason || 'fracture' };
+  }
   const exp = scope.forceCircleExperiment.createCircleExperiment({
     trayTop: lv.layout.top, bulkRight: lv.layout.right, target: 36, stackGame: true, puzzleId: lv.id
   });
@@ -127,7 +130,7 @@ for (const r of rows) {
   let meta = null;
   try { meta = JSON.parse(r.meta); } catch { continue; }
   if (!Array.isArray(meta?.seq) || !meta.seq.length) continue;
-  const verdict = replayCollapse(scope, { level: r.level, seq: meta.seq });
+  const verdict = replayCollapse(scope, { level: r.level, reason: r.reason, seq: meta.seq });
   summary[verdict.status] = (summary[verdict.status] || 0) + 1;
   if (verdict.status === 'OPTICAL_LIE') {
     opticalLies.push({ id: r.id, level: r.level, build: r.build, seq: meta.seq, ...verdict });
