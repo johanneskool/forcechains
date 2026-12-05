@@ -278,13 +278,13 @@
         f11 = d10 * b01 + d11 * b11;
         const detF = f00 * f11 - f01 * f10;
         if (detF < 0.35) {
-          const cInv = detF - 0.35;
+          const cInv = Math.max(-0.5, detF - 0.35);
           const g1x = f11 * b00 - f10 * b01, g1y = -f01 * b00 + f00 * b01;
           const g2x = f11 * b10 - f10 * b11, g2y = -f01 * b10 + f00 * b11;
           const g0x = -(g1x + g2x), g0y = -(g1y + g2y);
           const wSum = w0 * (g0x * g0x + g0y * g0y) + w1 * (g1x * g1x + g1y * g1y) + w2 * (g2x * g2x + g2y * g2y);
           if (wSum > 1e-12) {
-            const dl = -cInv / wSum;
+            const dl = -0.35 * cInv / (wSum + 1e-4);
             x[i0] += w0 * dl * g0x; y[i0] += w0 * dl * g0y;
             x[i1] += w1 * dl * g1x; y[i1] += w1 * dl * g1y;
             x[i2] += w2 * dl * g2x; y[i2] += w2 * dl * g2y;
@@ -564,14 +564,14 @@
           y[i] += vy[i] * subDt;
         }
         if (grab && grab.nodes && grab.nodes.length) {
-          const maxPull = 0.035;
+          const maxPull = 0.012;
           for (let k = 0; k < grab.nodes.length; k++) {
             const { idx: gi, ox, oy, w } = grab.nodes[k];
             if (invMass[gi] === 0) continue;
             const dx = (grab.x + ox) - x[gi];
             const dy = (grab.y + oy) - y[gi];
             const dist = Math.hypot(dx, dy);
-            const stepPull = Math.min(maxPull, dist * 0.22 * w);
+            const stepPull = Math.min(maxPull, dist * 0.08 * w);
             if (dist > 1e-6) {
               x[gi] += (dx / dist) * stepPull;
               y[gi] += (dy / dist) * stepPull;
@@ -584,8 +584,15 @@
         indenterAcc += stepIndenterImpulse;
         for (let i = 0; i < nodeCount; i++) {
           if (invMass[i] === 0) { vx[i] = vy[i] = 0; continue; }
-          vx[i] = (x[i] - px[i]) * invSubDt;
-          vy[i] = (y[i] - py[i]) * invSubDt;
+          let nvx = (x[i] - px[i]) * invSubDt;
+          let nvy = (y[i] - py[i]) * invSubDt;
+          const v2 = nvx * nvx + nvy * nvy;
+          if (v2 > 144) { // cap at 12 u/s to prevent violent contact tunneling
+            const s = 12 / Math.sqrt(v2);
+            nvx *= s; nvy *= s;
+          }
+          vx[i] = nvx;
+          vy[i] = nvy;
         }
       }
       computeElementStress();
