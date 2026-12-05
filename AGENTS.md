@@ -20,4 +20,33 @@ Multiple agents work in this repository. Follow these invariants on every change
 - **Check before editing:** Run `git status` / `git diff` first — another agent may have in-flight edits in `dist/` or `tests/`. Never overwrite or revert another agent's work without checking.
 - **Never stage `.sites-checkout/`** or temporary scratch files.
 - **Puzzle parity:** Whenever adding or renaming a level in `dist/puzzles.js`, update both `LEVEL_BOUNDS` in `functions/api/records.js` and `ALLOWED_LEVELS` in `functions/api/telemetry.js`.
-- **Pre-push gate:** Run `node --test tests/*.test.cjs` before every commit/push. When adding a new endpoint or subdomain, run `node scripts/security-audit.mjs --live --local` after deploy.
+- **Pre-push gate:** Run `node scripts/verify-all.mjs` (or at minimum `node --test tests/*.test.cjs`) before every commit/push. When adding a new endpoint or subdomain, run `node scripts/security-audit.mjs --live --local` after deploy.
+
+## 4. Architecture & Module Map (Zero-Build, Vanilla JS)
+- **Live hosts:** `https://play.jkool.dev/` (primary 16-level Puzzle Game + 30-day Daily Arch) and `https://forcechains.jkool.dev/` (1,000-disc Sandbox, Arches, Waterfall, plus `/continuum.html` 2D FEM Lab).
+- **Boot & App Shell (`dist/`):**
+  - `boot.js`: Synchronous pre-paint script in `<head>` setting `.boot-stack` / `.boot-waterfall` to prevent Sandbox HUD FOUC.
+  - `app.js`: Core orchestration, input/gestures, state, and lazy-loading of heavy engines.
+  - `chamber-renderer.js`: 2D canvas drawing for the optical bench, jaws, height ruler, 3-slot staging rack (vertical desktop / horizontal mobile), and move/goal calibration pips.
+  - `puzzle-ui.js`: Puzzle Tree (`#levels-menu`, 4-branch SVG connectors), Victory/Collapse bar (`showStackAction`), CSP-safe Zachtronics histogram, and medal/record formatting.
+  - `share-card.js`: Client-side `1200×675` photoelastic PNG postcard generator (`forceShareCard`) + Web Share / clipboard / download + Daily countdown.
+- **Physics & Optics (`dist/`):**
+  - Rigid granular engine: `circle-solver.js` (Cryer PSOR + Cone-MPE), `circle-experiment.js`, `physics-geometry.js`, `physics-snapshot.js`, `physics-worker.js`, `physics-client.js`, `keystone.js`, `paths.js`.
+  - Photoelastic optics: `optics.js` (CIE 1931 Michel–Lévy LUT + hoisted 2D Hertzian contact footprint `hertzFootprintSq`) and `gpu-optics.js` (WebGL2 atlas/direct + continuum Stress-Vision shader).
+  - Deformable 2D FEM engine: `continuum-fem.js` (2D Corotated XPBD + per-body Young's modulus + inversion barrier), `continuum-puzzles.js` (L12–L14: Cracked Lintel, Roman Arch, Soft Wedge), and standalone `continuum.html` + `continuum-lab.js` + `continuum.css`.
+  - Audio & Puzzles: `audio.js` (Web Audio modal synth), `puzzles.js` (16 levels across 4 branches), `daily-puzzles.js` (30-day deterministic catalog), `telemetry.js`.
+- **Edge API (`functions/api/` + `schema/`):**
+  - `records.js`: Global World Records, percentiles, Zachtronics histograms, WR silhouettes (`LEVEL_BOUNDS` must stay in parity with `dist/puzzles.js`).
+  - `telemetry.js`: Anonymous D1 gameplay telemetry (`play.jkool.dev` only; `ALLOWED_LEVELS` must stay in parity with `dist/puzzles.js`).
+- **Fonts & Assets:** Self-hosted Latin `.woff2` fonts in `dist/fonts/` (`Newsreader`, `IBM Plex Sans`, `IBM Plex Mono`) with `font-src 'self'` and immutable caching in `dist/_headers`.
+
+## 5. Verification & Operations Cheatsheet
+| Command | Purpose |
+| :--- | :--- |
+| `node scripts/verify-all.mjs` | **Primary pre-push gate:** runs all 10 `tests/*.test.cjs` suites + headless Chromium E2E visual/CSP/medal smoke. |
+| `node --test tests/*.test.cjs` | Fast unit, physics, static-lint (CSP/parity/bare-call), and API-security suite. |
+| `node scripts/e2e-smoke.mjs` | Headless Chromium desktop + mobile visual, chromatic stress, CSP, and play-to-medal checks. |
+| `node scripts/security-audit.mjs --live --local` | Adversarial CSP, header, origin, and auth boundary audit. |
+| `node scripts/forensics.mjs --limit=40` | Replays real D1 collapse sequences in Node to catch optical lies or placement slips. |
+| `node scripts/telemetry-report.mjs` | Summarizes live D1 funnel, medal rates, and viewport split (`~/.config/cloudflare/telemetry-read.env`). |
+| `node scripts/bench-load.mjs` | Measures cold/warm load timing and asset payload budgets. |

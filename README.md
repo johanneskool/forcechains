@@ -1,32 +1,39 @@
 # Force Chains
 
-An interactive, zero-dependency photoelastic polariscope simulator in vanilla JavaScript, WebGL 2, Web Workers, and Web Audio.
+An interactive, zero-dependency photoelastic polariscope simulator and puzzle game in vanilla JavaScript, WebGL 2, Web Workers, and Web Audio.
 
-Drag polycarbonate discs, squeeze the side plate, open the floor shutter, and watch hidden granular force chains light up through stress-induced birefringence (CIE 1931 Michel–Lévy interference colors).
+Drag polycarbonate discs, squeeze the side press, open the floor shutter, and watch hidden granular force chains light up through stress-induced birefringence (CIE 1931 Michel–Lévy interference colors).
 
-**Live:** <https://forcechains.jkool.dev/>
+- **Puzzles (16 levels + Daily Arch):** <https://play.jkool.dev/>
+- **Sandbox Simulator:** <https://forcechains.jkool.dev/>
+- **Emergent 2D FEM Lab:** <https://forcechains.jkool.dev/continuum>
 
 ## Highlights
 
-- **Contact materials:** Polycarbonate discs, rubber-lined boundaries, and a glass back plate. The glass backing control sets how strongly discs press against the back plate.
-
-- **Zero dependencies, zero build step:** Pure static files in `dist/`.
-- **Threaded granular physics (`circle-solver.js` + `physics-worker.js`):** 2D PGS disc solver with spatial hashing, island sleeping, rotational friction, and double-buffered snapshots running off the main thread.
-- **GPU photoelastic optics (`gpu-optics.js` + `optics.js`):** WebGL 2 circular (λ/4) and plane polariscope rendering with Michel–Lévy lookup table and automatic 2D canvas fallback.
-- **Physical acoustic synthesis (`audio.js`):** Modal polycarbonate clinks, stick-slip force-chain snaps, and stereo granular cascade synthesized via Web Audio.
+- **Zero dependencies, zero build step:** Pure static files in `dist/` with self-hosted `.woff2` typography and strict CSP (`default-src 'none'`).
+- **Threaded granular physics (`circle-solver.js` + `physics-worker.js`):** 2D PSOR + Cone-MPE disc solver with Verlet neighbor lists, island sleeping, rotational friction, and double-buffered snapshots running off the main thread.
+- **GPU photoelastic optics (`gpu-optics.js` + `optics.js`):** WebGL 2 circular (λ/4) and plane polariscope rendering with force-dependent 2D Hertzian contact footprints, CIE 1931 Michel–Lévy lookup table, and 2D canvas fallback.
+- **Deformable 2D FEM engine (`continuum-fem.js` + `continuum-puzzles.js`):** Real-time 2D corotated elasticity (XPBD) where stress fringes emerge directly from mesh deformation—powering both the standalone Continuum Lab and masonry puzzles (Cracked Lintel, Roman Arch, Soft Wedge).
+- **Physical acoustic synthesis (`audio.js`):** Modal polycarbonate clinks, stick-slip force-chain snaps, stress creaks, and stereo granular cascade synthesized via Web Audio.
 
 ## Local development
 
-Serve `dist/` with any static HTTP server:
+Serve `dist/` on loopback with any static HTTP server:
 
 ```bash
-python3 -m http.server 8080 --directory dist
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
-## Tests
+## Verification & Tests
 
-Requires Node.js (uses `node:test`):
+Requires Node.js (`node:test`) and Chromium (for E2E smoke):
 
 ```bash
+# Unit, physics, static-lint, and API-security suites
 node --test tests/*.test.cjs
+
+# Full gate (all test suites + headless Chromium E2E visual/CSP smoke)
+node scripts/verify-all.mjs
 ```
+
+See [AGENTS.md](./AGENTS.md) for architecture details, CSP/security invariants, and operations scripts.
