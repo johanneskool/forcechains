@@ -389,7 +389,7 @@ function medalSummaryText() {
     if (m === 3) g++; else if (m === 2) s++; else if (m === 1) b++;
   }
   const total = g + s + b;
-  const parts = [`${total}/${puzzleCatalog.levels.length} cleared`];
+  const parts = [`${total} of ${puzzleCatalog.levels.length} cleared`];
   if (g) parts.push(`${g} Gold`);
   if (s) parts.push(`${s} Silver`);
   if (b) parts.push(`${b} Bronze`);
@@ -748,7 +748,7 @@ function renderLevelsTree() {
   const medalFill = document.querySelector('#levels-medal-fill');
   if (medalFill) medalFill.style.width = `${Math.round((totalMedals / maxMedals) * 100)}%`;
   if (levelsProgress) {
-    levelsProgress.textContent = `${medalSummaryText()} · ${totalMedals}/${maxMedals} medals`;
+    levelsProgress.textContent = `${medalSummaryText()} · ${totalMedals} of ${maxMedals} medals`;
   }
   const makeNode = id => {
     const lv = puzzleCatalog.getLevel(id);

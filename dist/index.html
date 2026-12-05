@@ -49,7 +49,7 @@
       <header class="top-tools">
         <span class="brand-mark tray-only" aria-hidden="true">FORCE CHAINS</span>
         <button id="menu-button" type="button" popovertarget="controls-menu">Controls</button>
-        <button id="levels-button" type="button" popovertarget="levels-menu" hidden>1/10 · The Vault</button>
+        <button id="levels-button" type="button" popovertarget="levels-menu" hidden>1 · The Vault</button>
         <button id="undo-button" class="stack-only" type="button" title="Undo last move (Z)" aria-label="Undo last move" disabled>Undo</button>
         <button id="reset" type="button" hidden>Reset</button>
         <button id="fullscreen-button" class="stack-only" type="button" aria-label="Toggle fullscreen" title="Fullscreen" hidden>⛶</button>
@@ -79,7 +79,7 @@
         <div class="levels-header">
           <div>
             <h2>Puzzle Tree</h2>
-            <p class="levels-sub" id="levels-progress">0 of 10 cleared · 0/30 medals</p>
+            <p class="levels-sub" id="levels-progress">0 of 13 cleared · 0 of 39 medals</p>
             <div class="medal-bar" aria-hidden="true"><div class="medal-bar-fill" id="levels-medal-fill"></div></div>
           </div>
           <button id="levels-close" type="button" class="levels-close" aria-label="Close levels">Done</button>
@@ -107,12 +107,14 @@
       </div>
       <div class="controls-row tray-only">
         <span class="row-label">Drag action</span>
-        <div class="gesture-controls" role="group" aria-label="Disc controls">
+        <div class="gesture-controls row-spacer" role="group" aria-label="Disc controls">
           <button id="push" aria-pressed="true" type="button">Drag</button>
           <button id="lift" aria-pressed="false" type="button">Lift</button>
         </div>
-        <span class="row-label row-spacer">Disc sizes</span>
-        <div class="gesture-controls" role="group" aria-label="Disc size mix">
+      </div>
+      <div class="controls-row tray-only">
+        <span class="row-label">Disc sizes</span>
+        <div class="gesture-controls row-spacer" role="group" aria-label="Disc size mix">
           <button id="grain-mixed" aria-pressed="true" type="button">Mixed</button>
           <button id="grain-uniform" aria-pressed="false" type="button">Uniform</button>
         </div>
@@ -134,9 +136,10 @@
         </div>
       </div>
       <div class="controls-row tray-only">
-        <div class="gesture-controls" role="group" aria-label="Pusher orientation">
-          <button id="pusher-side" type="button" aria-pressed="true">Side pusher</button>
-          <button id="pusher-top" type="button" aria-pressed="false">Top pusher</button>
+        <span class="row-label">Press</span>
+        <div class="gesture-controls row-spacer" role="group" aria-label="Pusher orientation">
+          <button id="pusher-side" type="button" aria-pressed="true">Side</button>
+          <button id="pusher-top" type="button" aria-pressed="false">Top</button>
         </div>
       </div>
       <div class="controls tray-only">

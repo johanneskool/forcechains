@@ -12,13 +12,16 @@
   --medal-gold: #ffd264;
   --hud-top: max(.6rem, env(safe-area-inset-top));
   --hud-bottom: max(.65rem, env(safe-area-inset-bottom));
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   font: 100%/1.5 system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
   background: radial-gradient(ellipse at 50% 0, #23261f 0, var(--bg) 42rem);
   color: var(--fg);
+  -webkit-font-smoothing: antialiased;
 }
 main, .experiment { height: 100dvh; }
 .experiment { position: relative; background: #141914; isolation: isolate; overflow: hidden; }
@@ -62,6 +65,8 @@ main, .experiment { height: 100dvh; }
   width: min(28rem, calc(100% - 1.2rem));
   max-height: calc(100dvh - var(--hud-top) - var(--hud-bottom) - 6.8rem);
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3d463c transparent;
   padding: .85rem;
   border: 1px solid var(--glass-border);
   border-radius: .95rem;
@@ -667,13 +672,21 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 .stack-action button:hover { filter: brightness(1.12); }
 
 /* Visual 3-branch 10-Level Tree Popover */
+#controls-menu::-webkit-scrollbar, #levels-menu::-webkit-scrollbar { width: 6px; height: 6px; }
+#controls-menu::-webkit-scrollbar-track, #levels-menu::-webkit-scrollbar-track { background: transparent; }
+#controls-menu::-webkit-scrollbar-thumb, #levels-menu::-webkit-scrollbar-thumb { background: #3d463c; border-radius: 999px; }
+#controls-menu::-webkit-scrollbar-thumb:hover, #levels-menu::-webkit-scrollbar-thumb:hover { background: #5a6657; }
+#controls-menu > .toolbar:first-child { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+#controls-menu > .toolbar:first-child button { justify-content: center; }
 #levels-menu {
   inset: calc(var(--hud-top) + 3.15rem) auto auto max(.6rem, env(safe-area-inset-left));
   margin: 0;
-  width: min(40rem, calc(100% - 1.2rem));
+  width: min(52rem, calc(100% - 1.2rem));
   max-height: calc(100dvh - var(--hud-top) - var(--hud-bottom) - 4.5rem);
   overflow: auto;
-  padding: .9rem;
+  scrollbar-width: thin;
+  scrollbar-color: #3d463c transparent;
+  padding: .95rem 1rem;
   border: 1px solid var(--glass-border);
   border-radius: .95rem;
   background: #171d19;
@@ -697,7 +710,7 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   .telemetry-banner { bottom: max(6.4rem, calc(env(safe-area-inset-bottom) + 6rem)); }
 }
 .levels-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; padding-bottom: .55rem; border-bottom: 1px solid var(--edge); }
-.levels-header h2 { margin: 0; font-size: 1rem; font-weight: 700; }
+.levels-header h2 { margin: 0; font-family: var(--serif); font-size: 1.15rem; font-weight: 500; letter-spacing: .01em; }
 .levels-sub { margin: .1rem 0 0; font-size: .78rem; color: var(--muted); }
 .medal-bar {
   margin-top: .38rem;
@@ -762,7 +775,7 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   font-weight: 700;
 }
 .level-node .node-meta { display: grid; gap: .06rem; min-width: 0; }
-.level-node .node-name { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level-node .node-name { font-family: var(--serif); font-weight: 500; font-size: .86rem; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .level-node .node-goal { font-size: .71rem; font-weight: 500; color: #a7b4ac; }
 .level-node .node-badge { display: inline-flex; align-items: center; gap: .22rem; font-size: .74rem; font-weight: 700; }
 .medal-pill {
