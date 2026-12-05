@@ -65,13 +65,13 @@ ${color}
       .replace('uniform vec4 rectangle;', `layout(location=1) in vec4 rectangle;
         layout(location=2) in vec3 info;
         flat out vec4 discInfo;
-        flat out float tintFlag;
+        flat out int matId;
         flat out int slot;`)
       .replace('varying highp', 'out highp')
-      .replace('point = corner;', 'point = corner; float a2 = 2. * info.z; discInfo = vec4(abs(info.x), float(int(info.y) & 31), cos(a2), sin(a2)); tintFlag = info.x < 0. ? 1. : 0.; slot = int(info.y) >> 5;');
+      .replace('point = corner;', 'point = corner; float a2 = 2. * info.z; int packed = int(info.y); discInfo = vec4(abs(info.x), float(packed & 31), cos(a2), sin(a2)); slot = (packed >> 5) & 16383; matId = (packed >> 19) & 7;');
     fragment = '#version 300 es\n' + fragment.replace('varying vec2 point;', `in vec2 point;
         flat in vec4 discInfo;
-        flat in float tintFlag;
+        flat in int matId;
         flat in int slot;
         out vec4 outputColor;`)
       .replace(/uniform vec4 loads\[\d+\];/, 'uniform highp sampler2D loadTexture;')
@@ -220,9 +220,32 @@ ${atlasSample}
           vec2 pxShift = point * ((.075 + .36 * bevel * bevel) * discInfo.x);
           vec3 through = texture(backdropTexture, (gl_FragCoord.xy + vec2(-pxShift.x, pxShift.y)) / sceneSize).rgb;
           vec3 glass = through * 1.12 + vec3(14., 22., 24.) / 255.;
-          if (tintFlag > .5) {
+          if (matId == 1) {
             // Subtle smoked-amber optical glass tint for stones lifted in the previous attempt.
             glass = glass * vec3(1.14, .93, .85) + vec3(24., 11., 5.) / 255.;
+          } else if (matId == 2) {
+            // Heavy brushed-brass ballast: machined lathe sheen + warm gold optical absorption.
+            float lathe = sin(radius * 42.) * .016 * smoothstep(.18, .88, radius);
+            float dirSpec = clamp(.55 - .45 * (point.x * .7 + point.y * .7), 0., 1.);
+            vec3 brass = mix(vec3(.24, .17, .06), vec3(.62, .46, .19), dirSpec) + lathe;
+            glass = mix(glass * vec3(1.22, 1.02, .68), brass, .46 + .32 * smoothstep(.72, .94, radius));
+          } else if (matId == 3) {
+            // Machined fixed steel bolt anchor with recessed 6-sided hex socket.
+            float dirSpec = clamp(.58 - .46 * (point.x * .65 + point.y * .75), 0., 1.);
+            vec3 steel = mix(vec3(.13, .15, .14), vec3(.36, .40, .38), dirSpec);
+            vec2 ap = abs(point);
+            float hexDist = max(ap.x, ap.x * .5 + ap.y * .866025);
+            float hexRecess = 1. - smoothstep(.36, .42, hexDist);
+            float hexBevel = smoothstep(.35, .41, hexDist) * (1. - smoothstep(.41, .48, hexDist));
+            steel = mix(steel, vec3(.05, .06, .06), hexRecess * .85) + hexBevel * .18;
+            glass = steel;
+          } else if (matId == 4) {
+            // Luminous amber-gold rescue crystal glowing softly from within.
+            float core = exp(-radius * radius * 2.2);
+            glass = glass * vec3(1.25, 1.05, .58) + vec3(.32, .20, .03) * (.45 + .75 * core);
+          } else if (matId == 5) {
+            // Subtle breathing mint-teal internal caustic on the safest L1 stone.
+            glass += vec3(.04, .12, .09) * smoothstep(.35, .94, radius);
           }
           if (bevel > 0.) {
             float tilt = bevel * 1.42;
@@ -236,9 +259,14 @@ ${atlasSample}
             float f2 = f1 * f1;
             float brightness = 30. + 178. * exp(-dot(strip*strip, vec2(47.62,2.273)))
               + 76. * exp(-dot(bounce*bounce,vec2(5.,12.5))) + 58. * (.04 + .96 * f2 * f2 * f1);
-            vec3 edgeDye = tintFlag > .5 ? vec3(52., 24., 10.) : vec3(4., 44., 36.);
+            vec3 edgeDye = matId == 1 ? vec3(52., 24., 10.)
+              : (matId == 2 || matId == 4) ? vec3(88., 62., 16.)
+              : matId == 3 ? vec3(24., 28., 26.)
+              : vec3(4., 44., 36.);
             vec3 rimColor = (vec3(brightness) + edgeDye * bevel*(1.-bevel)) / 255.;
-            if (tintFlag > .5) rimColor *= vec3(1.06, .95, .88);
+            if (matId == 1) rimColor *= vec3(1.06, .95, .88);
+            else if (matId == 2 || matId == 4) rimColor *= vec3(1.18, 1.02, .72);
+            else if (matId == 3) rimColor *= vec3(.72, .76, .74);
             glass = mix(glass, rimColor, .35 + .65 * sqrt(bevel));
           }
           // Double-angle identity with cos(2a)/sin(2a) hoisted to vertex shader: zero per-pixel trig.
@@ -247,9 +275,12 @@ ${atlasSample}
             / max(.001, p2.x + p2.y) * smoothstep(.2, .9, radius);
           // Subtle inner caustic rim so unstressed translucent discs pop crisply against the stage.
           float innerRim = smoothstep(.78, .96, radius) * (1. - bevel) * .065;
-          vec3 rimTint = tintFlag > .5 ? vec3(1.22, .88, .66) : vec3(.85, 1., 1.05);
+          vec3 rimTint = matId == 1 ? vec3(1.22, .88, .66)
+            : (matId == 2 || matId == 4) ? vec3(1.45, 1.15, .55)
+            : matId == 5 ? vec3(.75, 1.45, 1.18)
+            : vec3(.85, 1., 1.05);
           vec3 body = glass + grain + innerRim * rimTint;
-          body += light * stressCoverage * (1. - body);
+          if (matId != 3) body += light * stressCoverage * (1. - body);
           // Skip unrefracted backdrop tap on the ~90% opaque interior fragments.
           if (coverage < 1.) {
             vec3 bg = texelFetch(backdropTexture, clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(sceneSize) - 1), 0).rgb;
@@ -544,14 +575,19 @@ ${atlasSample}
         if (left + arx < -1 || left - arx > 1 || top + ary < -1 || top - ary > 1) continue;
         const pixelRadius = Math.min(sx,sy)*r*resolution;
         if (batch) {
-          const tinted = Boolean(scene?.prevLifted?.has(disk.id));
+          let matId = 0;
+          if (disk.pinned) matId = 3;
+          else if (disk.isTarget) matId = 4;
+          else if (disk.heavy) matId = 2;
+          else if (scene?.onboardingId === disk.id) matId = 5;
+          else if (scene?.prevLifted?.has(disk.id)) matId = 1;
           const offset = slot++ * 7;
           instances[offset] = left;
           instances[offset+1] = top;
           instances[offset+2] = rx;
           instances[offset+3] = ry;
-          instances[offset+4] = tinted ? -pixelRadius : pixelRadius;
-          instances[offset+5] = disk.slot * 32 + count;
+          instances[offset+4] = pixelRadius;
+          instances[offset+5] = matId * 524288 + disk.slot * 32 + count;
           instances[offset+6] = disk.angle ?? 0;
           if (count) packedRows = Math.max(packedRows, disk.slot + 1);
         } else {

@@ -490,9 +490,51 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   color: #d7e2da;
 }
 .stack-game #undo-button:disabled { opacity: .34; }
-.stack-game:has(#stack-action:not([hidden])) :is(#undo-button, #reset) {
+.stack-game:has(#stack-action:not([hidden])) :is(#undo-button, #reset, #polarizer-dial) {
   opacity: 0;
   pointer-events: none;
+}
+/* Physical drag-to-turn machined brass polarizer dial mounted on the lower-left bench */
+.polarizer-dial {
+  position: fixed;
+  left: max(.75rem, env(safe-area-inset-left));
+  bottom: max(.75rem, env(safe-area-inset-bottom));
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #5e4b26 0%, #2a2214 55%, #16130d 100%);
+  border: 2px solid #c59b4e99;
+  box-shadow: inset 0 1px 2px #ffe6a844, 0 6px 18px #00000077;
+  cursor: grab;
+  touch-action: none;
+  z-index: 7;
+  transition: opacity .18s ease, border-color .15s ease;
+}
+.polarizer-dial:hover { border-color: #f0c975; }
+.polarizer-dial:active { cursor: grabbing; }
+.polarizer-dial .dial-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #2f4340 0%, #151e1d 100%);
+  border: 1px solid #968152aa;
+  transform: rotate(var(--dial-angle, 90deg));
+}
+.polarizer-dial .dial-axis {
+  width: 2px;
+  height: 22px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffe6a8 0%, #c59b4e 60%, #7d622e 100%);
+  box-shadow: 0 0 6px #ffd26466;
+}
+@media (max-width: 560px) {
+  .polarizer-dial { left: max(.55rem, env(safe-area-inset-left)); bottom: max(.55rem, env(safe-area-inset-bottom)); width: 44px; height: 44px; min-height: 44px; }
+  .polarizer-dial .dial-ring { width: 30px; height: 30px; }
 }
 /* Quiet, low-priority utility switches in the upper-right corner */
 .stack-game #menu-button { order: 4; flex-shrink: 0; opacity: .76; }
@@ -512,21 +554,8 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   z-index: 6;
 }
 .stack-game :is(#stack-stats, #stack-help) { margin: 0; }
-.stack-game #stack-stats:not([hidden]) {
-  min-height: 38px;
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 0 .65rem;
-  font-size: .77rem;
-  letter-spacing: .05em;
-  text-transform: uppercase;
-  color: #c7d4cb;
-  text-shadow: 0 1px 6px #070b09, 0 0 14px #070b09;
-  box-shadow: none;
-  gap: .25rem 1.05rem;
-}
+/* Zero clunky text counters: hand, height, excavation & move budgets live physically on the optical bench. */
+.stack-game #stack-stats { display: none !important; }
 .stack-game #stack-stats.medal-1,
 .stack-game #stack-stats.medal-2,
 .stack-game #stack-stats.medal-3,
