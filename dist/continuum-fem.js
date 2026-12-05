@@ -324,6 +324,25 @@
     }
 
     function resolveBodyPair(a, b) {
+      // Anti-swallow guard for disc bodies: if centers penetrate deeply, separate whole bodies
+      if (a.radius > 0 && b.radius > 0) {
+        const ax = x[a.vStart], ay = y[a.vStart];
+        const bx = x[b.vStart], by = y[b.vStart];
+        const dx = ax - bx, dy = ay - by;
+        const dSq = dx * dx + dy * dy;
+        const minCenterDist = 0.72 * (a.radius + b.radius);
+        if (dSq < minCenterDist * minCenterDist) {
+          const d = Math.sqrt(dSq);
+          const nx = d > 1e-6 ? dx / d : 1, ny = d > 1e-6 ? dy / d : 0;
+          const push = 0.25 * (minCenterDist - d);
+          for (let i = a.vStart; i < a.vStart + a.vCount; i++) {
+            if (invMass[i] > 0) { x[i] += nx * push; y[i] += ny * push; }
+          }
+          for (let i = b.vStart; i < b.vStart + b.vCount; i++) {
+            if (invMass[i] > 0) { x[i] -= nx * push; y[i] -= ny * push; }
+          }
+        }
+      }
       const bndA = a.boundary, bndB = b.boundary;
       const skin = 0.025;
       for (let k = 0; k < bndA.length; k++) {
@@ -544,10 +563,20 @@
           x[i] += vx[i] * subDt;
           y[i] += vy[i] * subDt;
         }
-        if (grab && grab.nodeIndex >= 0 && invMass[grab.nodeIndex] > 0) {
-          const gi = grab.nodeIndex;
-          x[gi] += (grab.x - x[gi]) * 0.35;
-          y[gi] += (grab.y - y[gi]) * 0.35;
+        if (grab && grab.nodes && grab.nodes.length) {
+          const maxPull = 0.035;
+          for (let k = 0; k < grab.nodes.length; k++) {
+            const { idx: gi, ox, oy, w } = grab.nodes[k];
+            if (invMass[gi] === 0) continue;
+            const dx = (grab.x + ox) - x[gi];
+            const dy = (grab.y + oy) - y[gi];
+            const dist = Math.hypot(dx, dy);
+            const stepPull = Math.min(maxPull, dist * 0.22 * w);
+            if (dist > 1e-6) {
+              x[gi] += (dx / dist) * stepPull;
+              y[gi] += (dy / dist) * stepPull;
+            }
+          }
         }
         solveTriangles(invSubDtSq);
         const { stepPlateImpulse, stepIndenterImpulse } = solveContacts(subDt);
@@ -580,14 +609,26 @@
     function setIndenter(cfg) { indenter = cfg; }
     function setGravity(g) { gravity = g; }
     function setGrab(gx, gy) {
-      let best = -1, bestD = 0.45 * 0.45;
-      for (let i = 0; i < nodeCount; i++) {
-        if (invMass[i] === 0) continue;
-        const d = (x[i] - gx) ** 2 + (y[i] - gy) ** 2;
-        if (d < bestD) { bestD = d; best = i; }
+      let best = -1, bestD = 0.45 * 0.45, bestBody = null;
+      for (let b = 0; b < bodies.length; b++) {
+        const body = bodies[b];
+        for (let i = body.vStart; i < body.vStart + body.vCount; i++) {
+          if (invMass[i] === 0) continue;
+          const d = (x[i] - gx) ** 2 + (y[i] - gy) ** 2;
+          if (d < bestD) { bestD = d; best = i; bestBody = body; }
+        }
       }
-      grab = best >= 0 ? { nodeIndex: best, x: gx, y: gy } : null;
-      return grab != null;
+      if (best < 0 || !bestBody) { grab = null; return false; }
+      const nodes = [];
+      const reach = 0.48;
+      for (let i = bestBody.vStart; i < bestBody.vStart + bestBody.vCount; i++) {
+        const d = Math.hypot(x[i] - gx, y[i] - gy);
+        if (d < reach) {
+          nodes.push({ idx: i, ox: x[i] - gx, oy: y[i] - gy, w: 1 - d / reach });
+        }
+      }
+      grab = { nodeIndex: best, nodes, x: gx, y: gy };
+      return true;
     }
     function moveGrab(gx, gy) { if (grab) { grab.x = gx; grab.y = gy; } }
     function releaseGrab() { grab = null; }
