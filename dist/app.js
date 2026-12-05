@@ -1006,7 +1006,7 @@ function updateStackRound() {
     const minDrops = currentPuzzle.goal.minDrops || 8;
     if (dropped >= minDrops && !stackRound.cleared) {
       const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
-      if (tier > 0) bankPuzzleMedal(tier);
+      if (tier > 0) awardPuzzleMedal(tier);
       return;
     }
     if (stackRound.removed > 0 && dropped < minDrops && !stackRound.cleared) {
