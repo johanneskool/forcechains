@@ -375,7 +375,7 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   box-shadow: 0 2px 14px #00000055;
   pointer-events: auto;
 }
-.stack-game .top-tools :is(button, #menu-button, #levels-button, #quick-mode, #reset, #fullscreen-button) {
+.stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset, #fullscreen-button) {
   background: transparent;
   border: 1px solid transparent;
   border-radius: .5rem;
@@ -387,7 +387,7 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   font-size: .84rem;
   color: #dde2da;
 }
-.stack-game .top-tools :is(button, #menu-button, #levels-button, #quick-mode, #reset, #fullscreen-button):not(:disabled):hover {
+.stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset, #fullscreen-button):not(:disabled):hover {
   filter: none;
   background: #ffffff14;
   border-color: #69756777;
@@ -415,10 +415,12 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   white-space: nowrap;
 }
 .stack-game #levels-button .lvl-caret { opacity: .62; font-size: .72rem; flex-shrink: 0; }
-.stack-game #reset { order: 2; color: #e8d3a4; flex-shrink: 0; }
-.stack-game #menu-button { order: 3; flex-shrink: 0; }
-.stack-game #fullscreen-button { order: 4; flex-shrink: 0; min-width: 42px; padding-inline: .45rem; font-size: 1rem; }
-.stack-game #quick-mode { order: 5; margin-left: 0; flex-shrink: 0; color: #c4ccc2; }
+.stack-game #undo-button { order: 2; color: #c7d4cb; flex-shrink: 0; }
+.stack-game #undo-button:disabled { opacity: .32; }
+.stack-game #reset { order: 3; color: #e8d3a4; flex-shrink: 0; }
+.stack-game #menu-button { order: 4; flex-shrink: 0; }
+.stack-game #fullscreen-button { order: 5; flex-shrink: 0; min-width: 42px; padding-inline: .45rem; font-size: 1rem; }
+.stack-game #quick-mode { order: 6; margin-left: 0; flex-shrink: 0; color: #c4ccc2; }
 .stack-game #quick-mode:hover { color: var(--fg); }
 
 .stack-game .board-status {
@@ -499,9 +501,9 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   color: var(--fg);
 }
 @media (max-width: 560px) {
-  .stack-game .top-tools { gap: .12rem; padding-inline: max(.35rem, env(safe-area-inset-left)) max(.35rem, env(safe-area-inset-right)); }
-  .stack-game .top-tools button { padding: .36rem .46rem; font-size: .78rem; min-height: 42px; }
-  .stack-game #levels-button { padding-inline: .4rem .46rem; }
+  .stack-game .top-tools { gap: .08rem; padding-inline: max(.3rem, env(safe-area-inset-left)) max(.3rem, env(safe-area-inset-right)); }
+  .stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset) { padding: .34rem .38rem; font-size: .76rem; min-height: 42px; }
+  .stack-game #levels-button { padding-inline: .35rem .4rem; }
   .stack-game #fullscreen-button { display: none; }
   .stack-game .board-status { top: calc(max(.3rem, env(safe-area-inset-top)) + 2.95rem); }
   .stack-game #stack-stats:not([hidden]) { font-size: .75rem; padding: .18rem .58rem; gap: .18rem .55rem; }

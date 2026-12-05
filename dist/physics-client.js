@@ -102,7 +102,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
     }
     if (previousBuffer) worker.postMessage({ type: 'recycle', generation, buffer: previousBuffer }, [previousBuffer]);
     previousBuffer = data.buffer;
-    updated();
+    updated(data.restored ? { restored: true } : undefined);
   };
   worker.onerror = () => { worker.terminate(); failed(); };
 
@@ -130,6 +130,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
     placeOnStack(x, y, radius, density = 1) { send('placeOnStack', { x, y, radius, density }); },
+    restoreStack(disks) { send('restoreStack', { disks }); },
     removeMany(discs) { send('removeMany', { ids: discs.map(disk => disk.id) }); },
     grab(disk, point) { push = { disk }; send('grab', { id: disk.id, point }); },
     dragSamples(targets) { send('drag', { targets }); },

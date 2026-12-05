@@ -345,21 +345,24 @@
       osc.start(t); osc.stop(t + .02);
     }
 
-    function chime(isRecord = false) {
+    function chime(level = false) {
       if (!active(true)) return;
       const t = ctx.currentTime;
-      const notes = isRecord ? [784, 1174.66, 1567.98] : [784, 1174.66];
+      const tier = typeof level === 'number' ? level : (level ? 2 : 1);
+      const notes = tier >= 3 ? [587.33, 739.99, 880, 1174.66, 1318.51]
+        : tier === 2 ? [659.25, 880, 1318.51]
+        : [587.33, 880];
       for (let i = 0; i < notes.length; i++) {
-        const start = t + i * .068;
-        const dur = isRecord ? .26 : .19;
+        const start = t + i * (tier >= 3 ? .058 : .068);
+        const dur = tier >= 3 ? .38 : tier === 2 ? .28 : .21;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(notes[i], start);
         gain.gain.setValueAtTime(.0001, start);
-        gain.gain.linearRampToValueAtTime(.072, start + .004);
+        gain.gain.linearRampToValueAtTime(tier >= 3 ? .068 : .072, start + .005);
         gain.gain.exponentialRampToValueAtTime(.0001, start + dur);
-        osc.connect(gain); route(gain, (i - .5) * .18, true);
+        osc.connect(gain); route(gain, (i - (notes.length - 1) * .5) * .16, true);
         osc.start(start); osc.stop(start + dur + .01);
       }
     }

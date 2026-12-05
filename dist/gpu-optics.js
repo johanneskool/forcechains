@@ -65,11 +65,13 @@ ${color}
       .replace('uniform vec4 rectangle;', `layout(location=1) in vec4 rectangle;
         layout(location=2) in vec3 info;
         flat out vec4 discInfo;
+        flat out float tintFlag;
         flat out int slot;`)
       .replace('varying highp', 'out highp')
-      .replace('point = corner;', 'point = corner; float a2 = 2. * info.z; discInfo = vec4(info.x, float(int(info.y) & 31), cos(a2), sin(a2)); slot = int(info.y) >> 5;');
+      .replace('point = corner;', 'point = corner; float a2 = 2. * info.z; discInfo = vec4(abs(info.x), float(int(info.y) & 31), cos(a2), sin(a2)); tintFlag = info.x < 0. ? 1. : 0.; slot = int(info.y) >> 5;');
     fragment = '#version 300 es\n' + fragment.replace('varying vec2 point;', `in vec2 point;
         flat in vec4 discInfo;
+        flat in float tintFlag;
         flat in int slot;
         out vec4 outputColor;`)
       .replace(/uniform vec4 loads\[\d+\];/, 'uniform highp sampler2D loadTexture;')
@@ -218,6 +220,10 @@ ${atlasSample}
           vec2 pxShift = point * ((.075 + .36 * bevel * bevel) * discInfo.x);
           vec3 through = texture(backdropTexture, (gl_FragCoord.xy + vec2(-pxShift.x, pxShift.y)) / sceneSize).rgb;
           vec3 glass = through * 1.12 + vec3(14., 22., 24.) / 255.;
+          if (tintFlag > .5) {
+            // Subtle smoked-amber optical glass tint for stones lifted in the previous attempt.
+            glass = glass * vec3(1.14, .93, .85) + vec3(24., 11., 5.) / 255.;
+          }
           if (bevel > 0.) {
             float tilt = bevel * 1.42;
             float nz = cos(tilt);
@@ -230,7 +236,9 @@ ${atlasSample}
             float f2 = f1 * f1;
             float brightness = 30. + 178. * exp(-dot(strip*strip, vec2(47.62,2.273)))
               + 76. * exp(-dot(bounce*bounce,vec2(5.,12.5))) + 58. * (.04 + .96 * f2 * f2 * f1);
-            vec3 rimColor = (vec3(brightness) + vec3(4.,44.,36.) * bevel*(1.-bevel)) / 255.;
+            vec3 edgeDye = tintFlag > .5 ? vec3(52., 24., 10.) : vec3(4., 44., 36.);
+            vec3 rimColor = (vec3(brightness) + edgeDye * bevel*(1.-bevel)) / 255.;
+            if (tintFlag > .5) rimColor *= vec3(1.06, .95, .88);
             glass = mix(glass, rimColor, .35 + .65 * sqrt(bevel));
           }
           // Double-angle identity with cos(2a)/sin(2a) hoisted to vertex shader: zero per-pixel trig.
@@ -239,7 +247,8 @@ ${atlasSample}
             / max(.001, p2.x + p2.y) * smoothstep(.2, .9, radius);
           // Subtle inner caustic rim so unstressed translucent discs pop crisply against the stage.
           float innerRim = smoothstep(.78, .96, radius) * (1. - bevel) * .065;
-          vec3 body = glass + grain + vec3(innerRim * .85, innerRim, innerRim * 1.05);
+          vec3 rimTint = tintFlag > .5 ? vec3(1.22, .88, .66) : vec3(.85, 1., 1.05);
+          vec3 body = glass + grain + innerRim * rimTint;
           body += light * stressCoverage * (1. - body);
           // Skip unrefracted backdrop tap on the ~90% opaque interior fragments.
           if (coverage < 1.) {
@@ -534,12 +543,13 @@ ${atlasSample}
         if (left + arx < -1 || left - arx > 1 || top + ary < -1 || top - ary > 1) continue;
         const pixelRadius = Math.min(sx,sy)*r*resolution;
         if (batch) {
+          const tinted = Boolean(scene?.prevLifted?.has(disk.id));
           const offset = slot++ * 7;
           instances[offset] = left;
           instances[offset+1] = top;
           instances[offset+2] = rx;
           instances[offset+3] = ry;
-          instances[offset+4] = pixelRadius;
+          instances[offset+4] = tinted ? -pixelRadius : pixelRadius;
           instances[offset+5] = disk.slot * 32 + count;
           instances[offset+6] = disk.angle ?? 0;
           if (count) packedRows = Math.max(packedRows, disk.slot + 1);

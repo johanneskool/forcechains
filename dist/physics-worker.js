@@ -6,7 +6,7 @@ importScripts(...['physics-geometry.js', 'puzzles.js', 'circle-solver.js', 'circ
 let pistonAxis = 'x';
 let simulation, timer = null, tick = 0, debt = 0, speed = 1, last = 0, lastOutput = -Infinity;
 let quietTicks = 0, running = false, paused = false, needsSnapshot = false;
-let generation = 0, pendingReleaseTime = null, yieldQueued = false;
+let generation = 0, pendingReleaseTime = null, yieldQueued = false, restoredAck = false;
 let includeContacts = false;
 const yieldChannel = new MessageChannel();
 yieldChannel.port1.onmessage = () => {
@@ -83,7 +83,9 @@ function snapshot() {
   }
   lastOutput = performance.now();
   needsSnapshot = false;
-  postMessage({ generation, buffer }, [buffer]);
+  const restored = restoredAck;
+  restoredAck = false;
+  postMessage({ generation, buffer, restored }, [buffer]);
 }
 
 function moveTarget(now) {
@@ -222,6 +224,10 @@ self.onmessage = ({ data }) => {
       if (!accepted) return;
       break;
     }
+    case 'restoreStack':
+      simulation.restoreStack(data.disks);
+      restoredAck = true;
+      break;
     case 'removeMany': {
       const ids = new Set(data.ids);
       simulation.removeMany(simulation.disks.filter(disk => ids.has(disk.id)));

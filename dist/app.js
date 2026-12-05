@@ -98,13 +98,18 @@ const stackHeight = document.querySelector('#stack-height');
 const stackRecordWrap = document.querySelector('#stack-record-wrap');
 const stackRecordOutput = document.querySelector('#stack-record');
 const menuButton = document.querySelector('#menu-button');
+const undoButton = document.querySelector('#undo-button');
 const fullscreenButton = document.querySelector('#fullscreen-button');
 const stackFilterAngle = document.querySelector('#stack-filter-angle');
 const stackAngleValue = document.querySelector('#stack-angle-value');
 const stackHand = [];
-let stackRound, stackPlacing = false, stackScorePending = false;
+const stackUndoHistory = [];
+const stackPrevLiftedByLevel = new Map();
+let stackLiftedThisRun = new Set();
+let stackPrevLiftedIds = new Set();
+let stackRound, stackPlacing = false, stackScorePending = false, stackRestoring = false;
 let stackHoverPoint = null, stackHoverDisk = null, stackLastRemoved = null, stackLastPlaced = null, stackCollapseMark = null;
-let stackPinnedFlash = null;
+let stackPinnedFlash = null, stackMedalSweep = null;
 let stackCelebrateTimer = null;
 let puzzleMedals = {};
 let puzzleRecords = {};
@@ -277,6 +282,75 @@ function updateStackRecordUi() {
   stackRecordOutput.value = `+${rec.toFixed(1)}`;
 }
 
+function syncUndoButton() {
+  if (undoButton) undoButton.disabled = !stackGame || !stackUndoHistory.length || stackPlacing;
+}
+
+function pushStackUndo() {
+  if (!stackGame || !stackRound || !experiment?.disks?.length) return;
+  const disks = [];
+  for (const d of experiment.disks) {
+    if (d.hidden) continue;
+    const p = d.body.getPosition();
+    disks.push({
+      id: d.id, x: p.x, y: p.y, r: d.radius, angle: d.angle || 0,
+      density: d.density || 1, pinned: Boolean(d.pinned), heavy: Boolean(d.heavy), isTarget: Boolean(d.isTarget)
+    });
+  }
+  stackUndoHistory.push({
+    disks,
+    hand: stackHand.map(h => ({ ...h })),
+    liftedThisRun: [...stackLiftedThisRun],
+    removed: stackRound.removed,
+    placed: stackRound.placed,
+    best: stackRound.best,
+    medal: stackRound.medal,
+    cleared: stackRound.cleared,
+    targetRescued: stackRound.targetRescued
+  });
+  if (stackUndoHistory.length > 30) stackUndoHistory.shift();
+  syncUndoButton();
+}
+
+function undoStackMove() {
+  if (!stackGame || !stackRound || !stackUndoHistory.length || stackPlacing) return;
+  const snap = stackUndoHistory.pop();
+  stackPlacing = stackScorePending = false;
+  stackHoverDisk = stackLastRemoved = stackLastPlaced = stackCollapseMark = stackPinnedFlash = null;
+  stackHand.length = 0;
+  for (const h of snap.hand) stackHand.push(h);
+  stackLiftedThisRun = new Set(snap.liftedThisRun || []);
+  stackRound.removed = snap.removed;
+  stackRound.placed = snap.placed;
+  stackRound.best = snap.best;
+  stackRound.medal = snap.medal;
+  stackRound.cleared = snap.cleared;
+  stackRound.targetRescued = snap.targetRescued;
+  stackRound.collapsed = false;
+  stackBudget.value = stackHand.length;
+  if (!currentPuzzle || currentPuzzle.goal.type === 'height') {
+    const delta = Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter);
+    stackHeight.value = `+${delta.toFixed(1)} discs`;
+  }
+  resetButton.textContent = 'Restart';
+  showStackAction(null);
+  stackHelp.textContent = 'Move undone — try another angle.';
+  if (experiment.threaded) stackRestoring = true;
+  experiment.restoreStack?.(snap.disks);
+  quietTicks = 0;
+  framesLeft = 240;
+  pathSnapshot = null;
+  keystoneSnapshot = null;
+  stressRevision++;
+  opticsDirty = true;
+  updateStackGoalUi();
+  updateBoardCursor();
+  syncUndoButton();
+  audio?.detent?.(45);
+  vibrate(6);
+  requestFrame();
+}
+
 function canPlaceInPuzzle() {
   if (!stackGame || !currentPuzzle) return true;
   if (currentPuzzle.goal.type === 'excavate') return false;
@@ -383,7 +457,8 @@ function showStackAction(kind) {
     const banked = Math.max(stackRound?.medal || 0, currentPuzzle ? levelMedal(currentPuzzle.id) : 0);
     const items = [];
     if (banked > 0) items.push(makeMedalBadge(banked));
-    items.push(makeBtn('Try again', 'action-primary', () => reset()));
+    if (stackUndoHistory.length) items.push(makeBtn('Undo', 'action-primary', () => undoStackMove()));
+    items.push(makeBtn('Try again', stackUndoHistory.length ? 'action-secondary' : 'action-primary', () => reset()));
     if (banked > 0 && hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
     items.push(makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.()));
     stackAction.replaceChildren(...items);
@@ -473,6 +548,10 @@ function renderLevelsTree() {
 
 function selectPuzzle(id) {
   if (!puzzleCatalog) return;
+  if (currentPuzzle && stackLiftedThisRun.size) {
+    stackPrevLiftedByLevel.set(currentPuzzle.id, new Set(stackLiftedThisRun));
+    stackLiftedThisRun = new Set();
+  }
   currentPuzzle = puzzleCatalog.getLevel(id);
   const url = new URL(location.href);
   url.searchParams.set('stack', '1');
@@ -504,6 +583,7 @@ function finishStackPlacement(accepted) {
   } else {
     stackHelp.textContent = 'Drag or tap open space above the pile.';
   }
+  syncUndoButton();
   requestFrame();
 }
 
@@ -515,9 +595,10 @@ function awardPuzzleMedal(tier) {
     puzzleMedals[currentPuzzle.id] = tier;
     savePuzzleProgress();
   }
+  stackMedalSweep = { tier, start: performance.now() };
   renderLevelsTree();
   updateStackGoalUi();
-  audio?.chime?.(tier >= 2);
+  audio?.chime?.(tier);
   vibrate(tier >= 3 ? 18 : 12);
   flashStackStats(tier);
   const name = puzzleCatalog.MEDAL_NAMES[tier];
@@ -558,7 +639,7 @@ function updateStackRound() {
     requestFrame();
     return;
   }
-  if (stackPlacing) return;
+  if (stackPlacing || stackRestoring) return;
   if (currentPuzzle?.goal.type === 'rescue' && !stackRound.medal) updateStackGoalUi();
   const removedByPlayer = currentPuzzle?.goal.type === 'excavate' ? stackRound.removed : stackHand.length;
   const dropped = stackRound.initial - (count + removedByPlayer);
@@ -642,8 +723,10 @@ function updateStackRound() {
 
 function placeStackDisc(point) {
   if (!canPlaceInPuzzle() || !stackHand.length || stackPlacing) return;
+  if (!gesture?.lifted) pushStackUndo();
   const item = stackHand[0];
   stackPlacing = true;
+  syncUndoButton();
   stackLastPlaced = { x: point.x, y: point.y, radius: item.radius, heavy: item.heavy, time: performance.now() };
   if (experiment.threaded) experiment.placeOnStack(point.x, point.y, item.radius, item.density);
   else {
@@ -781,6 +864,7 @@ function workerUpdated(result) {
     notice.hidden = false;
     return;
   }
+  if (result?.restored) stackRestoring = false;
   hasSnapshot = true;
   const loadChanged = syncViseLoad();
   sampleAudioTelemetry();
@@ -816,10 +900,16 @@ function workerUpdated(result) {
 }
 
 function resetStackRound() {
+  if (currentPuzzle && stackLiftedThisRun.size) {
+    stackPrevLiftedByLevel.set(currentPuzzle.id, new Set(stackLiftedThisRun));
+  }
+  stackLiftedThisRun = new Set();
+  stackPrevLiftedIds = currentPuzzle ? (stackPrevLiftedByLevel.get(currentPuzzle.id) || new Set()) : new Set();
   stackRound = undefined;
-  stackPlacing = stackScorePending = false;
-  stackHoverPoint = stackHoverDisk = stackLastRemoved = stackLastPlaced = stackCollapseMark = stackPinnedFlash = null;
+  stackPlacing = stackScorePending = stackRestoring = false;
+  stackHoverPoint = stackHoverDisk = stackLastRemoved = stackLastPlaced = stackCollapseMark = stackPinnedFlash = stackMedalSweep = null;
   stackHand.length = 0;
+  stackUndoHistory.length = 0;
   stackBudget.value = 0;
   stackHeight.value = '+0.0 discs';
   stackHelp.textContent = 'Setting the arch…';
@@ -829,6 +919,7 @@ function resetStackRound() {
   updateStackGoalUi();
   renderLevelsTree();
   updateBoardCursor();
+  syncUndoButton();
 }
 
 function reset(demo = false) {
@@ -1450,6 +1541,16 @@ function drawDisk(disk, x, y, raised = 0, opacity = 1) {
     ctx.globalAlpha = opacity;
   }
   const lightBand = Math.max(0, Math.min(glassOffsets.length - 1, Math.floor((x - chamber.left) / (trayRight - chamber.left) * glassOffsets.length)));
+  if (stackGame && !raised && stackPrevLiftedIds.has(disk.id)) {
+    const tint = ctx.createRadialGradient(x - r * .18, y - r * .18, r * .1, x, y, r * .98);
+    tint.addColorStop(0, 'rgba(218, 138, 86, 0.16)');
+    tint.addColorStop(.78, 'rgba(206, 122, 74, 0.22)');
+    tint.addColorStop(1, 'rgba(232, 148, 92, 0.34)');
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.arc(x, y, r * .97, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.drawImage(getGlassSprites(), lightBand * glassSize, 0, glassSize, glassSize, x - r, y - r, 2 * r, 2 * r);
   if (!raised && disk.angle) {
     ctx.save();
@@ -1523,6 +1624,7 @@ function drawForces(now) {
     sceneOptions.top = trayTop;
     sceneOptions.lens = lens;
     sceneOptions.moving = simulationMoving();
+    sceneOptions.prevLifted = stackGame && stackPrevLiftedIds.size ? stackPrevLiftedIds : null;
     if (renderGpuOptics(ctx, experiment, filters, scaleX, scale, offsetX, offsetY, resolution, gpuScene ? sceneOptions : null)) {
       opticsDirty = Boolean(renderGpuOptics.pending);
       return;
@@ -1767,12 +1869,12 @@ function render(now) {
   }
   if ((lens || gpuScene) && renderGpuOptics) drawForces(now);
   const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
-  if (boardDirty || floating.length || holding || shutterMoving ||
+  if (boardDirty || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep ||
       (lens && !renderGpuOptics && opticsDirty && now - lastOpticsAt >= opticsInterval - 1)) {
     boardDirty = false;
     paintBoard(now, holdProgress);
   }
-  if (shutterMoving || floating.length || stackPinnedFlash || (!experiment.threaded && simulationMoving()) || (holding && selected) || (lens && opticsDirty)) requestFrame(false);
+  if (shutterMoving || floating.length || stackPinnedFlash || stackMedalSweep || (!experiment.threaded && simulationMoving()) || (holding && selected) || (lens && opticsDirty)) requestFrame(false);
   else lastFrame = 0;
 }
 
@@ -2051,6 +2153,30 @@ function paintBoard(now, holdProgress) {
       ctx.restore();
     }
   }
+  if (stackGame && stackMedalSweep) {
+    const p = (now - stackMedalSweep.start) / 700;
+    if (p >= 1 || reduceMotion.matches) {
+      stackMedalSweep = null;
+    } else {
+      const right = chamberInnerRight();
+      const span = chamber.floor - trayTop;
+      const bandY = chamber.floor - p * span;
+      const bandH = Math.max(1.2, span * .22);
+      const alpha = Math.sin(p * Math.PI) * .34;
+      const rgb = stackMedalSweep.tier >= 3 ? '255, 210, 100' : stackMedalSweep.tier === 2 ? '212, 223, 230' : '217, 138, 84';
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(chamber.left, trayTop, right - chamber.left, span);
+      ctx.clip();
+      const grad = ctx.createLinearGradient(0, bandY - bandH * .5, 0, bandY + bandH * .5);
+      grad.addColorStop(0, `rgba(${rgb}, 0)`);
+      grad.addColorStop(.5, `rgba(${rgb}, ${alpha.toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${rgb}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(chamber.left, bandY - bandH * .5, right - chamber.left, bandH);
+      ctx.restore();
+    }
+  }
   if (stackGame && stackCollapseMark) {
     const { x, y, radius: r, wasKeystone } = stackCollapseMark;
     ctx.save();
@@ -2119,6 +2245,7 @@ function animateLift(disk, lift = 0) {
 function removeDiscs(disks, lift = 0) {
   disks = disks.filter(d => d && !d.pinned && !d.hidden);
   if (!disks.length) return;
+  if (stackGame) pushStackUndo();
   if (stackGame && disks.length === 1) {
     const target = disks[0];
     const pos = target.body.getPosition();
@@ -2146,6 +2273,7 @@ function removeDiscs(disks, lift = 0) {
     stackHoverDisk = null;
     const keepInHand = currentPuzzle?.goal.type !== 'excavate';
     for (const disk of disks) {
+      stackLiftedThisRun.add(disk.id);
       if (keepInHand) stackHand.push({ radius: disk.radius, density: disk.density || 1, heavy: Boolean(disk.heavy) });
       if (stackRound) {
         stackRound.removed++;
@@ -2777,11 +2905,17 @@ if (stackGame && fullscreenButton && document.fullscreenEnabled) {
   document.addEventListener('fullscreenchange', syncFullscreenBtn);
   syncFullscreenBtn();
 }
+undoButton?.addEventListener('click', () => undoStackMove());
 levelsClose?.addEventListener('click', () => levelsMenu?.hidePopover?.());
 window.addEventListener('keydown', event => {
   if (!stackGame || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target?.tagName === 'INPUT') return;
-  if (event.key === 'r' || event.key === 'R') {
+  if (event.key === 'z' || event.key === 'Z') {
+    if (stackUndoHistory.length && !stackPlacing) {
+      event.preventDefault();
+      undoStackMove();
+    }
+  } else if (event.key === 'r' || event.key === 'R') {
     event.preventDefault();
     reset();
   } else if (stackRound?.collapsed && event.key === ' ') {

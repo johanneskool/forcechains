@@ -368,7 +368,7 @@
     }
     refreshLoads();
     return {
-      stackGate, stackGate2, puzzleTargetId, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
+      stackGate, stackGate2, get puzzleTargetId() { return puzzleTargetId; }, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
       contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contactCount; } },
       setTrayBounds(top) { trayTop = top; solver.setTop(top); return false; },
       hasContact(index) { return Boolean(solver.hasContact[index]); },
@@ -416,6 +416,22 @@
         const disk = add(x, surface, r, density, false);
         if (disk) refreshLoads();
         return disk;
+      },
+      restoreStack(savedDisks) {
+        if (!stackGame || !Array.isArray(savedDisks)) return false;
+        removeMany([...disks]);
+        puzzleTargetId = -1;
+        for (const s of savedDisks) {
+          const d = add(s.x, s.y, s.r, s.density || 1, Boolean(s.pinned));
+          if (d) {
+            if (Number.isInteger(s.id)) d.id = s.id;
+            solver.angle[d.index] = s.angle || 0;
+            if (s.isTarget) { d.isTarget = true; puzzleTargetId = d.id; }
+          }
+        }
+        for (let k = 0; k < 40; k++) solver.step();
+        refreshLoads();
+        return true;
       },
       grab(disk, point) { solver.grab(disk.index, point.x, point.y); push = { disk }; },
       dragTo(point) { solver.dragTo(point.x, point.y); },
