@@ -332,4 +332,8 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 }
 
 .waterfall :is(.tray-only, #count, #hint, #floor) { display: none; }
+.stack-game :is(.stack-hide, .tray-only, #count, #hint, #floor, #waterfall-mode) { display: none; }
+#stack-stats:not([hidden]) { display: flex; gap: .85rem; }
+#stack-stats output { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+#stack-help { max-width: min(24rem, 100%); }
 .waterfall .readout { width: min(23rem, calc(100% - 1.2rem)); margin-inline: auto; }

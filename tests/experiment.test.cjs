@@ -23,6 +23,28 @@ test('default tray opens half full in portrait and landscape with configurable c
   }
 });
 
+test('a recycled stack disc keeps its size and can settle above the starting height', () => {
+  const tray = create({ target: 200, trayTop: -11, bulkRight: chamber.right, stackGame: true });
+  const top = disk => disk.body.getPosition().y - disk.radius;
+  assert.equal(tray.floorClosed, false);
+  assert.equal(tray.isMoving(), false);
+  assert.ok(tray.stackGate[0] < tray.stackGate[1]);
+  const topDiscs = [...tray.disks].sort((a, b) => top(a) - top(b));
+  const startingHeight = top(topDiscs[0]);
+  const startingCount = tray.disks.length;
+  const taken = topDiscs[4];
+  tray.removeMany([taken]);
+  assert.equal(tray.placeOnStack(1.5, 3, taken.radius), null);
+  const placed = tray.placeOnStack(1.5, -8, taken.radius);
+  assert.ok(placed);
+  assert.equal(placed.radius, taken.radius);
+  assert.equal(placed.body.getLinearVelocity().lengthSquared(), 0);
+  assert.ok(top(placed) < startingHeight);
+  step(tray, 500);
+  assert.equal(tray.disks.length, startingCount);
+  assert.ok(Math.min(...tray.disks.map(top)) < startingHeight - .25);
+});
+
 test('packed optical loads remain normalized after swap removal and while paths are off', () => {
   const tray = create({ trayTop: -13.5, bulkRight: 11.33, target: 100 });
   const removed = tray.disks[10], last = tray.disks.at(-1);

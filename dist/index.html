@@ -42,6 +42,8 @@
         <p id="path-caption" hidden></p>
         <output id="worker-meter" hidden aria-label="Physics timing"></output>
         <p id="notice" role="status" hidden></p>
+        <p id="stack-stats" hidden><span>In hand <output id="stack-budget">0</output></span><span>Best height <output id="stack-height">+0.0</output></span></p>
+        <p id="stack-help" role="status" hidden></p>
         <button id="delete-selected" type="button" hidden>Delete selected</button>
       </div>
       <p id="hint">Tap to select · Drag to move · Hold to remove</p>
@@ -56,6 +58,7 @@
         <button id="paths" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Force paths</button>
         <button id="keystones" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
         <button id="sound" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
+        <button id="stack-mode" type="button">Stack game</button>
         <button id="arch" type="button" class="tray-only">Arch demo</button>
         <button id="waterfall-mode" type="button">Waterfall</button>
       </div>
@@ -78,7 +81,7 @@
           <button id="optics-plane" aria-pressed="false" type="button">Plane</button>
         </div>
       </div>
-      <div class="controls-row">
+      <div class="controls-row stack-hide">
         <span class="row-label">Scale</span>
         <div class="gesture-controls row-spacer scale-presets" role="group" aria-label="Disc count presets">
           <button type="button" data-discs="200">200</button>

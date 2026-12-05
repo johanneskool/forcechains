@@ -8,7 +8,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
   const layout = forcePhysicsSnapshot.forCapacity(options.capacity || forcePhysicsSnapshot.capacity);
   const generation = ++physicsGeneration;
   const disks = [], byId = new Map();
-  let frameStamp = 0;
+  let frameStamp = 0, stackGate = null;
   const i = new Int32Array(layout.maxContacts), j = new Int32Array(layout.maxContacts);
   const x = new Float64Array(layout.maxContacts), y = new Float64Array(layout.maxContacts);
   const compression = new Float64Array(layout.maxContacts);
@@ -34,6 +34,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
   worker.onmessage = ({ data }) => {
     if (data.generation !== generation) return;
     if (data.full) { updated({ full: true }); return; }
+    if ('placementAccepted' in data) { updated(data); return; }
     snapshot = layout.view(data.buffer);
     const { values } = snapshot;
     const count = values[0];
@@ -52,6 +53,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
     }
     plateLoad = values[21];
     fed = values[22]; drained = values[23]; drainOpening = values[24];
+    if (options.stackGame && !stackGate) stackGate = [values[25], values[26]];
     frameStamp++;
     const prevLen = disks.length;
     if (prevLen > count) disks.length = count;
@@ -118,6 +120,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
       return true;
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
+    placeOnStack(x, y, radius) { send('placeOnStack', { x, y, radius }); },
     removeMany(discs) { send('removeMany', { ids: discs.map(disk => disk.id) }); },
     grab(disk, point) { push = { disk }; send('grab', { id: disk.id, point }); },
     dragSamples(targets) { send('drag', { targets }); },
@@ -139,6 +142,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
     get plateLoad() { return plateLoad; },
     get fed() { return fed; },
     get drained() { return drained; },
-    get drainOpening() { return drainOpening; }
+    get drainOpening() { return drainOpening; },
+    get stackGate() { return stackGate; }
   };
 }

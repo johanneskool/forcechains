@@ -1,6 +1,6 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false }) {
     const { chamber, pistonHalfWidth, maxDiscs } = root.forceModel;
     const useTopPusher = topPusher && !waterfall;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
@@ -25,6 +25,7 @@
     const compression = new Float64Array(i.length), flags = new Uint8Array(i.length);
     const pathBuffers = { idOf, i, j, x, y, compression, flags };
     let nextId = 0, contactCount = 0, push = null, floorClosed = true, pathsEnabled = true;
+    let stackGate = null;
 
     // Available grains form a closed inventory. A drained grain re-enters with its original radius.
     const reservoir = waterfall ? new Float64Array(target) : null;
@@ -187,9 +188,36 @@
       getPosition() { platePosition[pistonAxis] = outward * (solver.plate + pistonHalfWidth); return platePosition; },
       getLinearVelocity() { plateVelocity[pistonAxis] = outward * solver.plateVelocity; return plateVelocity; }
     };
+    function isMoving() {
+      if (waterfall || push) return true;
+      if (solver.resting) return false;
+      if (Math.abs(solver.plateVelocity) > .015) return true;
+      const svx = solver.vx, svy = solver.vy, ssp = solver.spin, shc = solver.hasContact;
+      for (let k = 0, n = disks.length; k < n; k++) {
+        const d = disks[k], idx = d.index;
+        const vx = svx[idx], vy = svy[idx];
+        if (vx * vx + vy * vy > .000225 || Math.abs(ssp[idx]) * d.radius > .015 || !shc[idx]) return true;
+      }
+      return false;
+    }
+
+    if (stackGame) {
+      solver.setPressure(100);
+      for (let n = 0; n < Math.round(1.25 / solver.timeStep); n++) step(0, false);
+      stackGate = root.forceModel.archOpening(solver.plate, disks);
+      floorClosed = false;
+      solver.releaseFloor(...stackGate);
+      let quiet = 0;
+      for (let n = 0; n < Math.round(10 / solver.timeStep); n++) {
+        step(0, false);
+        quiet = isMoving() ? 0 : quiet + 1;
+        if (quiet * solver.timeStep >= .25) break;
+      }
+      solver.takeAudioEvents();
+    }
     refreshLoads();
     return {
-      disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
+      stackGate, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
       contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contactCount; } },
       setTrayBounds(top) { trayTop = top; solver.setTop(top); return false; },
       hasContact(index) { return Boolean(solver.hasContact[index]); },
@@ -217,6 +245,21 @@
       },
       remove(disk) { removeMany([disk]); },
       removeMany,
+      placeOnStack(x, y, r) {
+        if (!stackGame || !Number.isFinite(x) || !Number.isFinite(y) || !(r > 0) || r > radius) return null;
+        if (x - r < chamber.left || x + r > solver.plate) return null;
+        let surface = Infinity;
+        for (const disk of disks) {
+          const reach = r + disk.radius + r * .035;
+          const dx = x - solver.x[disk.index];
+          if (Math.abs(dx) >= reach) continue;
+          surface = Math.min(surface, solver.y[disk.index] - Math.sqrt(reach * reach - dx * dx));
+        }
+        if (!Number.isFinite(surface) || surface - r < trayTop || y >= surface + r) return null;
+        const disk = add(x, surface, r);
+        if (disk) refreshLoads();
+        return disk;
+      },
       grab(disk, point) { solver.grab(disk.index, point.x, point.y); push = { disk }; },
       dragTo(point) { solver.dragTo(point.x, point.y); },
       releaseGrip() { solver.releaseGrip(); push = null; },
@@ -236,18 +279,7 @@
           offset += stride;
         }
       },
-      isMoving() {
-        if (waterfall || push) return true;
-        if (solver.resting) return false;
-        if (Math.abs(solver.plateVelocity) > .015) return true;
-        const svx = solver.vx, svy = solver.vy, ssp = solver.spin, shc = solver.hasContact;
-        for (let k = 0, n = disks.length; k < n; k++) {
-          const d = disks[k], idx = d.index;
-          const vx = svx[idx], vy = svy[idx];
-          if (vx * vx + vy * vy > .000225 || Math.abs(ssp[idx]) * d.radius > .015 || !shc[idx]) return true;
-        }
-        return false;
-      },
+      isMoving,
       get fed() { return fed; },
       get drained() { return drained; },
       get drainOpening() { return drainOpening; },

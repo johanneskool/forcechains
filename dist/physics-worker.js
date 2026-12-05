@@ -48,6 +48,8 @@ function snapshot() {
   values[22] = simulation.fed ?? 0;
   values[23] = simulation.drained ?? 0;
   values[24] = simulation.drainOpening ?? 0;
+  values[25] = simulation.stackGate?.[0] ?? 0;
+  values[26] = simulation.stackGate?.[1] ?? 0;
   if (simulation.writeDisks) {
     simulation.writeDisks(values, headerSize, diskStride);
   } else {
@@ -211,6 +213,12 @@ self.onmessage = ({ data }) => {
     case 'drop':
       if (!simulation.drop(data.x)) postMessage({ generation, full: true });
       break;
+    case 'placeOnStack': {
+      const accepted = Boolean(simulation.placeOnStack(data.x, data.y, data.radius));
+      postMessage({ generation, placementAccepted: accepted });
+      if (!accepted) return;
+      break;
+    }
     case 'removeMany': {
       const ids = new Set(data.ids);
       simulation.removeMany(simulation.disks.filter(disk => ids.has(disk.id)));
