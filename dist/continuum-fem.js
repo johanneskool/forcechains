@@ -159,7 +159,7 @@
   function createContinuumWorld({
     left = -3.2, right = 3.2, top = -2.2, floor = 2.2,
     gravity = 0, youngs = 420, poisson = 0.36, density = 1.0,
-    damping = 0.996, substeps = 12, friction = 0.35
+    damping = 0.996, substeps = 12, friction = 0.35, skin = 0.025
   } = {}) {
     const bodies = [];
     let x = new Float64Array(0), y = new Float64Array(0);
@@ -263,7 +263,12 @@
       }
 
       for (let i = 0; i < vLen; i++) {
-        invMass[vStart + i] = massAcc[i] > 1e-8 ? 1 / massAcc[i] : 0;
+        if (mesh.pinned) {
+          invMass[vStart + i] = 0;
+          pinned[vStart + i] = 1;
+        } else {
+          invMass[vStart + i] = massAcc[i] > 1e-8 ? 1 / massAcc[i] : 0;
+        }
       }
 
       const boundary = mesh.boundary.map(i => vStart + i);
@@ -273,6 +278,8 @@
         tag: mesh.tag || '',
         matId: mesh.matId || 0,
         density: mesh.density ?? density,
+        youngs: mesh.youngs || 0,
+        pinned: Boolean(mesh.pinned),
         removed: false,
         fractured: false,
         nx: mesh.nx || 0,
@@ -292,9 +299,16 @@
     }
 
     function solveTriangles(invDtSq) {
-      const alphaS = 1 / (2 * mu * invDtSq);
-      const alphaV = 1 / (lam * invDtSq);
-      for (let t = 0; t < triCount; t++) {
+      for (let bi = 0; bi < bodies.length; bi++) {
+        const body = bodies[bi];
+        if (body.removed || body.pinned) continue;
+        const bE = body.youngs || E;
+        const bMu = bE / (2 * (1 + nu));
+        const bLam = (bE * nu) / (1 - nu * nu);
+        const alphaS = 1 / (2 * bMu * invDtSq);
+        const alphaV = 1 / (bLam * invDtSq);
+        const tEnd = body.tStart + body.tCount;
+        for (let t = body.tStart; t < tEnd; t++) {
         const i0 = triIdx[t * 3], i1 = triIdx[t * 3 + 1], i2 = triIdx[t * 3 + 2];
         const w0 = invMass[i0], w1 = invMass[i1], w2 = invMass[i2];
         if (w0 + w1 + w2 === 0) continue;
@@ -378,6 +392,7 @@
             x[i2] += w2 * dl * g2x; y[i2] += w2 * dl * g2y;
           }
         }
+        }
       }
     }
 
@@ -432,7 +447,7 @@
         }
       }
       const bndA = a.boundary, bndB = b.boundary;
-      const skin = 0.025;
+      const contactSkin = skin;
       for (let k = 0; k < bndA.length; k++) {
         const vi = bndA[k];
         const vx0 = x[vi], vy0 = y[vi];
@@ -587,7 +602,14 @@
       nodeStress.fill(0);
       nodePrincipal.fill(0);
       nodeWeight.fill(0);
-      for (let t = 0; t < triCount; t++) {
+      for (let bi = 0; bi < bodies.length; bi++) {
+        const body = bodies[bi];
+        if (body.removed) continue;
+        const bE = body.youngs || E;
+        const bMu = bE / (2 * (1 + nu));
+        const bLam = (bE * nu) / (1 - nu * nu);
+        const tEnd = body.tStart + body.tCount;
+        for (let t = body.tStart; t < tEnd; t++) {
         const i0 = triIdx[t * 3], i1 = triIdx[t * 3 + 1], i2 = triIdx[t * 3 + 2];
         const b00 = dmInv[t * 4], b01 = dmInv[t * 4 + 1];
         const b10 = dmInv[t * 4 + 2], b11 = dmInv[t * 4 + 3];
@@ -608,9 +630,9 @@
         const s11 = -rs * f01 + rc * f11 - 1;
         const trE = s00 + s11;
         // Corotated plane-stress Hooke's law in local frame: sigL = 2*mu*eps + lam*tr(eps)*I
-        const lxx = 2 * mu * s00 + lam * trE;
-        const lyy = 2 * mu * s11 + lam * trE;
-        const lxy = 2 * mu * s01;
+        const lxx = 2 * bMu * s00 + bLam * trE;
+        const lyy = 2 * bMu * s11 + bLam * trE;
+        const lxy = 2 * bMu * s01;
         // Rotate deviatoric stress (lxx - lyy, 2*lxy) into world frame by 2*theta:
         // cos(2theta) = rc^2 - rs^2, sin(2theta) = 2*rc*rs
         const c2 = rc * rc - rs * rs, s2 = 2 * rc * rs;
@@ -634,6 +656,7 @@
         nodePrincipal[i0 * 2] += tens * w; nodePrincipal[i0 * 2 + 1] += comp * w;
         nodePrincipal[i1 * 2] += tens * w; nodePrincipal[i1 * 2 + 1] += comp * w;
         nodePrincipal[i2 * 2] += tens * w; nodePrincipal[i2 * 2 + 1] += comp * w;
+        }
       }
       for (let i = 0; i < nodeCount; i++) {
         const w = nodeWeight[i];

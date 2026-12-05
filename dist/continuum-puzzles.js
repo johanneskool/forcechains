@@ -1,6 +1,362 @@
 /* Self-contained 2D Continuum Masonry Puzzle Runner (Luminous Stress-Vision + Physical Fracture). */
 (function (root) {
   function createContinuumPuzzleSession(level, callbacks = {}) {
+    if (level?.id === 'roman') return createRomanArchSession(level, callbacks);
+    if (level?.id === 'wedge') return createSoftWedgeSession(level, callbacks);
+    return createLintelSession(level, callbacks);
+  }
+
+  function createRomanArchSession(level, callbacks = {}) {
+    const fc = root.forceContinuum;
+    if (!fc) return null;
+    const { createTrapezoidMesh, createBoxMesh, createContinuumWorld } = fc;
+
+    const world = createContinuumWorld({
+      left: 0.67, right: 10.87, top: 0.2, floor: 7.75,
+      gravity: 8.5, youngs: 640, poisson: 0.34, density: 1.0,
+      damping: 0.94, substeps: 16, friction: 0.74, skin: 0.012
+    });
+    const cx = 5.77, archCy = 7.85, R = 3.25, thick = 0.88, n = 7;
+    const spanRad = (120 * Math.PI) / 180;
+    const dAng = spanRad / n;
+    const voussoirs = [];
+    for (let i = 0; i < n; i++) {
+      const a = -spanRad * 0.5 + (i + 0.5) * dAng;
+      const vx = cx + Math.sin(a) * R;
+      const vy = archCy - Math.cos(a) * R;
+      const topW = 2 * (R + thick * 0.5) * Math.tan(dAng * 0.5) * 0.985;
+      const botW = 2 * (R - thick * 0.5) * Math.tan(dAng * 0.5) * 0.985;
+      voussoirs.push(world.addBody(createTrapezoidMesh(vx, vy, topW, botW, thick, a, 3, 2, {
+        density: 1.5, matId: 0, tag: 'v' + i
+      })));
+    }
+    // Pinned dark-steel springer abutments resisting horizontal thrust at both ends!
+    const endX = Math.sin(spanRad * 0.5) * (R + 0.15);
+    const endY = archCy - Math.cos(spanRad * 0.5) * R + 0.35;
+    world.addBody(createBoxMesh(cx - endX - 0.65, endY + 0.35, 1.15, 1.55, 2, 2, { pinned: true, matId: 3, tag: 'abutL' }));
+    world.addBody(createBoxMesh(cx + endX + 0.65, endY + 0.35, 1.15, 1.55, 2, 2, { pinned: true, matId: 3, tag: 'abutR' }));
+    world.setSupports([
+      { x: cx - endX + 0.12, y: endY + 0.22, halfWidth: 0.58 },
+      { x: cx + endX - 0.12, y: endY + 0.22, halfWidth: 0.58 }
+    ]);
+
+    // 4 removable brass centering scaffold blocks tucked cleanly below the arch intrados (zero overlap!).
+    const scaffolds = [
+      world.addBody(createBoxMesh(cx - 1.72, 7.12, 0.62, 1.05, 2, 2, { density: 2.2, matId: 2, tag: 'scaf0' })),
+      world.addBody(createBoxMesh(cx - 0.62, 6.72, 0.68, 1.48, 2, 2, { density: 2.2, matId: 2, tag: 'scaf1' })),
+      world.addBody(createBoxMesh(cx + 0.62, 6.72, 0.68, 1.48, 2, 2, { density: 2.2, matId: 2, tag: 'scaf2' })),
+      world.addBody(createBoxMesh(cx + 1.72, 7.12, 0.62, 1.05, 2, 2, { density: 2.2, matId: 2, tag: 'scaf3' }))
+    ];
+    for (let f = 0; f < 55; f++) world.step(1 / 60);
+
+    const undoStack = [];
+    const moveSeq = [];
+    const femSamples = [];
+    let removedCount = 0, collapsed = false, steadyFrames = 0, bestRemoved = 0;
+
+    function p95FemMs() {
+      if (!femSamples.length) return 0;
+      const s = [...femSamples].sort((a, b) => a - b);
+      return Number(s[Math.min(s.length - 1, Math.floor(s.length * 0.95))].toFixed(2));
+    }
+    function pushUndo() {
+      undoStack.push({ world: world.snapshot(), removedCount, collapsed, bestRemoved, seqLen: moveSeq.length });
+      if (undoStack.length > 30) undoStack.shift();
+      callbacks.onUndoChange?.(undoStack.length);
+    }
+    function undo() {
+      if (!undoStack.length) return false;
+      const snap = undoStack.pop();
+      world.restore(snap.world);
+      removedCount = snap.removedCount;
+      collapsed = snap.collapsed;
+      bestRemoved = snap.bestRemoved;
+      steadyFrames = 0;
+      moveSeq.length = snap.seqLen;
+      callbacks.onUndoChange?.(undoStack.length);
+      return true;
+    }
+    function step() {
+      const t0 = performance.now();
+      world.step(1 / 60);
+      femSamples.push(performance.now() - t0);
+      if (femSamples.length > 90) femSamples.shift();
+      if (collapsed) return;
+      // Check if any voussoir buckled downward into the chute
+      let lowestV = 0;
+      for (const v of voussoirs) {
+        const cy = world.bodyCenter(v).y;
+        if (cy > lowestV) lowestV = cy;
+      }
+      if (lowestV > 7.15) {
+        collapsed = true;
+        callbacks.onFracture?.({
+          reason: 'arch_buckle', span: removedCount, seq: moveSeq.slice(0, 40),
+          cwUsed: false, fractureCount: 1, femMs: p95FemMs()
+        });
+        return;
+      }
+      if (removedCount > bestRemoved) {
+        steadyFrames++;
+        if (steadyFrames >= 30) {
+          bestRemoved = removedCount;
+          callbacks.onStableSpan?.(removedCount, { cwUsed: false, fractureCount: 0, femMs: p95FemMs(), silhouette: null });
+        }
+      } else {
+        steadyFrames = 0;
+      }
+    }
+    function onPointerDown(point, pointerType = 'mouse') {
+      if (collapsed) return false;
+      const boost = pointerType === 'touch' ? 0.28 : 0.12;
+      for (let i = 0; i < scaffolds.length; i++) {
+        const sc = scaffolds[i];
+        if (sc.removed) continue;
+        const c = world.bodyCenter(sc);
+        if (Math.abs(point.x - c.x) <= 0.45 + boost && Math.abs(point.y - c.y) <= 0.85 + boost) {
+          pushUndo();
+          world.setBodyRemoved(sc, true);
+          removedCount++;
+          steadyFrames = 0;
+          moveSeq.push(['rm', i]);
+          callbacks.onLift?.(c.x, true);
+          return true;
+        }
+      }
+      return false;
+    }
+    function drawOverlay(ctx, sx, sy, ox, oy) {
+      const wx = world.x, wy = world.y;
+      ctx.save();
+      ctx.setTransform(sx, 0, 0, sy, ox, oy);
+      ctx.fillStyle = 'rgba(20, 26, 26, 0.88)';
+      ctx.fillRect(0.67, 7.72, 10.2, 0.45);
+      for (const body of world.bodies) {
+        if (body.removed) continue;
+        const isBrass = body.matId === 2;
+        const isSteel = body.matId === 3;
+        ctx.strokeStyle = isBrass ? 'rgba(248, 214, 134, 0.85)' : isSteel ? 'rgba(130, 152, 148, 0.65)' : 'rgba(180, 224, 218, 0.58)';
+        ctx.lineWidth = isBrass ? 0.048 : 0.036;
+        for (const loop of body.boundaries) {
+          if (!loop.length) continue;
+          ctx.beginPath();
+          ctx.moveTo(wx[loop[0]], wy[loop[0]]);
+          for (let k = 1; k < loop.length; k++) ctx.lineTo(wx[loop[k]], wy[loop[k]]);
+          ctx.closePath();
+          ctx.stroke();
+        }
+        if (isBrass) {
+          const c = world.bodyCenter(body);
+          ctx.fillStyle = 'rgba(26, 18, 6, 0.72)';
+          ctx.beginPath(); ctx.arc(c.x, c.y, 0.10, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    return {
+      world, fractureLimit: 10.0, step, undo, drawOverlay,
+      onPointerDown, onPointerMove: () => false, onPointerUp: () => false,
+      get fractured() { return collapsed; },
+      get dragging() { return false; },
+      get undoCount() { return undoStack.length; },
+      get moveCount() { return moveSeq.length; },
+      get femMs() { return p95FemMs(); }
+    };
+  }
+
+  function createSoftWedgeSession(level, callbacks = {}) {
+    const fc = root.forceContinuum;
+    if (!fc) return null;
+    const { createBoxMesh, createWedgeMesh, createContinuumWorld } = fc;
+
+    const cliffEdge = 4.65;
+    const cliffY = 6.05;
+    const world = createContinuumWorld({
+      left: 0.67, right: 10.87, top: 0.2, floor: 7.75,
+      gravity: 9.8, youngs: 640, poisson: 0.34, density: 1.0,
+      damping: 0.95, substeps: 16, friction: 0.68, skin: 0.016
+    });
+    // Pinned dark-steel cliff ledge on the left
+    world.addBody(createBoxMesh(2.66, 6.90, 3.98, 1.70, 3, 2, { pinned: true, matId: 3, tag: 'cliff' }));
+    world.setSupports([{ x: 2.66, y: cliffY, halfWidth: 1.99 }]);
+
+    // Stiff translucent glass-stone lintel resting on the cliff ledge
+    const slab = world.addBody(createBoxMesh(3.25, 5.54, 5.6, 0.86, 16, 4, { density: 1.2, youngs: 650, matId: 0, tag: 'slab' }));
+    // Visibly squishy opal-silicone wedge (E = 140 — 4.6x softer than the stone!) sitting cleanly on the slab
+    const wedge = world.addBody(createWedgeMesh(2.85, 4.72, 1.05, 0.62, 4, 3, { density: 1.1, youngs: 140, matId: 0, tag: 'wedge' }));
+    // Heavy machined brass counterweight sitting cleanly on the left tail
+    const cw = world.addBody(createBoxMesh(1.65, 4.68, 0.88, 0.68, 3, 2, { density: 9.5, youngs: 700, matId: 2, tag: 'cw' }));
+    for (let f = 0; f < 45; f++) world.step(1 / 60);
+
+    const undoStack = [], moveSeq = [], femSamples = [];
+    let drag = null, collapsed = false, steadyFrames = 0, bestOverhang = 0, cwUsed = false;
+
+    function overhang() {
+      let maxX = cliffEdge;
+      for (let i = slab.vStart; i < slab.vStart + slab.vCount; i++) {
+        if (world.x[i] > maxX) maxX = world.x[i];
+      }
+      return Math.max(0, maxX - cliffEdge);
+    }
+    function p95FemMs() {
+      if (!femSamples.length) return 0;
+      const s = [...femSamples].sort((a, b) => a - b);
+      return Number(s[Math.min(s.length - 1, Math.floor(s.length * 0.95))].toFixed(2));
+    }
+    function pushUndo() {
+      undoStack.push({ world: world.snapshot(), collapsed, bestOverhang, cwUsed, seqLen: moveSeq.length });
+      if (undoStack.length > 30) undoStack.shift();
+      callbacks.onUndoChange?.(undoStack.length);
+    }
+    function undo() {
+      if (!undoStack.length) return false;
+      const snap = undoStack.pop();
+      world.restore(snap.world);
+      collapsed = snap.collapsed;
+      bestOverhang = snap.bestOverhang;
+      cwUsed = snap.cwUsed;
+      steadyFrames = 0;
+      moveSeq.length = snap.seqLen;
+      callbacks.onUndoChange?.(undoStack.length);
+      return true;
+    }
+    function step() {
+      const t0 = performance.now();
+      world.step(1 / 60);
+      femSamples.push(performance.now() - t0);
+      if (femSamples.length > 90) femSamples.shift();
+      if (collapsed) return;
+      const sc = world.bodyCenter(slab);
+      if (sc.y > 6.55) {
+        collapsed = true;
+        callbacks.onFracture?.({
+          reason: 'cantilever_tip', span: Number(overhang().toFixed(2)), seq: moveSeq.slice(0, 40),
+          cwUsed, fractureCount: 1, femMs: p95FemMs()
+        });
+        return;
+      }
+      if (!drag && moveSeq.length > 0) {
+        steadyFrames++;
+        if (steadyFrames >= 30) {
+          const oh = Number(overhang().toFixed(2));
+          if (oh > bestOverhang + 0.03) {
+            bestOverhang = oh;
+            callbacks.onStableSpan?.(oh, { cwUsed, fractureCount: 0, femMs: p95FemMs(), silhouette: null });
+          }
+        }
+      } else {
+        steadyFrames = 0;
+      }
+    }
+    function onPointerDown(point, pointerType = 'mouse') {
+      if (collapsed) return false;
+      const boost = pointerType === 'touch' ? 0.30 : 0.14;
+      for (const [kind, body, hw, hh] of [['cw', cw, 0.56, 0.48], ['wedge', wedge, 0.62, 0.46]]) {
+        const c = world.bodyCenter(body);
+        if (Math.abs(point.x - c.x) <= hw + boost && Math.abs(point.y - c.y) <= hh + boost) {
+          pushUndo();
+          world.setBodyRemoved(body, true);
+          const ly = pointerType === 'touch' ? point.y - 0.55 : point.y;
+          drag = { kind, body, pointerType, wx: point.x, wy: ly };
+          callbacks.onLift?.(c.x, kind === 'cw');
+          return true;
+        }
+      }
+      const sc = world.bodyCenter(slab);
+      if (Math.abs(point.x - sc.x) <= 2.95 && Math.abs(point.y - sc.y) <= 0.65 + boost) {
+        pushUndo();
+        drag = { kind: 'slab', body: slab, startX: point.x, origCx: sc.x, pointerType, wx: point.x, wy: point.y };
+        callbacks.onDetent?.(50);
+        return true;
+      }
+      return false;
+    }
+    function onPointerMove(point) {
+      if (!drag) return false;
+      steadyFrames = 0;
+      if (drag.kind === 'slab') {
+        const nx = Math.max(3.1, Math.min(6.4, drag.origCx + (point.x - drag.startX)));
+        world.setBodyPosition(slab, nx, 5.54);
+        return true;
+      }
+      const ly = drag.pointerType === 'touch' ? point.y - 0.55 : point.y;
+      drag.wx = Math.max(1.1, Math.min(9.9, point.x));
+      drag.wy = Math.max(1.2, Math.min(5.6, ly));
+      return true;
+    }
+    function onPointerUp() {
+      if (!drag) return false;
+      if (drag.kind === 'cw' || drag.kind === 'wedge') {
+        if (drag.kind === 'cw') cwUsed = true;
+        world.setBodyPosition(drag.body, drag.wx, drag.wy);
+        world.setBodyRemoved(drag.body, false);
+        callbacks.onClink?.(0.32);
+        moveSeq.push([drag.kind, 0, Math.round(drag.wx * 100) / 100, Math.round(drag.wy * 100) / 100]);
+      } else {
+        moveSeq.push(['sup', 0, Math.round(overhang() * 100) / 100]);
+      }
+      drag = null;
+      steadyFrames = 0;
+      return true;
+    }
+    function drawOverlay(ctx, sx, sy, ox, oy, goal) {
+      const wx = world.x, wy = world.y;
+      ctx.save();
+      ctx.setTransform(sx, 0, 0, sy, ox, oy);
+      // Etched overhang Bronze / Silver / Gold markers projecting right of cliffEdge!
+      if (goal) {
+        ctx.font = '600 0.22px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        for (const [val, col, lbl] of [[goal.bronze, 'rgba(205,138,78,.72)', 'B'], [goal.silver, 'rgba(195,212,224,.78)', 'S'], [goal.gold, 'rgba(246,204,104,.9)', 'G']]) {
+          const tx = cliffEdge + val;
+          ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 0.035;
+          ctx.beginPath(); ctx.moveTo(tx, cliffY - 0.16); ctx.lineTo(tx, cliffY + 0.22); ctx.stroke();
+          ctx.fillText(lbl, tx, cliffY + 0.44);
+        }
+      }
+      // Overhang caliper readout
+      const oh = overhang();
+      ctx.fillStyle = 'rgba(245, 224, 172, 0.88)';
+      ctx.font = '600 0.28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`+${oh.toFixed(1)}u`, cliffEdge + oh * 0.5, cliffY + 0.92);
+
+      for (const body of world.bodies) {
+        if (body.removed) continue;
+        const isBrass = body.matId === 2, isSteel = body.matId === 3, isWedge = body.tag === 'wedge';
+        ctx.strokeStyle = isBrass ? 'rgba(248,214,134,.85)' : isWedge ? 'rgba(130,238,242,.88)' : isSteel ? 'rgba(130,152,148,.65)' : 'rgba(180,224,218,.58)';
+        ctx.lineWidth = isBrass || isWedge ? 0.048 : 0.036;
+        for (const loop of body.boundaries) {
+          if (!loop.length) continue;
+          ctx.beginPath();
+          ctx.moveTo(wx[loop[0]], wy[loop[0]]);
+          for (let k = 1; k < loop.length; k++) ctx.lineTo(wx[loop[k]], wy[loop[k]]);
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      if (drag && (drag.kind === 'cw' || drag.kind === 'wedge')) {
+        ctx.fillStyle = drag.kind === 'cw' ? 'rgba(222,174,82,.72)' : 'rgba(110,228,236,.65)';
+        ctx.strokeStyle = '#fff3d0';
+        ctx.lineWidth = 0.04;
+        ctx.beginPath();
+        ctx.roundRect(drag.wx - 0.45, drag.wy - 0.32, 0.9, 0.64, 0.08);
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    return {
+      world, fractureLimit: 11.0, step, undo, drawOverlay,
+      onPointerDown, onPointerMove, onPointerUp,
+      get fractured() { return collapsed; },
+      get dragging() { return Boolean(drag); },
+      get undoCount() { return undoStack.length; },
+      get moveCount() { return moveSeq.length; },
+      get femMs() { return p95FemMs(); }
+    };
+  }
+
+  function createLintelSession(level, callbacks = {}) {
     const fc = root.forceContinuum;
     if (!fc) return null;
     const { createNotchedBeamMesh, createBoxMesh, createContinuumWorld } = fc;
@@ -29,7 +385,7 @@
     }));
     const counterweights = [cwL, cwR];
 
-    const startHalfSpan = 1.75;
+    const startHalfSpan = 1.50;
     const supports = [
       { x: cx - startHalfSpan, y: supY, halfWidth: supHalfW },
       { x: cx + startHalfSpan, y: supY, halfWidth: supHalfW }
@@ -155,7 +511,7 @@
           fractureStreak = 0;
         }
 
-        if (!fractured && !drag && ratio < 0.96) {
+        if (!fractured && !drag && moveSeq.length > 0 && ratio < 0.96) {
           steadyFrames++;
           if (steadyFrames >= 24) {
             const span = Number(clearSpan().toFixed(2));

@@ -845,7 +845,7 @@ function renderLevelsTree() {
     makeBranch('Carve & Unclog', ['hollow', 'rescue', 'silo']),
     makeBranch('Spans & Scale', ['overhang', 'bridges', 'boulders']),
     makeBranch('Forces & Optics', ['ballast', 'tripod', 'squeeze', 'blindspot']),
-    makeBranch('Masonry & Continuum', ['lintel'])
+    makeBranch('Masonry & Continuum', ['lintel', 'roman', 'wedge', 'cushion'])
   );
   const c2 = makeSvgConnector('merge', [
     levelMedal('silo') >= 1 || levelMedal('rescue') >= 1,
@@ -1003,11 +1003,14 @@ function updateStackRound() {
   const removedByPlayer = (isExcavate || isUnclog) ? stackRound.removed : (stackHand.length + (stackRound.discarded || 0));
   const dropped = stackRound.initial - (count + removedByPlayer);
   if (isUnclog) {
-    const minDrops = currentPuzzle.goal.minDrops || 10;
+    const minDrops = currentPuzzle.goal.minDrops || 8;
     if (dropped >= minDrops && !stackRound.cleared) {
       const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
       if (tier > 0) bankPuzzleMedal(tier);
       return;
+    }
+    if (stackRound.removed > 0 && dropped < minDrops && !stackRound.cleared) {
+      stackHelp.textContent = `Flushed ${dropped} of ${minDrops} stones — pull another load-bearing keystone!`;
     }
     if (!simulationMoving() && stackRound.removed >= currentPuzzle.goal.bronze && dropped < minDrops && !stackRound.cleared) {
       stackRound.collapsed = true;

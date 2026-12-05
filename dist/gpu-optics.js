@@ -81,6 +81,7 @@ ${color}
       .replace(' * pixelRadius', ' * discInfo.x')
       .replace('i >= count', 'i >= int(discInfo.y)')
       .replace('vec4 load = loads[i];', 'vec4 load = texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0);')
+      .replace('float a2 = clamp(.0025 + .0005 * length(load.zw), .0025, .055);', 'float a2 = clamp(.0025 + (matId == 7 ? .0016 : .0005) * length(load.zw), .0025, matId == 7 ? .12 : .055);')
       .replace('texture2D(', 'texture(')
       .replace('gl_FragColor', 'outputColor');
   }
@@ -253,6 +254,10 @@ ${atlasSample}
             float pulse = .5 + .5 * sin(shimmerTime * 8.5 + radius * 14.0);
             float rimBand = smoothstep(.62, .96, radius);
             glass += mix(vec3(.09, .05, .02), vec3(.16, .11, .04), pulse) * rimBand;
+          } else if (matId == 7) {
+            // Soft opal-silicone elastomer disc: pearlescent cyan-opal sheen & 3x wider Hertzian contact lobes.
+            float cushion = smoothstep(.15, .95, radius);
+            glass = glass * vec3(.86, 1.14, 1.18) + vec3(.04, .11, .13) * (.45 + .55 * cushion);
           }
           if (bevel > 0.) {
             float tilt = bevel * 1.42;
@@ -590,6 +595,7 @@ ${atlasSample}
           if (disk.pinned) matId = 3;
           else if (disk.isTarget) matId = 4;
           else if (disk.heavy) matId = 2;
+          else if (disk.soft) matId = 7;
           else if (scene?.onboardingId === disk.id) matId = 5;
           else if (scene?.strainedIds?.has(disk.id)) matId = 6;
           else if (scene?.prevLifted?.has(disk.id)) matId = 1;
@@ -680,11 +686,17 @@ ${atlasSample}
       out vec4 outputColor;
       void main() {
         vec3 bg = texelFetch(backdropTexture, clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(sceneSize) - 1), 0).rgb;
-        if (vMat > 1.5) {
+        if (vMat > 1.5 && vMat < 2.5) {
           // Machined heavy brass block (crown weight / counterweight).
           float sheen = 0.52 + 0.28 * sin(vWorld.x * 5.0 + vWorld.y * 3.0);
           vec3 brass = mix(vec3(0.26, 0.19, 0.07), vec3(0.66, 0.49, 0.20), sheen);
           outputColor = vec4(brass, 1.0);
+          return;
+        }
+        if (vMat >= 2.5 && vMat < 3.5) {
+          // Pinned machined dark-steel abutment block.
+          float sheen = 0.50 + 0.25 * sin(vWorld.x * 4.0 - vWorld.y * 4.0);
+          outputColor = vec4(mix(vec3(0.12, 0.15, 0.15), vec3(0.28, 0.33, 0.32), sheen), 1.0);
           return;
         }
         float tens = max(0.0, vStress.x);

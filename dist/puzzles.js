@@ -25,8 +25,8 @@
       branch: 'root',
       parents: [],
       next: 'hollow',
-      goal: { type: 'height', bronze: .6, silver: 1.0, gold: 1.6 },
-      prompt: 'Drag or tap dark unloaded discs onto the top. +0.6 Bronze · +1.0 Silver · +1.6 Gold.',
+      goal: { type: 'height', bronze: .6, silver: .95, gold: 1.4 },
+      prompt: 'Drag or tap dark unloaded discs onto the top. +0.6 Bronze · +0.95 Silver · +1.4 Gold.',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -154,8 +154,8 @@
       branch: 'carve',
       parents: ['rescue'],
       next: 'cathedral',
-      goal: { type: 'unclog', bronze: 4, silver: 2, gold: 1, minDrops: 10 },
-      prompt: 'The chute is jammed! Pull the single keystone to trigger a 10+ stone avalanche. ≤4 Bronze · ≤2 Silver · 1 Gold.',
+      goal: { type: 'unclog', bronze: 4, silver: 2, gold: 1, minDrops: 8 },
+      prompt: 'The chute is jammed! Pull the single keystone to flush 8+ stones. ≤4 Bronze · ≤2 Silver · 1 Gold.',
       layout: { top: -2.6, right: 10.75, radius: .6916, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 10.75 - .46;
@@ -188,7 +188,7 @@
       branch: 'masonry',
       engine: 'continuum',
       parents: ['vault'],
-      next: 'cathedral',
+      next: 'roman',
       goal: { type: 'span', bronze: 3.0, silver: 3.6, gold: 4.6 },
       prompt: 'Slide the brass supports wider without snapping the V-notch. Drop brass counterweights on the ends to rechannel tension!',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true, fractureLimit: 11.5 },
@@ -197,6 +197,68 @@
         hexAdd(api, left, floor, 20, 6, .7284);
         api.step(225);
         api.releaseFloor(...centeredOpening(innerR, .50));
+      }
+    },
+    {
+      id: 'roman',
+      num: 14,
+      title: 'The Roman Arch',
+      branch: 'masonry',
+      engine: 'continuum',
+      parents: ['lintel'],
+      next: 'wedge',
+      goal: { type: 'excavate', bronze: 2, silver: 3, gold: 4 },
+      prompt: 'Tap the 4 brass centering blocks beneath the 7 trapezoidal stone voussoirs to lock the Roman arch!',
+      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
+      setup(api, { left, floor, centeredOpening }) {
+        const innerR = 11.33 - .46;
+        hexAdd(api, left, floor, 20, 6, .7284);
+        api.step(225);
+        api.releaseFloor(...centeredOpening(innerR, .50));
+      }
+    },
+    {
+      id: 'wedge',
+      num: 15,
+      title: 'The Soft Wedge',
+      branch: 'masonry',
+      engine: 'continuum',
+      parents: ['roman'],
+      next: 'cushion',
+      goal: { type: 'span', bronze: 1.8, silver: 2.5, gold: 3.1 },
+      prompt: 'Slide the stone slab over the abyss — counterweight the tail and squish the soft silicone wedge to stabilize it!',
+      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
+      setup(api, { left, floor, centeredOpening }) {
+        const innerR = 11.33 - .46;
+        hexAdd(api, left, floor, 20, 6, .7284);
+        api.step(225);
+        api.releaseFloor(...centeredOpening(innerR, .50));
+      }
+    },
+    {
+      id: 'cushion',
+      num: 16,
+      title: 'The Elastomer Cushion',
+      branch: 'masonry',
+      parents: ['wedge'],
+      next: 'cathedral',
+      goal: { type: 'height', bronze: .6, silver: 1.3, gold: 2.0 },
+      prompt: 'Soft opal-silicone discs spread load gently (3× contact width) and cushion drops. +0.6 Bronze · +1.3 Silver · +2.0 Gold.',
+      layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
+      setup(api, { left, floor, centeredOpening }) {
+        const innerR = 11.33 - .46;
+        const soft = new Set([18, 19, 21, 22, 23]);
+        const heavy = new Set([20]);
+        for (let n = 0; n < 24; n++) {
+          const row = Math.floor(n / 6), col = n % 6;
+          const v = ((Math.imul(n + 1, 0x9e3779b1) >>> 0) / 4294967296);
+          const px = left + .78 * (1.03 + 1.97 * col + .985 * (row % 2));
+          const py = floor - .78 * (.985 + 1.707 * row);
+          const d = soft.has(n) ? .55 : heavy.has(n) ? 3.8 : 1;
+          api.add(px, py, .78 * (.96 + .04 * v), d, false);
+        }
+        api.step(240);
+        api.releaseFloor(...centeredOpening(innerR, .52));
       }
     },
     {

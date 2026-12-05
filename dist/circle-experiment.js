@@ -120,7 +120,7 @@
       // The dark-field waterfall uses higher optical gain to reveal brief impacts.
       const stressScale = (waterfall ? -5 : -2) / (Math.PI * actualRadius);
       const disk = {
-        id, index, slot, radius: actualRadius, density, pinned, heavy: density > 1.5, isTarget: false, body,
+        id, index, slot, radius: actualRadius, density, pinned, heavy: density > 1.5, soft: density < 0.7, isTarget: false, body,
         stressScale, get angle() { return solver.angle[index]; }
       };
       disks.push(disk);
@@ -449,7 +449,7 @@
           values[offset + 4] = svy[idx];
           values[offset + 5] = d.radius;
           values[offset + 6] = sang[idx];
-          values[offset + 7] = (d.pinned ? 1 : 0) | (d.heavy ? 2 : 0) | (d.isTarget ? 4 : 0);
+          values[offset + 7] = (d.pinned ? 1 : 0) | (d.heavy ? 2 : 0) | (d.isTarget ? 4 : 0) | (d.soft ? 8 : 0);
           offset += stride;
         }
       },

@@ -84,6 +84,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
       disk.pinned = Boolean(dFlags & 1);
       disk.heavy = Boolean(dFlags & 2);
       disk.isTarget = Boolean(dFlags & 4);
+      disk.soft = Boolean(dFlags & 8);
       disk.density = disk.heavy ? 3.8 : 1;
       disks[slot] = disk;
       offset += layout.diskStride;

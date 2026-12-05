@@ -14,6 +14,9 @@ const LEVEL_BOUNDS = {
   silo:      { type: 'unclog',   min: 1,   max: 4,   minMoves: 1 },
   blindspot: { type: 'excavate', min: 1,   max: 16,  minMoves: 1 },
   lintel:    { type: 'span',     min: 1.5, max: 5.5, minMoves: 1 },
+  roman:     { type: 'excavate', min: 1,   max: 4,   minMoves: 1 },
+  wedge:     { type: 'span',     min: 0.8, max: 4.5, minMoves: 1 },
+  cushion:   { type: 'height',   min: 0.4, max: 4.8, minMoves: 1 },
   cathedral: { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 }
 };
 

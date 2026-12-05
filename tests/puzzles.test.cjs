@@ -14,8 +14,8 @@ for (const name of ['circle-solver', 'circle-experiment']) {
 const create = scope.forceCircleExperiment.createCircleExperiment;
 const { levels } = scope.forcePuzzles;
 
-test('all 13 puzzle levels settle stably with valid arch structures and metadata', () => {
-  assert.equal(levels.length, 13);
+test('all 16 puzzle levels settle stably with valid arch structures and metadata', () => {
+  assert.equal(levels.length, 16);
   for (const level of levels) {
     assert.ok(level.goal.bronze > 0 && level.goal.silver > 0 && level.goal.gold > 0, `${level.id}: missing medal tiers`);
     if (level.goal.type === 'rescue') {
@@ -79,6 +79,10 @@ test('all 13 puzzle levels settle stably with valid arch structures and metadata
     }
     if (level.id === 'blindspot') {
       assert.equal(level.layout.linearPolarizer, true, 'blindspot must enable linearPolarizer mode');
+    }
+    if (level.id === 'cushion') {
+      const softDiscs = dyn.filter(d => d.soft);
+      assert.ok(softDiscs.length >= 3, `cushion level must contain soft elastomer discs, got ${softDiscs.length}`);
     }
     if (level.id === 'tripod') {
       const pins = exp.disks.filter(d => d.pinned);
