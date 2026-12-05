@@ -5,10 +5,10 @@
   const glassFriction = .18;
   // At full backing contact the glass presses with a little under twice a disc’s weight.
   const backingLoadPerMass = 16;
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false }) {
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, contactRadius = radius }) {
     const dt = timeStep;
-    const skin = radius * .12;
-    const verletPad = radius * .42;
+    const skin = contactRadius * .12;
+    const verletPad = contactRadius * .42;
     const verletSkin = skin + verletPad;
     const halfPadSq = (verletPad * .5) * (verletPad * .5);
     const cell = radius * 2 + verletSkin;
@@ -29,7 +29,9 @@
     const vwI = new Int32Array(vwCap);
     const vwWall = new Int8Array(vwCap);
     let vlCount = 0, vwCount = 0, refPlate = 0, verletValid = false;
-    const maxContacts = capacity * 8;
+    // A large disc can touch more than eight neighbors in a mixed-size packing.
+    const slotsPerBody = contactRadius < radius * .5 ? 32 : 8;
+    const maxContacts = capacity * slotsPerBody;
     const posSlop = radius * .002;
     const maxPush = radius * .25;
     const x = new Float64Array(capacity), y = new Float64Array(capacity);
@@ -57,7 +59,7 @@
     const invNorm = new Float32Array(maxContacts), invTan = new Float32Array(maxContacts);
     const smoothN = new Float32Array(maxContacts), smoothT = new Float32Array(maxContacts);
     const bias = new Float32Array(maxContacts), friction = new Float32Array(maxContacts);
-    // Planar-graph inline per-body 8-slot contact cache (slots [i<<3 .. (i<<3)+7]): zero global hash table.
+    // Inline contact cache with a contiguous block of slots for each body.
     const slotCount = new Uint8Array(capacity);
     const fresh = new Uint8Array(maxContacts);
     const seen = new Int32Array(maxContacts);
@@ -152,7 +154,7 @@
       if (!awake[id]) sleepingCount--;
       present[id] = awake[id] = hasContact[id] = 0;
       sleepTicks[id] = 0;
-      const base = id << 3, end = base + slotCount[id];
+      const base = id * slotsPerBody, end = base + slotCount[id];
       for (let p = base; p < end; p++) { seen[p] = 0; b[p] = -99; }
       slotCount[id] = 0;
       freeIds.push(id);
@@ -169,7 +171,7 @@
     const invDt = 1 / dt;
 
     function acquireSlot(i, j) {
-      const base = i << 3;
+      const base = i * slotsPerBody;
       const c = slotCount[i];
       const end = base + c;
       let free = -1;
@@ -182,14 +184,14 @@
         seen[free] = 0;
         return free;
       }
-      if (c < 8) {
+      if (c < slotsPerBody) {
         slotCount[i] = c + 1;
         normal[end] = tangent[end] = 0;
         seen[end] = 0;
         return end;
       }
       let oldest = base, oldestTick = seen[base];
-      for (let p = base + 1; p < base + 8; p++) {
+      for (let p = base + 1; p < base + slotsPerBody; p++) {
         if (seen[p] < oldestTick) { oldestTick = seen[p]; oldest = p; }
       }
       if (oldestTick === tick) return -1;

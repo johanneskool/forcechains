@@ -55,7 +55,8 @@ test('the top arch compresses downward, holds over the open floor, and can colla
     const tray = create({ target, trayTop: top, bulkRight: right, topPusher: true, topArch: true, timeStep });
     const startingPlate = tray.piston.getPosition().y;
     step(tray, Math.round(scope.forceModel.archPressSeconds / timeStep));
-    assert.ok(tray.piston.getPosition().y > startingPlate + 4);
+    assert.equal(tray.disks.length, target);
+    assert.ok(tray.piston.getPosition().y > startingPlate + 1);
     assert.ok(tray.plateLoad > 1);
     tray.releaseFloor(leftGate, rightGate);
     step(tray, Math.round(8 / timeStep));
@@ -64,13 +65,15 @@ test('the top arch compresses downward, holds over the open floor, and can colla
       return x > leftGate && x < rightGate;
     });
     assert.ok(rightGate - leftGate > (right - chamber.left) / 2);
-    assert.ok(suspended.length >= 7);
+    assert.ok(tray.disks.length >= 240);
+    assert.ok(suspended.length >= 120);
     assert.equal(tray.isMoving(), false);
     const count = tray.disks.length;
-    const support = suspended.reduce((lowest, disk) => disk.body.getPosition().y > lowest.body.getPosition().y ? disk : lowest);
+    const supports = suspended.filter(disk => disk.radius > scope.forceModel.topArchLayout.smallRadius * 3);
+    const support = supports.reduce((lowest, disk) => disk.body.getPosition().y > lowest.body.getPosition().y ? disk : lowest);
     tray.remove(support);
     step(tray, Math.round(7 / timeStep));
-    assert.ok(tray.disks.length < count - 5);
+    assert.ok(tray.disks.length < count - 100);
   }
 });
 

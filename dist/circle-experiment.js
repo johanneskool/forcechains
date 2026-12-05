@@ -1,11 +1,51 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false }) {
-    const { chamber, pistonHalfWidth, maxDiscs, stackLayout, centeredOpening } = root.forceModel;
-    // Prepare the same self-supporting packing as Stack game, then load it with the moving upper jaw.
-    const archSeed = topArch ? createCircleExperiment({
+  function prepareTopArch(trayTop, bulkRight, target, capacity) {
+    const { chamber, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
+    const { left, floor } = chamber;
+    const bridge = createCircleExperiment({
       trayTop: stackLayout.top, bulkRight: stackLayout.right, target: stackLayout.target, stackGame: true
-    }).disks : null;
+    }).disks;
+    const radius = Math.max(...bridge.map(disk => disk.radius));
+    const smallRadius = topArchLayout.smallRadius;
+    const sandbox = root.forceCircleSolver.createCircleSolver({
+      left, right: bulkRight, top: trayTop, floor, radius, contactRadius: smallRadius, topPusher: true, capacity
+    });
+    const radii = [];
+    for (const disk of bridge) {
+      const { x, y } = disk.body.getPosition();
+      radii[sandbox.add(x, y, disk.radius)] = disk.radius;
+    }
+    const settle = ticks => {
+      for (let tick = 0; tick < ticks; tick++) sandbox.step();
+    };
+    sandbox.releaseFloor(...centeredOpening(bulkRight, topArchLayout.opening));
+    settle(250);
+    // Lay the small discs down gradually so the bridge takes the load without an initial impact.
+    const inset = smallRadius + .04;
+    const span = bulkRight - left - 2 * inset;
+    for (let n = 0; n < target - bridge.length; n++) {
+      const x = left + inset + span * ((n * .618033988749895 + .07) % 1);
+      let y = floor - smallRadius;
+      for (let id = 0; id < sandbox.size; id++) {
+        if (!sandbox.present[id]) continue;
+        const distance = radii[id] + smallRadius + .01;
+        const dx = x - sandbox.x[id];
+        if (Math.abs(dx) < distance) y = Math.min(y, sandbox.y[id] - Math.sqrt(distance * distance - dx * dx));
+      }
+      radii[sandbox.add(x, y, smallRadius)] = smallRadius;
+      settle(5);
+    }
+    settle(320);
+    const packing = [];
+    for (let id = 0; id < sandbox.size; id++) {
+      if (sandbox.present[id]) packing.push({ x: sandbox.x[id], y: sandbox.y[id], radius: radii[id] });
+    }
+    return { packing, radius };
+  }
+
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false }) {
+    const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const useTopPusher = topPusher && !waterfall && !stackGame;
     if (stackGame) bidisperse = false;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
@@ -14,11 +54,11 @@
     const fillHeight = (chamber.floor - trayTop) * (bidisperse ? .58 : .5);
     const columns = Math.max(2, Math.round(Math.sqrt(target * usable / fillHeight * Math.sqrt(3) / 2)));
     const rows = Math.ceil(target / columns);
-    const radius = archSeed ? Math.max(...archSeed.map(disk => disk.radius))
-      : Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
+    const archSeed = topArch ? prepareTopArch(trayTop, bulkRight, target, capacity) : null;
+    const radius = archSeed?.radius ?? Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
       capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
-      fixedSide: stackGame,
+      fixedSide: stackGame, contactRadius: topArch ? topArchLayout.smallRadius : radius,
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120
     });
     const disks = [], byId = new Array(capacity);
@@ -87,12 +127,11 @@
 
     if (archSeed) {
       let top = chamber.floor;
-      for (const disk of archSeed) {
-        const { x, y } = disk.body.getPosition();
-        add(x, y, disk.radius);
-        top = Math.min(top, y - disk.radius);
+      for (const disk of archSeed.packing) {
+        add(disk.x, disk.y, disk.radius);
+        top = Math.min(top, disk.y - disk.radius);
       }
-      solver.setPlateTarget(-top - .06);
+      solver.setPlateTarget(-top - .08);
     } else if (waterfall) {
       solver.setPressure(0);
       setDrain(.74);
@@ -249,12 +288,17 @@
         if (waterfall) return null;
         const right = topPusher ? bulkRight : solver.plate;
         preferred ??= (chamber.left + right) / 2;
-        const py = (topPusher ? -solver.plate : trayTop) + radius * 1.2;
-        if (py + radius >= chamber.floor) return null;
+        const dropRadius = topArch ? topArchLayout.smallRadius : radius;
+        const py = (topPusher ? -solver.plate : trayTop) + dropRadius * 1.2;
+        if (py + dropRadius >= chamber.floor) return null;
         for (let attempt = 0; attempt < 20; attempt++) {
-          const delta = Math.ceil(attempt / 2) * radius * 2.1 * (attempt % 2 ? -1 : 1);
-          const px = Math.max(chamber.left + radius, Math.min(right - radius, preferred + delta));
-          if (disks.every(d => (solver.x[d.index]-px)**2 + (solver.y[d.index]-py)**2 > (radius*2.08)**2)) return add(px,py);
+          const delta = Math.ceil(attempt / 2) * dropRadius * 2.1 * (attempt % 2 ? -1 : 1);
+          const px = Math.max(chamber.left + dropRadius, Math.min(right - dropRadius, preferred + delta));
+          const hasSpace = disks.every(disk => {
+            const clearance = topArch ? disk.radius + dropRadius * 1.08 : radius * 2.08;
+            return (solver.x[disk.index] - px) ** 2 + (solver.y[disk.index] - py) ** 2 > clearance ** 2;
+          });
+          if (hasSpace) return add(px, py, topArch ? dropRadius : undefined);
         }
         return null;
       },

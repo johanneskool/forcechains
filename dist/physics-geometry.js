@@ -15,7 +15,7 @@
   }
 
   const stackLayout = { top: -2, right: 11.33, target: 22, opening: .56 };
-  const topArchLayout = { ...stackLayout, right: stackLayout.right - .46 };
+  const topArchLayout = { ...stackLayout, right: stackLayout.right - .46, target: 257, smallRadius: .15 };
   const archPressSeconds = 3.2;
   const geometry = {
     width: 12, height: 10.35, chamber: { left: .67, right: 11.33, floor: 9.55 },
