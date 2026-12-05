@@ -39,7 +39,7 @@
 
   const PRESETS = {
     brazilian: {
-      caption: 'Left: 2D Corotated FEM (stress emerges from node displacements). Right: Rigid Flamant analytical model from the main app, driven by the exact same Love–Weber clamping force.',
+      caption: 'Left: stress fringes emerge from a deformable triangle mesh. Right: the rigid-disc Flamant approximation under the same clamping load.',
       build() {
         const w = createContinuumWorld({
           left: -2.0, right: 2.0, top: -1.65, floor: 1.35,
@@ -52,7 +52,7 @@
       }
     },
     arch: {
-      caption: 'Six deformable meshed discs settling under gravity and a top press. Contact patches visibly flatten and force chains emerge purely from continuum elasticity—no Flamant formula.',
+      caption: 'Six soft meshed discs settling under a press. Contacts visibly flatten and force chains emerge purely from continuum elasticity.',
       build() {
         const w = createContinuumWorld({
           left: -1.78, right: 1.78, top: -2.0, floor: 1.55,
@@ -74,7 +74,7 @@
       }
     },
     notch: {
-      caption: 'Three-point bending of a V-notched bar—a geometry a rigid-circle Flamant model cannot represent. Watch birefringent butterfly lobes concentrate right at the notch tip.',
+      caption: 'Three-point bending of a V-notched bar—a shape rigid circles cannot model. Watch stress concentrate right at the notch tip.',
       build() {
         const w = createContinuumWorld({
           left: -3.0, right: 3.0, top: -2.0, floor: 1.9,
@@ -383,22 +383,19 @@
     const femCenter = world.bodies[0] ? world.bodyCenterStress(world.bodies[0]) : { mag: 0 };
     const femQ = femCenter.mag * opticalGain;
     let html = `
-      <div class="stat"><span class="k">FEM DOFs</span><span class="v">${world.dofCount}</span></div>
-      <div class="stat"><span class="k">Triangles</span><span class="v">${world.triCount}</span></div>
-      <div class="stat"><span class="k">Solve / frame</span><span class="v">${solveMs.toFixed(2)} ms</span></div>
-      <div class="stat"><span class="k">Young's E</span><span class="v">${world.youngs}</span></div>
+      <div class="stat"><span class="k">Frame time</span><span class="v">${solveMs.toFixed(1)} ms</span></div>
+      <div class="stat"><span class="k">Elements</span><span class="v">${world.triCount} tris</span></div>
+      <div class="stat"><span class="k">Mesh state</span><span class="v">${world.dofCount} DOFs</span></div>
+      <div class="stat"><span class="k">Rigid model</span><span class="v">3 DOFs</span></div>
     `;
     if (flamantInfo) {
-      const exact = flamantInfo.exactCenterQ;
-      const ratio = exact > 1 ? Math.round((femQ / exact) * 100) : 100;
       html += `
-        <div class="stat"><span class="k">Rigid Flamant DOFs</span><span class="v">3</span></div>
-        <div class="stat"><span class="k">Center σ₁−σ₂ (FEM / 4F/πR)</span><span class="v">${femQ.toFixed(1)} / ${exact.toFixed(1)} (${ratio}%)</span></div>
+        <div class="stat wide"><span class="k">Center stress</span><span class="v">${femQ.toFixed(0)} mesh · ${flamantInfo.exactCenterQ.toFixed(0)} analytic</span></div>
       `;
     } else if (currentPreset === 'notch' && world.bodies[0]?.notchVertex >= 0) {
       const nv = world.bodies[0].notchVertex;
       const nq = Math.hypot(world.nodeStress[nv * 2], world.nodeStress[nv * 2 + 1]) * opticalGain;
-      html += `<div class="stat"><span class="k">Notch-tip σ₁−σ₂</span><span class="v">${nq.toFixed(1)}</span></div>`;
+      html += `<div class="stat wide"><span class="k">Notch-tip stress</span><span class="v">${nq.toFixed(0)}</span></div>`;
     }
     statsEl.innerHTML = html;
   }
@@ -443,11 +440,17 @@
 
       flamantInfo = drawFlamantComparison(view.right, filters);
 
-      ctx.font = `600 ${Math.round(Math.max(12, canvas.width * 0.013))}px ui-monospace, SFMono-Regular, monospace`;
-      ctx.fillStyle = 'rgba(220, 240, 232, 0.85)';
+      const titlePx = Math.round(Math.max(15, canvas.width * 0.017));
+      const subPx = Math.round(Math.max(11, canvas.width * 0.011));
       ctx.textAlign = 'center';
-      ctx.fillText('EMERGENT 2D FEM (DEFORMABLE MESH)', mid * 0.5, 34);
-      ctx.fillText('ANALYTICAL FLAMANT (RIGID 3-DOF)', mid * 1.5, 34);
+      ctx.font = `500 ${titlePx}px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`;
+      ctx.fillStyle = 'rgba(245, 241, 231, 0.9)';
+      ctx.fillText('Emergent Mesh', mid * 0.5, titlePx + 18);
+      ctx.fillText('Rigid Analytic', mid * 1.5, titlePx + 18);
+      ctx.font = `500 ${subPx}px system-ui, -apple-system, sans-serif`;
+      ctx.fillStyle = 'rgba(157, 164, 154, 0.78)';
+      ctx.fillText(`${world.dofCount} DOFs · deformable`, mid * 0.5, titlePx + subPx + 24);
+      ctx.fillText('3 DOFs · Flamant', mid * 1.5, titlePx + subPx + 24);
     }
 
     updateStats(flamantInfo);
@@ -499,7 +502,7 @@
   circularToggle.addEventListener('click', () => {
     circular = !circular;
     circularToggle.setAttribute('aria-pressed', String(circular));
-    circularToggle.textContent = circular ? 'Circular polariscope' : 'Linear polariscope';
+    circularToggle.textContent = circular ? 'Circular' : 'Linear';
   });
   meshToggle.addEventListener('click', () => {
     showMesh = !showMesh;

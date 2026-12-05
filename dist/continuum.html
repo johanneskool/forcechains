@@ -3,23 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Force Chains · Emergent 2D FEM Photoelasticity Lab</title>
+  <title>Force Chains · Continuum Lab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="continuum.css?v=4">
+  <link rel="stylesheet" href="continuum.css?v=5">
 </head>
 <body>
   <header>
     <div class="brand">
-      <div class="brand-row">
-        <h1>Emergent 2D FEM Lab</h1>
-        <a href="index.html">← Back to Force Chains</a>
-      </div>
-      <p class="brand-sub">What if photoelastic fringes emerge from real mesh deformation instead of rigid-disc formulas?</p>
+      <a class="back-link" href="index.html">← Force Chains</a>
+      <h1>Continuum Lab</h1>
     </div>
     <div class="presets" role="group" aria-label="Experiments">
-      <button type="button" data-preset="brazilian" aria-pressed="true">Brazilian Disc (FEM vs Flamant)</button>
-      <button type="button" data-preset="arch" aria-pressed="false">Soft Granular Arch</button>
-      <button type="button" data-preset="notch" aria-pressed="false">Notched Beam (3-Point Bend)</button>
+      <button type="button" data-preset="brazilian" aria-pressed="true">Brazilian Disc</button>
+      <button type="button" data-preset="arch" aria-pressed="false">Soft Arch</button>
+      <button type="button" data-preset="notch" aria-pressed="false">Notched Beam</button>
     </div>
   </header>
 
@@ -33,31 +30,34 @@
 
     <aside>
       <div class="control">
-        <label for="press-slider">Compression load <output id="press-value" for="press-slider">52%</output></label>
+        <label for="press-slider">Compression <output id="press-value" for="press-slider">52%</output></label>
         <input id="press-slider" type="range" min="0" max="100" value="52">
       </div>
       <div class="control">
-        <label for="stiffness-slider">Young’s modulus E <output id="stiffness-value" for="stiffness-slider">420</output></label>
+        <label for="stiffness-slider">Stiffness <output id="stiffness-value" for="stiffness-slider">420</output></label>
         <input id="stiffness-slider" type="range" min="120" max="900" step="20" value="420">
       </div>
       <div class="control">
-        <label for="angle-slider">Analyzer angle <output id="angle-value" for="angle-slider">90°</output></label>
+        <label for="angle-slider">Polarizer <output id="angle-value" for="angle-slider">90°</output></label>
         <input id="angle-slider" type="range" min="0" max="90" value="90">
       </div>
-      <div class="toggle-row">
-        <button id="circular-toggle" type="button" aria-pressed="true">Circular polariscope</button>
-        <button id="mesh-toggle" type="button" aria-pressed="true">Show FEM mesh</button>
-        <button id="reset-btn" type="button">Reset specimen</button>
+      <div class="button-grid">
+        <button id="circular-toggle" class="btn" type="button" aria-pressed="true">Circular</button>
+        <button id="mesh-toggle" class="btn" type="button" aria-pressed="true">Mesh</button>
+        <button id="reset-btn" class="btn btn-full" type="button">Reset specimen</button>
       </div>
       <div id="spec-stats" class="stats"></div>
-      <p class="note">
-        Stress here is not estimated from boundary forces: each triangle solves 2D Corotated Elasticity (XPBD), computes its plane-stress tensor σ directly from node displacements, and feeds (σ<sub>xx</sub>−σ<sub>yy</sub>, 2σ<sub>xy</sub>) into the same CIE 1931 Michel–Lévy spectrum used by the main simulator. Drag any specimen directly to poke it.
-      </p>
+      <details class="how">
+        <summary>How it works</summary>
+        <p>
+          Instead of estimating stress from boundary forces on rigid circles, each triangle solves 2D corotated elasticity directly from node displacements and feeds its emergent stress into the same Michel–Lévy spectrum used in Force Chains. Drag any specimen to poke it.
+        </p>
+      </details>
     </aside>
   </main>
 
-  <script src="optics.js?v=4"></script>
-  <script src="continuum-fem.js?v=4"></script>
-  <script src="continuum-lab.js?v=4"></script>
+  <script src="optics.js?v=5"></script>
+  <script src="continuum-fem.js?v=5"></script>
+  <script src="continuum-lab.js?v=5"></script>
 </body>
 </html>
