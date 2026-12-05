@@ -54,7 +54,7 @@
     },
     {
       id: 'overhang',
-      num: 3,
+      num: 4,
       title: 'The Overhang',
       branch: 'spans',
       parents: ['vault'],
@@ -71,7 +71,7 @@
     },
     {
       id: 'bridges',
-      num: 4,
+      num: 5,
       title: 'Two Bridges',
       branch: 'spans',
       parents: ['overhang'],
@@ -90,7 +90,7 @@
     },
     {
       id: 'boulders',
-      num: 5,
+      num: 6,
       title: 'Boulders & Pebbles',
       branch: 'spans',
       parents: ['bridges'],
@@ -113,7 +113,7 @@
     },
     {
       id: 'ballast',
-      num: 6,
+      num: 7,
       title: 'The Ballast',
       branch: 'forces',
       parents: ['vault'],
@@ -130,7 +130,7 @@
     },
     {
       id: 'rescue',
-      num: 7,
+      num: 3,
       title: 'Free the Keystone',
       branch: 'carve',
       parents: ['hollow'],

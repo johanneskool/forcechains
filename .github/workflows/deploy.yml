@@ -81,9 +81,18 @@ jobs:
             else
               echo "DNS CNAME already exists."
             fi
+            OLD_DNS=$(api GET "/zones/${ZONE_ID}/dns_records?type=CNAME&name=puzzles.forcechains.jkool.dev" | node -e '
+              const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+              console.log(r.result?.[0]?.id || "");
+            ')
+            if [ -n "$OLD_DNS" ]; then
+              api DELETE "/zones/${ZONE_ID}/dns_records/${OLD_DNS}" >/dev/null || true
+              echo "Removed old puzzles.forcechains DNS CNAME."
+            fi
           else
             echo "Zone lookup skipped (token may not have Zone:Read/DNS:Edit)."
           fi
+          api DELETE "/accounts/${CF_ACCOUNT}/pages/projects/forcechains/domains/puzzles.forcechains.jkool.dev" >/dev/null 2>&1 || true
           echo "::endgroup::"
 
           echo "::group::Ensure D1 telemetry database & Pages binding"

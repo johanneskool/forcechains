@@ -440,12 +440,24 @@ function updateStackGoalUi() {
       stackGoalOutput.value = 'Settling…';
     } else {
       if (stackGoalLabel) stackGoalLabel.textContent = 'Target';
-      const curLoad = measureRescueTargetLoad();
-      const baseLoad = stackRound?.initialTargetLoad || 1;
-      if (curLoad === null) stackGoalOutput.value = 'Heavy';
-      else if (curLoad / baseLoad <= .45) stackGoalOutput.value = 'Safe!';
-      else if (curLoad / baseLoad <= .72) stackGoalOutput.value = 'Calming';
-      else stackGoalOutput.value = 'Heavy';
+      const target = experiment?.disks?.find(d => d.isTarget && !d.hidden);
+      let crit = null;
+      if (target && typeof forceKeystone !== 'undefined') {
+        const ks = forceKeystone.computeKeystones(experiment);
+        crit = ks.criticality[target.slot] ?? null;
+      }
+      if (crit !== null) {
+        if (crit < .22) stackGoalOutput.value = 'Safe!';
+        else if (crit < .48) stackGoalOutput.value = 'Calming';
+        else stackGoalOutput.value = 'Heavy';
+      } else {
+        const curLoad = measureRescueTargetLoad();
+        const baseLoad = stackRound?.initialTargetLoad || 1;
+        if (curLoad === null) stackGoalOutput.value = 'Heavy';
+        else if (curLoad / baseLoad <= .45) stackGoalOutput.value = 'Safe!';
+        else if (curLoad / baseLoad <= .72) stackGoalOutput.value = 'Calming';
+        else stackGoalOutput.value = 'Heavy';
+      }
     }
   }
 }
@@ -2108,12 +2120,14 @@ function render(now) {
   }
   if ((lens || gpuScene) && renderGpuOptics) drawForces(now);
   const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
-  if (boardDirty || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep ||
+  const onboardingPulse = Boolean(stackGame && currentPuzzle?.id === 'vault' && stackRound &&
+    stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches);
+  if (boardDirty || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep || onboardingPulse ||
       (lens && !renderGpuOptics && opticsDirty && now - lastOpticsAt >= opticsInterval - 1)) {
     boardDirty = false;
     paintBoard(now, holdProgress);
   }
-  if (shutterMoving || floating.length || stackPinnedFlash || stackMedalSweep || (!experiment.threaded && simulationMoving()) || (holding && selected) || (lens && opticsDirty)) requestFrame(false);
+  if (shutterMoving || floating.length || stackPinnedFlash || stackMedalSweep || onboardingPulse || (!experiment.threaded && simulationMoving()) || (holding && selected) || (lens && opticsDirty)) requestFrame(false);
   else lastFrame = 0;
 }
 
@@ -2357,9 +2371,32 @@ function paintBoard(now, holdProgress) {
             ctx.fillText(`+${delta.toFixed(1)}`, right - .14, newTop - .08);
           }
         }
+        // Saddle stability cue: count supporting contacts at (clampedX, previewY)
+        let supports = 0;
+        const onFloor = previewY + r >= chamber.floor - .12;
+        if (onFloor) {
+          const inGate1 = archGate && clampedX > archGate[0] && clampedX < archGate[1];
+          const inGate2 = archGate2 && clampedX > archGate2[0] && clampedX < archGate2[1];
+          const noFloor = !archGate && currentPuzzle?.layout && (currentPuzzle.id === 'tripod' || currentPuzzle.id === 'squeeze');
+          if (!inGate1 && !inGate2 && !noFloor) supports += 2;
+        }
+        for (const d of experiment.disks) {
+          if (d.hidden) continue;
+          const dp = d.body.getPosition();
+          if (dp.y <= previewY) continue;
+          if (Math.hypot(dp.x - clampedX, dp.y - previewY) <= r + d.radius + .16) supports++;
+        }
+        const ghostStroke = item.heavy ? '#f5c76b'
+          : supports >= 2 ? '#8ceeb4'
+          : supports === 1 ? '#ffbe5c'
+          : '#e88c6a';
+        const ghostFill = item.heavy ? 'rgba(242, 192, 92, 0.28)'
+          : supports >= 2 ? 'rgba(136, 238, 178, 0.17)'
+          : supports === 1 ? 'rgba(255, 190, 92, 0.16)'
+          : 'rgba(232, 140, 106, 0.15)';
         ctx.setLineDash([5 * ratio / scale, 3.5 * ratio / scale]);
-        ctx.fillStyle = item.heavy ? 'rgba(242, 192, 92, 0.28)' : beatsBest ? 'rgba(136, 238, 178, 0.16)' : 'rgba(255, 219, 145, 0.16)';
-        ctx.strokeStyle = item.heavy ? '#f5c76b' : beatsBest ? '#9cf5be' : '#ffdb91';
+        ctx.fillStyle = ghostFill;
+        ctx.strokeStyle = ghostStroke;
         ctx.lineWidth = Math.max(.042, 2 * ratio / scale);
         ctx.beginPath();
         ctx.arc(clampedX, previewY, r, 0, Math.PI * 2);
@@ -2374,6 +2411,29 @@ function paintBoard(now, holdProgress) {
         ctx.arc(stackHoverPoint.x, stackHoverPoint.y, r * .92, 0, Math.PI * 2);
         ctx.stroke();
       }
+      ctx.restore();
+    }
+  }
+  if (stackGame && currentPuzzle?.id === 'vault' && stackRound &&
+      stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches) {
+    // Diegetic Level 1 onboarding cue: gentle breathing highlight on the safest unloaded top stone.
+    let bestDisk = null, bestScore = Infinity;
+    for (const d of experiment.disks) {
+      if (d.hidden || d.pinned) continue;
+      const p = d.body.getPosition();
+      const load = experiment.loadCounts[d.slot] || 0;
+      const sc = load * 10 + p.y;
+      if (sc < bestScore) { bestScore = sc; bestDisk = d; }
+    }
+    if (bestDisk) {
+      const p = bestDisk.body.getPosition();
+      const pulse = .5 + .5 * Math.sin(now / 420);
+      ctx.save();
+      ctx.strokeStyle = `rgba(176, 232, 206, ${(0.18 + 0.24 * pulse).toFixed(3)})`;
+      ctx.lineWidth = Math.max(.036, 1.8 * ratio / scale);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, bestDisk.radius + .05 + pulse * .09, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
   }

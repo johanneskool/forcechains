@@ -385,35 +385,37 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 #stack-help { max-width: min(36rem, 96vw); }
 .waterfall .readout { width: min(21rem, calc(100% - 1.2rem)); margin-inline: auto; justify-content: center; gap: .65rem; padding-right: .9rem; }
 
-/* World-First Fullscreen Architectural Frame for Puzzles */
+/* World-First Diegetic Optical Bench (No Website Navbar) */
 .stack-game { background: #0e1210; }
 .stack-game .top-tools {
   top: 0;
   left: 0;
   right: 0;
-  padding: max(.3rem, env(safe-area-inset-top)) max(.7rem, env(safe-area-inset-right)) .3rem max(.7rem, env(safe-area-inset-left));
-  gap: .28rem;
-  background: linear-gradient(180deg, #121714f2 0%, #161c18e8 88%, #0d110ee0 100%);
-  border-bottom: 1px solid #48514780;
-  box-shadow: 0 2px 14px #00000055;
-  pointer-events: auto;
-}
-.stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset, #fullscreen-button) {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: .5rem;
+  padding: max(.5rem, env(safe-area-inset-top)) max(.7rem, env(safe-area-inset-right)) 0 max(.7rem, env(safe-area-inset-left));
+  gap: .32rem;
+  background: none;
+  border-bottom: 0;
   box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  min-height: 42px;
-  padding: .42rem .68rem;
-  font-size: .84rem;
-  color: #dde2da;
+  pointer-events: none;
+}
+.stack-game .top-tools > * { pointer-events: auto; }
+.stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset, #fullscreen-button) {
+  background: linear-gradient(180deg, #1d241fd0 0%, #121714d4 100%);
+  border: 1px solid #5b675c77;
+  border-radius: .34rem;
+  box-shadow: inset 0 1px 0 #ffffff14, 0 4px 14px #00000055;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  min-height: 38px;
+  padding: .36rem .64rem;
+  font-size: .78rem;
+  letter-spacing: .02em;
+  color: #d6ddd5;
 }
 .stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset, #fullscreen-button):not(:disabled):hover {
   filter: none;
-  background: #ffffff14;
-  border-color: #69756777;
+  background: linear-gradient(180deg, #273029e0 0%, #181f1be0 100%);
+  border-color: #9e916caa;
   color: var(--fg);
 }
 .stack-game #levels-button {
@@ -423,14 +425,17 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
-  gap: .36rem;
-  color: #f4e6c6;
+  gap: .38rem;
+  border-color: #9e8a5c88;
+  color: #f3e4c2;
   font-weight: 700;
-  letter-spacing: .01em;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-inline: .55rem .72rem;
+  padding-inline: .62rem .72rem;
 }
 .stack-game #levels-button .lvl-title {
   overflow: hidden;
@@ -465,7 +470,7 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 .stack-game #quick-mode:hover { color: var(--fg); }
 
 .stack-game .board-status {
-  top: max(.3rem, env(safe-area-inset-top));
+  top: max(.5rem, env(safe-area-inset-top));
   left: 0;
   right: 0;
   justify-items: center;
@@ -475,42 +480,45 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 }
 .stack-game :is(#stack-stats, #stack-help) { margin: 0; }
 .stack-game #stack-stats:not([hidden]) {
-  min-height: 42px;
+  min-height: 38px;
   align-items: center;
   background: transparent;
   border: 0;
   border-radius: 0;
   padding: 0 .65rem;
-  font-size: .79rem;
-  letter-spacing: .02em;
-  color: #b7c2ba;
+  font-size: .77rem;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #c7d4cb;
+  text-shadow: 0 1px 6px #070b09, 0 0 14px #070b09;
   box-shadow: none;
-  gap: .25rem .95rem;
+  gap: .25rem 1.05rem;
 }
 .stack-game #stack-stats.medal-1,
 .stack-game #stack-stats.medal-2,
 .stack-game #stack-stats.medal-3,
 .stack-game #stack-stats.celebrate {
   box-shadow: none;
-  text-shadow: 0 0 12px currentColor;
+  text-shadow: 0 0 14px currentColor;
 }
 .stack-game #stack-help {
   position: fixed;
-  bottom: max(.65rem, env(safe-area-inset-bottom));
+  bottom: max(.58rem, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  max-width: min(36rem, calc(100vw - 1.4rem));
-  background: #0c100dcc;
-  border: 1px solid #3c473e55;
-  border-radius: 999px;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  padding: .24rem .82rem;
+  max-width: min(38rem, calc(100vw - 1.4rem));
+  background: linear-gradient(90deg, #0a0f0c00 0%, #0a0f0cc8 14%, #0a0f0cc8 86%, #0a0f0c00 100%);
+  border: 0;
+  border-radius: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding: .22rem 1.2rem;
   font-size: .76rem;
+  letter-spacing: .015em;
   line-height: 1.3;
-  color: #c7d1c8e6;
-  text-shadow: 0 1px 4px #060907;
+  color: #cfd9d0e8;
+  text-shadow: 0 1px 6px #050806;
   transition: opacity .2s ease;
   pointer-events: none;
   z-index: 4;
@@ -584,15 +592,18 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   color: var(--fg);
 }
 @media (max-width: 560px) {
-  .stack-game .top-tools { gap: .08rem; padding-inline: max(.3rem, env(safe-area-inset-left)) max(.3rem, env(safe-area-inset-right)); }
-  .stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset) { padding: .34rem .38rem; font-size: .76rem; min-height: 42px; }
-  .stack-game #levels-button { padding-inline: .35rem .4rem; }
+  .stack-game .top-tools { gap: .18rem; padding-inline: max(.35rem, env(safe-area-inset-left)) max(.35rem, env(safe-area-inset-right)); }
+  .stack-game .top-tools :is(button, #menu-button, #levels-button, #undo-button, #quick-mode, #reset) { padding: .34rem .42rem; font-size: .74rem; min-height: 44px; }
+  .stack-game #levels-button { padding-inline: .42rem .48rem; }
   .stack-game #fullscreen-button { display: none; }
-  .stack-game .board-status { top: calc(max(.3rem, env(safe-area-inset-top)) + 2.95rem); }
-  .stack-game #stack-stats:not([hidden]) { font-size: .75rem; padding: .18rem .58rem; gap: .18rem .55rem; }
+  .stack-game .board-status { top: calc(max(.5rem, env(safe-area-inset-top)) + 2.95rem); }
+  .stack-game #stack-stats:not([hidden]) { font-size: .73rem; padding: .14rem .58rem; gap: .16rem .55rem; }
   .stack-game #stack-help { font-size: .74rem; }
   .stack-action { bottom: max(.6rem, env(safe-area-inset-bottom)); padding: .35rem .42rem; gap: .34rem; }
-  .stack-action button { min-height: 42px; padding: .38rem .72rem; font-size: .8rem; }
+  .stack-action button { min-height: 44px; padding: .38rem .72rem; font-size: .8rem; }
+  .toolbar button, .gesture-controls button { min-height: 44px; }
+  .tempo input, .controls input { min-height: 44px; }
+  .telemetry-banner { bottom: max(3.6rem, calc(env(safe-area-inset-bottom) + 3.2rem)); }
 }
 .levels-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; padding-bottom: .55rem; border-bottom: 1px solid var(--edge); }
 .levels-header h2 { margin: 0; font-size: 1rem; font-weight: 700; }
