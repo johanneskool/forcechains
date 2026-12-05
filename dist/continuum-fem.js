@@ -268,6 +268,28 @@
           x[i1] += w1 * dl * g1x; y[i1] += w1 * dl * g1y;
           x[i2] += w2 * dl * g2x; y[i2] += w2 * dl * g2y;
         }
+
+        // 3. Signed-area inversion barrier: prevent det(F) < 0.35 (un-inverts flipped triangles via cof(F))
+        d00 = x[i1] - x[i0]; d10 = y[i1] - y[i0];
+        d01 = x[i2] - x[i0]; d11 = y[i2] - y[i0];
+        f00 = d00 * b00 + d01 * b10;
+        f01 = d00 * b01 + d01 * b11;
+        f10 = d10 * b00 + d11 * b10;
+        f11 = d10 * b01 + d11 * b11;
+        const detF = f00 * f11 - f01 * f10;
+        if (detF < 0.35) {
+          const cInv = detF - 0.35;
+          const g1x = f11 * b00 - f10 * b01, g1y = -f01 * b00 + f00 * b01;
+          const g2x = f11 * b10 - f10 * b11, g2y = -f01 * b10 + f00 * b11;
+          const g0x = -(g1x + g2x), g0y = -(g1y + g2y);
+          const wSum = w0 * (g0x * g0x + g0y * g0y) + w1 * (g1x * g1x + g1y * g1y) + w2 * (g2x * g2x + g2y * g2y);
+          if (wSum > 1e-12) {
+            const dl = -cInv / wSum;
+            x[i0] += w0 * dl * g0x; y[i0] += w0 * dl * g0y;
+            x[i1] += w1 * dl * g1x; y[i1] += w1 * dl * g1y;
+            x[i2] += w2 * dl * g2x; y[i2] += w2 * dl * g2y;
+          }
+        }
       }
     }
 

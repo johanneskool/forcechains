@@ -80,4 +80,11 @@ test('multi-disc deformable pile settles stably without NaNs or runaway motion',
   let maxStress = 0;
   for (let i = 0; i < world.triStress.length; i++) maxStress = Math.max(maxStress, Math.abs(world.triStress[i]));
   assert.ok(maxStress > 5 && maxStress < 5000, `Multi-disc stress should be physical and bounded, got ${maxStress.toFixed(2)}`);
+  // Verify no triangle inverted (signed area > 0 for every triangle)
+  for (let t = 0; t < world.triCount; t++) {
+    const i0 = world.triIdx[t * 3], i1 = world.triIdx[t * 3 + 1], i2 = world.triIdx[t * 3 + 2];
+    const area2 = (world.x[i1] - world.x[i0]) * (world.y[i2] - world.y[i0]) -
+                  (world.x[i2] - world.x[i0]) * (world.y[i1] - world.y[i0]);
+    assert.ok(area2 > 0, `Triangle ${t} inverted (area2=${area2.toFixed(6)})`);
+  }
 });

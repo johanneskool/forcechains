@@ -59,17 +59,17 @@
           gravity: 4.5, youngs: Number(stiffnessInput.value), poisson: 0.36,
           damping: 0.96, substeps: 14, friction: 0.48
         });
-        const r = 0.54;
+        const r = 0.50;
         // Bottom row of 3 discs (cleanly separated)
-        w.addBody(createDiscMesh(-1.16, 1.55 - r, r, 3, 20));
+        w.addBody(createDiscMesh(-1.12, 1.55 - r, r, 3, 20));
         w.addBody(createDiscMesh(0.0, 1.55 - r, r, 3, 20));
-        w.addBody(createDiscMesh(1.16, 1.55 - r, r, 3, 20));
+        w.addBody(createDiscMesh(1.12, 1.55 - r, r, 3, 20));
         // Middle row of 2 discs sitting in the saddles
-        w.addBody(createDiscMesh(-0.58, 1.55 - r * 2.86, r, 3, 20));
-        w.addBody(createDiscMesh(0.58, 1.55 - r * 2.86, r, 3, 20));
-        // Top capstone disc
-        w.addBody(createDiscMesh(0.0, 1.55 - r * 4.72, r, 3, 20));
-        w.setPlate(-1.45, true);
+        w.addBody(createDiscMesh(-0.56, 1.55 - r * 2.82, r, 3, 20));
+        w.addBody(createDiscMesh(0.56, 1.55 - r * 2.82, r, 3, 20));
+        // Top capstone disc (top edge at ~-1.27, cleanly below the press rest position)
+        w.addBody(createDiscMesh(0.0, 1.55 - r * 4.64, r, 3, 20));
+        w.setPlate(-1.38, true);
         return w;
       }
     },
@@ -104,7 +104,7 @@
     if (currentPreset === 'brazilian') {
       world.setPlate(-0.85 + p * 0.42, true);
     } else if (currentPreset === 'arch') {
-      world.setPlate(-1.45 + p * 0.72, true);
+      world.setPlate(-1.38 + p * 0.52, true);
     } else if (currentPreset === 'notch') {
       const ind = world.indenter;
       if (ind) ind.y = -0.65 + p * 0.56;
