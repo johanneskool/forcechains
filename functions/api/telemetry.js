@@ -5,6 +5,47 @@ const ALLOWED_TYPES = new Set([
   'session_start', 'level_start', 'move', 'medal', 'record', 'collapse', 'restart', 'level_switch', 'signal'
 ]);
 
+const ALLOWED_ORIGINS = new Set([
+  'https://play.jkool.dev',
+  'https://forcechains.jkool.dev'
+]);
+
+const ALLOWED_LEVELS = new Set([
+  'vault', 'hollow', 'overhang', 'bridges', 'boulders', 'ballast', 'rescue', 'silo',
+  'blindspot', 'lintel', 'roman', 'wedge', 'cushion', 'tripod', 'squeeze', 'cathedral'
+]);
+
+const DAILY_LEVEL_RE = /^daily-\d{4}-\d{2}-\d{2}$/;
+const SID_RE = /^(?:ephemeral|[a-zA-Z0-9_-]{8,24})$/;
+const BUILD_RE = /^[a-zA-Z0-9._-]{1,24}$/;
+
+function isValidLevel(v) {
+  return typeof v === 'string' && (ALLOWED_LEVELS.has(v) || DAILY_LEVEL_RE.test(v));
+}
+
+function isTrustedOrigin(request, env) {
+  const origin = request.headers.get('origin') || '';
+  const fetchSite = (request.headers.get('sec-fetch-site') || '').toLowerCase();
+  if (fetchSite && fetchSite !== 'same-origin') return false;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  if (env?.ALLOW_LOCAL_TELEMETRY === '1' && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(origin)) {
+    return true;
+  }
+  return false;
+}
+
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i++) {
+    const ca = i < a.length ? a.charCodeAt(i) : 0;
+    const cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
 const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS telemetry_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -93,6 +134,9 @@ function cleanNum(v, min = -1e6, max = 1e9) {
 
 export async function onRequestPost(context) {
   const { request, env } = context;
+  if (!isTrustedOrigin(request, env)) {
+    return new Response(null, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   const contentLength = Number(request.headers.get('content-length') || 0);
   if (contentLength > 12288) {
     return new Response(null, { status: 413 });
@@ -109,10 +153,17 @@ export async function onRequestPost(context) {
   const rows = [];
   for (const ev of rawEvents) {
     if (!ev || !ALLOWED_TYPES.has(ev.type)) continue;
+    if (typeof ev.sid !== 'string' || !SID_RE.test(ev.sid)) continue;
+    let level = null;
+    if (ev.level !== undefined && ev.level !== null) {
+      if (!isValidLevel(ev.level)) continue;
+      level = ev.level;
+    }
+    const build = typeof ev.build === 'string' && BUILD_RE.test(ev.build) ? ev.build : null;
     rows.push({
-      sid: cleanStr(ev.sid, 24) || 'anon',
+      sid: ev.sid,
       type: ev.type,
-      level: cleanStr(ev.level, 24),
+      level,
       attempt: cleanNum(ev.attempt, 0, 10000),
       action: cleanStr(ev.action, 24),
       tier: cleanNum(ev.tier, 0, 3),
@@ -123,7 +174,7 @@ export async function onRequestPost(context) {
       duration_ms: cleanNum(ev.durationMs, 0, 3600000),
       viewport: ev.viewport === 'mobile' || ev.viewport === 'desktop' ? ev.viewport : null,
       gpu: typeof ev.gpu === 'boolean' ? (ev.gpu ? 1 : 0) : null,
-      build: cleanStr(ev.build, 24),
+      build,
       silhouette: (ev.type === 'medal' || ev.type === 'record') ? cleanSilhouette(ev.silhouette) : null,
       meta: cleanMeta(ev.meta)
     });
@@ -161,10 +212,10 @@ export async function onRequestGet(context) {
     });
   }
   const auth = request.headers.get('authorization') || '';
-  if (auth !== `Bearer ${env.TELEMETRY_READ_TOKEN}`) {
+  if (!timingSafeEqualStr(auth, `Bearer ${env.TELEMETRY_READ_TOKEN}`)) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
-      headers: { 'Content-Type': 'application/json' }
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
     });
   }
   if (!env?.TELEMETRY_DB) {

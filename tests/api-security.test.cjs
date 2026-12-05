@@ -1,0 +1,207 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const ROOT = path.resolve(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const FUNCTIONS_API = path.join(ROOT, 'functions', 'api');
+
+let telemetryModPromise = null;
+function loadTelemetry() {
+  if (!telemetryModPromise) {
+    telemetryModPromise = import(pathToFileURL(path.join(FUNCTIONS_API, 'telemetry.js')).href);
+  }
+  return telemetryModPromise;
+}
+
+function makeMockDb() {
+  const inserted = [];
+  return {
+    inserted,
+    prepare(sql) {
+      return {
+        async run() { return { success: true }; },
+        async all() { return { results: [] }; },
+        bind(...args) {
+          return { sql, args };
+        }
+      };
+    },
+    async batch(stmts) {
+      for (const s of stmts) inserted.push(s.args);
+      return [];
+    }
+  };
+}
+
+function makePostRequest(body, headers = {}) {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return new Request('https://play.jkool.dev/api/telemetry', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...headers
+    },
+    body: text
+  });
+}
+
+test('POST /api/telemetry rejects missing Origin, foreign Origin, and cross-site requests with 403 and 0 D1 writes', async () => {
+  const { onRequestPost } = await loadTelemetry();
+  const cases = [
+    {},
+    { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+    { origin: 'https://play.jkool.dev', 'sec-fetch-site': 'cross-site' },
+    { origin: 'https://play.jkool.dev.evil.example', 'sec-fetch-site': 'same-origin' },
+    { origin: 'http://127.0.0.1:4173', 'sec-fetch-site': 'same-origin' }
+  ];
+  for (const headers of cases) {
+    const db = makeMockDb();
+    const res = await onRequestPost({
+      request: makePostRequest({ events: [{ type: 'session_start', sid: 'abcd1234efgh' }] }, headers),
+      env: { TELEMETRY_DB: db }
+    });
+    assert.equal(res.status, 403, `Expected 403 for headers ${JSON.stringify(headers)}`);
+    assert.equal(db.inserted.length, 0);
+  }
+});
+
+test('POST /api/telemetry rejects oversized payloads (413) and malformed JSON (400)', async () => {
+  const { onRequestPost } = await loadTelemetry();
+  const okHeaders = { origin: 'https://play.jkool.dev', 'sec-fetch-site': 'same-origin' };
+
+  const bigRes = await onRequestPost({
+    request: makePostRequest('{"events":[]}', { ...okHeaders, 'content-length': '20000' }),
+    env: { TELEMETRY_DB: makeMockDb() }
+  });
+  assert.equal(bigRes.status, 413);
+
+  const badJsonRes = await onRequestPost({
+    request: makePostRequest('{not json', okHeaders),
+    env: { TELEMETRY_DB: makeMockDb() }
+  });
+  assert.equal(badJsonRes.status, 400);
+});
+
+test('POST /api/telemetry drops events with invalid level, sid, or type before touching D1', async () => {
+  const { onRequestPost } = await loadTelemetry();
+  const db = makeMockDb();
+  const res = await onRequestPost({
+    request: makePostRequest({
+      events: [
+        { type: 'sql_inject', sid: 'abcd1234efgh', level: 'vault' },
+        { type: 'level_start', sid: 'bad', level: 'vault' },
+        { type: 'level_start', sid: 'abcd1234efgh', level: '../../etc/passwd' },
+        { type: 'level_start', sid: 'abcd1234efgh', level: 'daily-2026-99-999' }
+      ]
+    }, { origin: 'https://play.jkool.dev', 'sec-fetch-site': 'same-origin' }),
+    env: { TELEMETRY_DB: db }
+  });
+  assert.equal(res.status, 204);
+  assert.equal(db.inserted.length, 0);
+});
+
+test('POST /api/telemetry accepts valid same-origin canonical and daily events', async () => {
+  const { onRequestPost } = await loadTelemetry();
+  const db = makeMockDb();
+  const res = await onRequestPost({
+    request: makePostRequest({
+      events: [
+        { type: 'session_start', sid: '550e8400-e29b-41', viewport: 'desktop', gpu: true, build: '6c5221d' },
+        { type: 'level_start', sid: '550e8400-e29b-41', level: 'vault', build: '6c5221d' },
+        { type: 'level_start', sid: '550e8400-e29b-41', level: 'daily-2026-12-06', build: '6c5221d' }
+      ]
+    }, { origin: 'https://play.jkool.dev', 'sec-fetch-site': 'same-origin' }),
+    env: { TELEMETRY_DB: db }
+  });
+  assert.equal(res.status, 204);
+  assert.equal(db.inserted.length, 3);
+  assert.equal(db.inserted[0][0], '550e8400-e29b-41');
+  assert.equal(db.inserted[1][2], 'vault');
+  assert.equal(db.inserted[2][2], 'daily-2026-12-06');
+});
+
+test('GET /api/telemetry fails closed (404 unset, 401 wrong/missing/prefix token, 200 exact token)', async () => {
+  const { onRequestGet } = await loadTelemetry();
+  const db = makeMockDb();
+
+  const unsetRes = await onRequestGet({
+    request: new Request('https://play.jkool.dev/api/telemetry'),
+    env: { TELEMETRY_DB: db }
+  });
+  assert.equal(unsetRes.status, 404);
+
+  for (const auth of [null, '', 'Bearer wrong', 'Bearer secret-tok', 'Bearer secret-token-extra']) {
+    const headers = auth === null ? {} : { authorization: auth };
+    const res = await onRequestGet({
+      request: new Request('https://play.jkool.dev/api/telemetry', { headers }),
+      env: { TELEMETRY_DB: db, TELEMETRY_READ_TOKEN: 'secret-token' }
+    });
+    assert.equal(res.status, 401, `Expected 401 for auth=${JSON.stringify(auth)}`);
+  }
+
+  const okRes = await onRequestGet({
+    request: new Request('https://play.jkool.dev/api/telemetry', {
+      headers: { authorization: 'Bearer secret-token' }
+    }),
+    env: { TELEMETRY_DB: db, TELEMETRY_READ_TOKEN: 'secret-token' }
+  });
+  assert.equal(okRes.status, 200);
+});
+
+test('ALLOWED_LEVELS in functions/api/telemetry.js stays in parity with all puzzles in dist/puzzles.js', () => {
+  const puzzlesMod = require(path.join(DIST, 'puzzles.js'));
+  const src = fs.readFileSync(path.join(FUNCTIONS_API, 'telemetry.js'), 'utf8');
+  const m = src.match(/const ALLOWED_LEVELS\s*=\s*new Set\(\[([\s\S]*?)\]\);/);
+  assert.ok(m, 'ALLOWED_LEVELS not found in functions/api/telemetry.js');
+  const allowed = new Set([...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]));
+  for (const lvl of puzzlesMod.levels) {
+    assert.ok(allowed.has(lvl.id), `Missing ALLOWED_LEVELS entry in telemetry.js for puzzle "${lvl.id}"`);
+  }
+});
+
+test('zero-leak guard: no secrets, tokens, .env files, or source maps in dist/ or functions/', () => {
+  const secretPatterns = [
+    /BEGIN [A-Z ]*PRIVATE KEY/,
+    /\bghp_[A-Za-z0-9]{20,}\b/,
+    /\bsk-[A-Za-z0-9]{20,}\b/,
+    /TELEMETRY_READ_TOKEN\s*=\s*['"]?[A-Za-z0-9._-]{8,}/,
+    /Bearer\s+[A-Za-z0-9._-]{16,}/,
+    /sourceMappingURL=/
+  ];
+  const scanDirs = [DIST, path.join(ROOT, 'functions')];
+  const findings = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (entry.name.startsWith('.env') || entry.name.endsWith('.map') || entry.name.endsWith('.pem')) {
+        findings.push(`Disallowed file: ${path.relative(ROOT, full)}`);
+        continue;
+      }
+      if (!/\.(js|mjs|cjs|html|css|txt|json)$/.test(entry.name)) continue;
+      const text = fs.readFileSync(full, 'utf8');
+      for (const re of secretPatterns) {
+        if (re.test(text)) findings.push(`Pattern ${re} matched in ${path.relative(ROOT, full)}`);
+      }
+    }
+  }
+  for (const d of scanDirs) walk(d);
+  assert.deepEqual(findings, [], 'Secret/leak guard tripped:\n' + findings.join('\n'));
+});
+
+test('security headers invariant: dist/_headers preserves strict CSP and hardening headers', () => {
+  const headersText = fs.readFileSync(path.join(DIST, '_headers'), 'utf8');
+  for (const required of [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "frame-ancestors 'none'",
+    'X-Content-Type-Options: nosniff',
+    'Referrer-Policy: no-referrer'
+  ]) {
+    assert.ok(headersText.includes(required), `Missing required security header directive in dist/_headers: ${required}`);
+  }
+});
