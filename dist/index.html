@@ -43,6 +43,7 @@
       <canvas id="optical-layer" aria-hidden="true"></canvas>
       <header class="top-tools">
         <button id="menu-button" type="button" popovertarget="controls-menu">Controls</button>
+        <button id="quick-mode" type="button">Stack game</button>
         <output id="count" aria-live="polite"></output>
         <button id="reset" type="button" hidden>Reset</button>
       </header>
@@ -50,7 +51,7 @@
         <p id="path-caption" hidden></p>
         <output id="worker-meter" hidden aria-label="Physics timing"></output>
         <p id="notice" role="status" hidden></p>
-        <p id="stack-stats" hidden><span>In hand <output id="stack-budget">0</output></span><span>Best height <output id="stack-height">+0.0</output></span></p>
+        <p id="stack-stats" hidden><span>In hand <output id="stack-budget">0</output></span><span>Best <output id="stack-height">+0.0</output></span><span id="stack-record-wrap" hidden>Record <output id="stack-record">+0.0</output></span></p>
         <p id="stack-help" role="status" hidden></p>
         <button id="delete-selected" type="button" hidden>Remove selected</button>
       </div>
@@ -64,7 +65,7 @@
       <div class="toolbar" role="group" aria-label="View and sound">
         <button id="lens" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Polarized view</button>
         <button id="paths" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Force paths</button>
-        <button id="keystones" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
+        <button id="keystones" class="waterfall-hide" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
         <button id="sound" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
       </div>
       <div class="toolbar demo-controls" role="group" aria-label="Demos">

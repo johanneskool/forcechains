@@ -77,12 +77,22 @@ const readout = document.querySelector('.readout');
 const topTools = document.querySelector('.top-tools');
 const sideArchLayout = { top: -11, right: chamber.right, target: Math.min(320, defaultDiscs) };
 let archLayout = stackGame ? forceModel.stackLayout : sideArchLayout;
+const stackStats = document.querySelector('#stack-stats');
 const stackHelp = document.querySelector('#stack-help');
 const stackBudget = document.querySelector('#stack-budget');
 const stackHeight = document.querySelector('#stack-height');
+const stackRecordWrap = document.querySelector('#stack-record-wrap');
+const stackRecordOutput = document.querySelector('#stack-record');
 const stackRadii = [];
 let stackRound, stackPlacing = false, stackScorePending = false;
-const stackInstructions = 'Tap a disc to take it. Tap above the pile to place it.';
+let stackHoverPoint = null, stackHoverDisk = null, stackLastRemoved = null, stackCollapseMark = null;
+let stackCelebrateTimer = null;
+let stackRecord = 0;
+try {
+  const saved = Number(localStorage.getItem('force-chains-stack-record'));
+  if (Number.isFinite(saved) && saved > 0) stackRecord = saved;
+} catch { /* Storage is optional. */ }
+const stackInstructions = 'Tap a disc to take it. Tap or drag above the pile to place it.';
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
 let archJamTick = null, archOpenAfter = 0, archTimer;
@@ -170,17 +180,37 @@ function updateCount() {
   count.textContent = size.toLocaleString('en') + (size === 1 ? ' disc' : ' discs');
 }
 
+function chamberInnerRight() {
+  if (stackGame && experiment) return experiment.piston.getPosition().x - pistonHalfWidth;
+  if (waterfall) return trayRight - .46;
+  return trayRight;
+}
+
+function updateStackRecordUi() {
+  if (!stackRecordWrap || !stackRecordOutput) return;
+  stackRecordWrap.hidden = !(stackRecord > .05);
+  stackRecordOutput.value = `+${stackRecord.toFixed(1)}`;
+}
+
+function flashStackStats() {
+  if (!stackStats) return;
+  stackStats.classList.add('celebrate');
+  clearTimeout(stackCelebrateTimer);
+  stackCelebrateTimer = setTimeout(() => stackStats.classList.remove('celebrate'), 900);
+}
+
 function finishStackPlacement(accepted) {
   stackPlacing = false;
   if (accepted) {
     stackRadii.shift();
     stackScorePending = true;
     stackBudget.value = stackRadii.length;
-    stackHelp.textContent = stackInstructions;
+    stackHelp.textContent = 'Settling…';
     audio?.clink(.26);
   } else {
     stackHelp.textContent = 'Tap empty space above the pile.';
   }
+  requestFrame();
 }
 
 function updateStackRound() {
@@ -200,22 +230,45 @@ function updateStackRound() {
     if (!count) return;
     stackRound = { start: top, best: top, diameter: diameterSum / count, initial: count, collapsed: false };
     stackHelp.textContent = stackInstructions;
+    updateStackRecordUi();
     requestFrame();
     return;
   }
   if (stackPlacing) return;
   if (stackRound.initial - (count + stackRadii.length) >= Math.max(4, Math.ceil(stackRound.initial * .05))) {
     stackRound.collapsed = true;
-    stackHelp.textContent = 'Arch collapsed.';
+    audio?.collapse?.();
+    vibrate(24);
+    if (stackLastRemoved) {
+      stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
+      stackHelp.textContent = stackLastRemoved.wasKeystone
+        ? 'Arch collapsed — you pulled a load-bearing keystone!'
+        : 'Arch collapsed — the arch shifted under load.';
+    } else {
+      stackHelp.textContent = 'Arch collapsed.';
+    }
     resetButton.textContent = 'Play again';
+    requestFrame();
     return;
   }
   if (stackScorePending && !simulationMoving()) {
     stackScorePending = false;
-    if (top < stackRound.best) {
+    if (top < stackRound.best - .02) {
       stackRound.best = top;
-      stackHeight.value = `+${((stackRound.start - top) / stackRound.diameter).toFixed(1)} discs`;
+      const delta = (stackRound.start - top) / stackRound.diameter;
+      stackHeight.value = `+${delta.toFixed(1)} discs`;
+      const isRecord = delta > stackRecord + .05;
+      if (isRecord) {
+        stackRecord = delta;
+        try { localStorage.setItem('force-chains-stack-record', delta.toFixed(2)); } catch { /* Storage is optional. */ }
+        updateStackRecordUi();
+      }
+      stackHelp.textContent = isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
+      audio?.chime?.(isRecord);
+      flashStackStats();
       requestFrame();
+    } else {
+      stackHelp.textContent = stackInstructions;
     }
   }
 }
@@ -322,7 +375,8 @@ function overlaysMoving() {
   const position = experiment.piston.getPosition()[pusherAxis];
   return !gpuScene || (waterfall ? experiment.drainOpening !== lastDrainOpening
     : Math.abs(position - lastPistonPosition) > 1e-4) || pathsEnabled || keystoneEnabled ||
-    Boolean(floating.length || selectedDiscs.size || (selected && (gesture?.mode !== 'push' || !gesture.moved)));
+    Boolean(floating.length || selectedDiscs.size || stackHoverPoint || stackHoverDisk ||
+      (selected && (gesture?.mode !== 'push' || !gesture.moved)));
 }
 
 function syncViseLoad() {
@@ -388,11 +442,13 @@ function workerUpdated(result) {
 function resetStackRound() {
   stackRound = undefined;
   stackPlacing = stackScorePending = false;
+  stackHoverPoint = stackHoverDisk = stackLastRemoved = stackCollapseMark = null;
   stackRadii.length = 0;
   stackBudget.value = 0;
   stackHeight.value = '+0.0 discs';
   stackHelp.textContent = 'Setting the arch…';
   resetButton.textContent = 'Restart';
+  updateStackRecordUi();
 }
 
 function reset(demo = false) {
@@ -411,7 +467,7 @@ function reset(demo = false) {
   lastPlateTap = -Infinity;
   pathSnapshot = null;
   keystoneSnapshot = null;
-  keystoneSnapshot = null;
+  hint.hidden = showingArchDemo;
   resize(true);
   experiment?.dispose?.();
   meterStart = undefined;
@@ -427,11 +483,11 @@ function reset(demo = false) {
     stage.classList?.toggle('gpu-scene', gpuScene);
   }
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
-    speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled, bidisperse, timeStep: physicsTimeStep,
+    speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled || stackGame, bidisperse, timeStep: physicsTimeStep,
     topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame };
   const makeFallback = () => {
     experiment = forceCircleExperiment.createCircleExperiment(options);
-    experiment.setPaths(pathsEnabled);
+    experiment.setPaths(pathsEnabled || keystoneEnabled || stackGame);
     framesLeft = 420;
   };
   if (typeof Worker !== 'undefined') {
@@ -562,15 +618,71 @@ function drawActuator(plateX, handle, stanchionX) {
   ctx.stroke();
 }
 
+function drawTopActuator(plateY, handle) {
+  const level = Math.max(Number(pressure.value) / 100, directVise ? Math.min(1, (experiment.plateLoad ?? 0) / 100) : 0);
+  const start = trayTop, end = plateY - pistonHalfWidth;
+  const span = end - start;
+  if (span <= .08) return;
+  const x = handle.x, radius = Math.min(handle.size * .18, .26);
+  roundedRect(x - radius * .36, start, radius * .72, span + .03, radius * .22, '#2d332c', '#575d52');
+  if (directVise && span > .15) {
+    ctx.beginPath();
+    const pitch = Math.max(.10, radius * .50);
+    for (let ty = start + pitch; ty < end - pitch * .5; ty += pitch) {
+      ctx.moveTo(x - radius * .30, ty);
+      ctx.lineTo(x + radius * .30, ty - pitch * .32);
+    }
+    ctx.strokeStyle = '#757d6e99';
+    ctx.lineWidth = Math.max(.016, radius * .09);
+    ctx.stroke();
+  }
+  if (level > .01) {
+    const loadH = Math.max(.04, span * level);
+    roundedRect(x - radius * .22, start, radius * .44, loadH, radius * .15,
+      `hsl(${44 - level * 14} ${72 + 20 * level}% ${52 + 12 * level}% / ${.38 + .5 * level})`);
+  }
+  const collarH = Math.min(.10, span * .12);
+  roundedRect(x - radius * .92, start, radius * 1.84, collarH, radius * .2, '#626758', '#989b87');
+  roundedRect(x - radius * .92, end - collarH, radius * 1.84, collarH, radius * .2, '#626758', '#989b87');
+  const springStart = start + collarH * .85, springEnd = end - collarH * .85;
+  const springSpan = springEnd - springStart;
+  if (springSpan <= .05) return;
+  const turns = Math.min(9, Math.max(3, Math.floor(springSpan / (radius * 1.05))));
+  const step = springSpan / turns;
+  const wireWidth = Math.max(.026, radius * .20);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let turn = 0; turn < turns; turn++) {
+    ctx.moveTo(x - radius, springStart + (turn + .25) * step);
+    ctx.lineTo(x + radius, springStart + (turn + .75) * step);
+  }
+  ctx.strokeStyle = `hsl(${46 - level * 14} ${18 + 38 * level}% ${28 + 10 * level}%)`;
+  ctx.lineWidth = wireWidth * 1.05;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, springStart);
+  for (let turn = 0; turn < turns; turn++) {
+    ctx.lineTo(x - radius, springStart + (turn + .25) * step);
+    ctx.moveTo(x + radius, springStart + (turn + .75) * step);
+    ctx.lineTo(turn + 1 === turns ? x : x - radius, springStart + (turn + 1) * step);
+  }
+  ctx.strokeStyle = `hsl(${54 - level * 20} ${24 + 68 * level}% ${50 + 18 * level}%)`;
+  ctx.lineWidth = wireWidth;
+  ctx.stroke();
+}
+
 function drawShutter(now, jawWidth) {
   const progress = floorOpenedAt === null ? 0 : reduceMotion.matches ? 1 :
     Math.max(0, Math.min(1, (now - floorOpenedAt) / 270));
   const open = progress < 1 ? 1 - (1 - progress) ** 3 : 1;
-  const width = trayRight - chamber.left;
+  const innerRight = chamberInnerRight();
+  const width = innerRight - chamber.left;
   const lip = Math.max(.12, 5 * ratio / scale);
   // Subtle recessed floor rail tracks under the left/right stanchions.
   roundedRect(chamber.left - jawWidth, chamber.floor - .01, jawWidth + .06, lip + .04, .03, '#2d322b', '#696f62');
-  roundedRect(trayRight - .06, chamber.floor - .01, housingRight - trayRight + .06, lip + .04, .03, '#2d322b', '#696f62');
+  const rightRailW = stackGame ? jawWidth + .06 : housingRight - innerRight + .06;
+  roundedRect(innerRight - .06, chamber.floor - .01, rightRailW, lip + .04, .03, '#2d322b', '#696f62');
   if (archGate) {
     // Draw solid machined masonry abutments on left/right + sliding central arch trapdoor.
     const [gL, gR] = archGate;
@@ -588,7 +700,7 @@ function drawShutter(now, jawWidth) {
     ctx.restore();
     // Solid left & right corner abutments anchoring the catenary arch.
     roundedRect(chamber.left, chamber.floor, Math.max(0, gL - chamber.left), lip + .03, .03, '#4c5347', '#9c9e89');
-    roundedRect(gR, chamber.floor, Math.max(0, trayRight - gR), lip + .03, .03, '#4c5347', '#9c9e89');
+    roundedRect(gR, chamber.floor, Math.max(0, innerRight - gR), lip + .03, .03, '#4c5347', '#9c9e89');
   } else {
     ctx.save();
     ctx.beginPath();
@@ -631,17 +743,18 @@ function drawChamber(now) {
     trayPattern = ctx.createPattern(tile, 'repeat');
     trayPattern.setTransform(new DOMMatrix().scale(1 / 64));
   }
+  const innerRight = chamberInnerRight();
   if (!gpuScene) {
-    const cx = (chamber.left + trayRight) / 2, cy = trayTop + (chamber.floor - trayTop) * .56;
-    const rad = Math.max(trayRight - chamber.left, chamber.floor - trayTop) * .72;
+    const cx = (chamber.left + innerRight) / 2, cy = trayTop + (chamber.floor - trayTop) * .56;
+    const rad = Math.max(innerRight - chamber.left, chamber.floor - trayTop) * .72;
     const bg = ctx.createRadialGradient(cx, cy, .2, cx, cy, rad);
     const bright = lens ? filters.baseline * .58 : .5;
     bg.addColorStop(0, `rgb(${Math.round(44 + 78 * bright)}, ${Math.round(62 + 74 * bright)}, ${Math.round(60 + 68 * bright)})`);
     bg.addColorStop(1, `rgb(${Math.round(20 + 54 * bright)}, ${Math.round(28 + 58 * bright)}, ${Math.round(28 + 54 * bright)})`);
     ctx.fillStyle = bg;
-    ctx.fillRect(chamber.left, trayTop, trayRight - chamber.left, chamber.floor - trayTop);
+    ctx.fillRect(chamber.left, trayTop, innerRight - chamber.left, chamber.floor - trayTop);
     ctx.fillStyle = trayPattern;
-    ctx.fillRect(chamber.left, trayTop, trayRight - chamber.left, chamber.floor - trayTop);
+    ctx.fillRect(chamber.left, trayTop, innerRight - chamber.left, chamber.floor - trayTop);
   }
   const jawWidth = Math.max(.14, 10 * ratio / scale);
   if (waterfall) {
@@ -667,6 +780,7 @@ function drawChamber(now) {
   const position = experiment.piston.getPosition()[pusherAxis];
   lastPistonPosition = position;
   if (pusherAxis === 'y') {
+    const handle = plateHandle(position);
     drawShutter(now, jawWidth);
     const trayHeight = chamber.floor - trayTop;
     roundedRect(chamber.left - jawWidth, trayTop, jawWidth, trayHeight, .04, '#5e6455', '#838671');
@@ -674,6 +788,7 @@ function drawChamber(now) {
     const width = trayRight - chamber.left;
     ctx.fillStyle = '#0e120fc0';
     ctx.fillRect(chamber.left, trayTop, width, Math.max(0, position - pistonHalfWidth - trayTop));
+    drawTopActuator(position, handle);
     const paint = ctx.createLinearGradient(0, position - pistonHalfWidth, 0, position + pistonHalfWidth);
     paint.addColorStop(0, '#373f34');
     paint.addColorStop(.79, '#676b55');
@@ -682,7 +797,7 @@ function drawChamber(now) {
     drawRubberSide(chamber.left, -1);
     drawRubberSide(trayRight, 1);
     roundedRect(chamber.left, position + pistonHalfWidth - .12, width, .12, .035, '#252925', '#535d54');
-    drawPlateHandle(plateHandle(position));
+    drawPlateHandle(handle);
     return;
   }
   if (stackGame) {
@@ -752,15 +867,23 @@ function drawPlateHandle(handle) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '600 ' + size * .31 + 'px system-ui';
-    const badgeX = Math.max(chamber.left + size * .58, gripX - size * 1.18);
+    const badgeX = pusherAxis === 'y'
+      ? Math.min(trayRight - size * .6, gripX + size * 1.15)
+      : Math.max(chamber.left + size * .58, gripX - size * 1.18);
     roundedRect(badgeX - size * .49, gripY - size * .31, size * .98, size * .62,
       size * .24, '#1b1812eb', '#d4a359');
     ctx.fillStyle = '#ffdf9b';
     ctx.fillText(pressure.value + '%', badgeX, gripY);
   }
+  const barColor = active ? '#ffe9ba' : '#efd29a';
   for (const mark of [-.14, 0, .14]) {
-    roundedRect(gripX + mark * size - size * .024, gripY - size * .17,
-      size * .048, size * .34, size * .024, active ? '#ffe9ba' : '#efd29a');
+    if (pusherAxis === 'y') {
+      roundedRect(gripX - size * .22, gripY + mark * size - size * .024,
+        size * .44, size * .048, size * .024, barColor);
+    } else {
+      roundedRect(gripX + mark * size - size * .024, gripY - size * .17,
+        size * .048, size * .34, size * .024, barColor);
+    }
   }
 }
 
@@ -895,7 +1018,7 @@ function drawForces(now) {
   if (renderGpuOptics) {
     if (!opticsDirty) return;
     const resolution = renderGpuOptics.hasStressAtlas ? 1 : Math.min(1, 1.5 / ratio);
-    sceneOptions.right = trayRight;
+    sceneOptions.right = chamberInnerRight();
     sceneOptions.top = trayTop;
     sceneOptions.lens = lens;
     sceneOptions.moving = simulationMoving();
@@ -1046,7 +1169,7 @@ pathsButton.addEventListener('click', () => {
   pathsEnabled = !pathsEnabled;
   pathsButton.setAttribute('aria-pressed', String(pathsEnabled));
   pathCaption.hidden = !(pathsEnabled || keystoneEnabled);
-  experiment.setPaths?.(pathsEnabled || keystoneEnabled);
+  experiment.setPaths?.(pathsEnabled || keystoneEnabled || stackGame);
   pathSnapshot = null;
   keystoneSnapshot = null;
   boardDirty = true;
@@ -1057,7 +1180,7 @@ keystonesButton?.addEventListener('click', () => {
   keystoneEnabled = !keystoneEnabled;
   keystonesButton.setAttribute('aria-pressed', String(keystoneEnabled));
   pathCaption.hidden = !(pathsEnabled || keystoneEnabled);
-  experiment.setPaths?.(pathsEnabled || keystoneEnabled);
+  experiment.setPaths?.(pathsEnabled || keystoneEnabled || stackGame);
   keystoneSnapshot = null;
   boardDirty = true;
   requestFrame();
@@ -1166,7 +1289,7 @@ function paintBoard(now, holdProgress) {
   if (pathsEnabled) drawPaths(now);
   if (keystoneEnabled) drawKeystones(now);
   if (stackRound && stackRound.best < stackRound.start) {
-    const right = experiment.piston.getPosition().x - pistonHalfWidth;
+    const right = chamberInnerRight();
     ctx.save();
     ctx.strokeStyle = '#ffdb91a8';
     ctx.lineWidth = ratio / scale;
@@ -1174,6 +1297,102 @@ function paintBoard(now, holdProgress) {
     ctx.beginPath();
     ctx.moveTo(chamber.left, stackRound.best);
     ctx.lineTo(right, stackRound.best);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const bestDelta = (stackRound.start - stackRound.best) / stackRound.diameter;
+    const fontPx = Math.max(.24, 11 * ratio / scale);
+    ctx.font = `600 ${fontPx}px system-ui`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#ffdb91cc';
+    ctx.fillText(`+${bestDelta.toFixed(1)}`, right - .14, stackRound.best - .06);
+    ctx.restore();
+  }
+  if (stackGame && stackRound && !stackRound.collapsed && !stackPlacing) {
+    const right = chamberInnerRight();
+    if (stackHoverDisk && !stackHoverDisk.hidden) {
+      const { x, y } = stackHoverDisk.body.getPosition();
+      ctx.save();
+      ctx.strokeStyle = '#ffdb91cc';
+      ctx.lineWidth = Math.max(.048, 2.2 * ratio / scale);
+      ctx.beginPath();
+      ctx.arc(x, y, stackHoverDisk.radius + .07, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (stackRadii.length && stackHoverPoint) {
+      const r = stackRadii[0];
+      const previewY = forceModel.stackPlacementY(
+        experiment.disks, stackHoverPoint.x, stackHoverPoint.y, r, right, trayTop
+      );
+      ctx.save();
+      if (previewY !== null) {
+        // Subtle vertical drop guide from cursor to snap point.
+        if (stackHoverPoint.y < previewY - r * .5) {
+          ctx.strokeStyle = 'rgba(255, 219, 145, 0.34)';
+          ctx.lineWidth = Math.max(.022, 1.2 * ratio / scale);
+          ctx.setLineDash([4 * ratio / scale, 4 * ratio / scale]);
+          ctx.beginPath();
+          ctx.moveTo(stackHoverPoint.x, Math.max(trayTop + .1, stackHoverPoint.y));
+          ctx.lineTo(stackHoverPoint.x, previewY - r);
+          ctx.stroke();
+        }
+        const newTop = previewY - r;
+        const beatsBest = newTop < stackRound.best - .02;
+        if (beatsBest) {
+          ctx.strokeStyle = 'rgba(136, 238, 178, 0.65)';
+          ctx.lineWidth = Math.max(.024, 1.4 * ratio / scale);
+          ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
+          ctx.beginPath();
+          ctx.moveTo(chamber.left, newTop);
+          ctx.lineTo(right, newTop);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const delta = (stackRound.start - newTop) / stackRound.diameter;
+          const fontPx = Math.max(.26, 12 * ratio / scale);
+          ctx.font = `600 ${fontPx}px system-ui`;
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'bottom';
+          ctx.fillStyle = '#9cf5be';
+          ctx.fillText(`+${delta.toFixed(1)}`, right - .14, newTop - .08);
+        }
+        ctx.setLineDash([5 * ratio / scale, 3.5 * ratio / scale]);
+        ctx.fillStyle = beatsBest ? 'rgba(136, 238, 178, 0.16)' : 'rgba(255, 219, 145, 0.16)';
+        ctx.strokeStyle = beatsBest ? '#9cf5be' : '#ffdb91';
+        ctx.lineWidth = Math.max(.042, 2 * ratio / scale);
+        ctx.beginPath();
+        ctx.arc(stackHoverPoint.x, previewY, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (stackHoverPoint.x >= chamber.left && stackHoverPoint.x <= right &&
+          stackHoverPoint.y >= trayTop && stackHoverPoint.y <= chamber.floor) {
+        ctx.setLineDash([4 * ratio / scale, 4 * ratio / scale]);
+        ctx.strokeStyle = 'rgba(255, 118, 102, 0.45)';
+        ctx.lineWidth = Math.max(.032, 1.6 * ratio / scale);
+        ctx.beginPath();
+        ctx.arc(stackHoverPoint.x, stackHoverPoint.y, r * .92, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  if (stackGame && stackCollapseMark) {
+    const { x, y, radius: r, wasKeystone } = stackCollapseMark;
+    ctx.save();
+    ctx.strokeStyle = wasKeystone ? 'rgba(255, 92, 78, 0.88)' : 'rgba(255, 178, 96, 0.78)';
+    ctx.fillStyle = wasKeystone ? 'rgba(255, 76, 62, 0.14)' : 'rgba(255, 178, 96, 0.10)';
+    ctx.lineWidth = Math.max(.048, 2.2 * ratio / scale);
+    ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const cross = r * .36;
+    ctx.beginPath();
+    ctx.moveTo(x - cross, y - cross);
+    ctx.lineTo(x + cross, y + cross);
+    ctx.moveTo(x + cross, y - cross);
+    ctx.lineTo(x - cross, y + cross);
     ctx.stroke();
     ctx.restore();
   }
@@ -1223,6 +1442,16 @@ function animateLift(disk, lift = 0) {
 
 function removeDiscs(disks, lift = 0) {
   if (!disks.length) return;
+  if (stackGame && disks.length === 1) {
+    const target = disks[0];
+    const pos = target.body.getPosition();
+    let score = 0;
+    if (typeof forceKeystone !== 'undefined') {
+      const ks = forceKeystone.computeKeystones(experiment);
+      score = ks.criticality[target.slot] ?? 0;
+    }
+    stackLastRemoved = { x: pos.x, y: pos.y, radius: target.radius, score, wasKeystone: score >= .48 };
+  }
   quietTicks = 0;
   pathSnapshot = null;
   keystoneSnapshot = null;
@@ -1238,6 +1467,7 @@ function removeDiscs(disks, lift = 0) {
   resetButton.hidden = false;
   if (stackGame) {
     stackScorePending = false;
+    stackHoverDisk = null;
     for (const disk of disks) stackRadii.push(disk.radius);
     stackBudget.value = stackRadii.length;
     stackHelp.textContent = stackInstructions;
@@ -1272,7 +1502,7 @@ function dismissHint() {
 }
 
 function vibrate(milliseconds) {
-  if (!reduceMotion.matches) navigator.vibrate?.(milliseconds);
+  if (!reduceMotion.matches && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(milliseconds);
 }
 
 function setPressure(value, feel = false) {
@@ -1343,9 +1573,15 @@ board.addEventListener('pointerdown', event => {
   const point = boardPoint(event);
   if (stackGame) {
     if (!stackRound || stackRound.collapsed || stackPlacing) return;
+    const slop = (event.pointerType === 'touch' ? 8 : 0) * ratio / scale;
+    const startDisk = pick(point, slop);
+    const aiming = !startDisk && stackRadii.length > 0;
+    stackHoverPoint = point;
+    stackHoverDisk = startDisk;
     gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
-      slop: dragSlop, moved: false };
+      slop: dragSlop, moved: false, aiming, pointerType: event.pointerType };
     board.setPointerCapture(event.pointerId);
+    requestFrame();
     return;
   }
   const platePosition = experiment.piston.getPosition()[pusherAxis];
@@ -1408,20 +1644,48 @@ board.addEventListener('contextmenu', event => {
 });
 
 board.addEventListener('pointermove', event => {
-  if (gesture?.pointer !== event.pointerId) return;
-  trackPointer(event);
-  requestFrame(overlaysMoving() || gesture?.mode === 'pressure');
+  if (gesture?.pointer === event.pointerId) {
+    trackPointer(event);
+    if (gesture.mode === 'stack') {
+      stackHoverPoint = boardPoint(event);
+      if (gesture.aiming) stackHoverDisk = null;
+      requestFrame();
+      return;
+    }
+    requestFrame(overlaysMoving() || gesture?.mode === 'pressure');
+    return;
+  }
+  if (stackGame && !gesture && stackRound && !stackRound.collapsed && !stackPlacing && event.pointerType !== 'touch') {
+    boardRect = board.getBoundingClientRect();
+    const pt = boardPoint(event);
+    stackHoverPoint = pt;
+    stackHoverDisk = pick(pt, 0);
+    requestFrame();
+  }
+});
+
+board.addEventListener('pointerleave', () => {
+  if (stackGame && !gesture && (stackHoverPoint || stackHoverDisk)) {
+    stackHoverPoint = stackHoverDisk = null;
+    requestFrame();
+  }
 });
 
 function endPointer(event) {
   if (gesture?.pointer !== event.pointerId) return;
   if (event.type === 'pointerup') {
     trackPointer(event);
-    if (gesture.mode === 'stack' && !gesture.moved && !stackRound.collapsed) {
+    if (gesture.mode === 'stack' && !stackRound.collapsed) {
       const point = boardPoint(event);
-      const disk = pick(point, 0);
-      if (disk) removeDiscs([disk]);
-      else placeStackDisc(point);
+      if (gesture.aiming && stackRadii.length) {
+        placeStackDisc(point);
+      } else if (!gesture.moved) {
+        const slop = (gesture.pointerType === 'touch' ? 8 : 0) * ratio / scale;
+        const disk = pick(point, slop);
+        if (disk) removeDiscs([disk]);
+        else placeStackDisc(point);
+      }
+      if (gesture.pointerType === 'touch') stackHoverPoint = stackHoverDisk = null;
     }
     if (gesture.mode === 'pressure' && gesture.onHandle && !gesture.moved) {
       if (event.timeStamp - lastPlateTap <= 330) {
@@ -1560,9 +1824,23 @@ function releaseFloor(useArchGate = false) {
   floorButton.disabled = true;
   floorButton.textContent = archGate ? 'Arch gate open' : 'Floor open';
   archPulled = 0;
-  notice.textContent = archGate
-    ? 'The gate is open. Try removing a disc.'
-    : 'The floor is open.';
+  if (archGate) {
+    notice.textContent = 'The gate is open. Try removing a disc.';
+  } else {
+    notice.replaceChildren(
+      'The wide tray drains when opened. Try ',
+      Object.assign(document.createElement('button'), {
+        type: 'button', className: 'notice-link', textContent: 'Top-push arch',
+        onclick: () => startArchDemo('y')
+      }),
+      ' or ',
+      Object.assign(document.createElement('button'), {
+        type: 'button', className: 'notice-link', textContent: 'Stack game',
+        onclick: () => openStackGame()
+      }),
+      ' for a self-supporting arch.'
+    );
+  }
   notice.hidden = false;
   framesLeft = Math.max(framesLeft, 850);
   requestFrame();
@@ -1696,6 +1974,26 @@ if (targetDiscs === 1000) {
   scaleLink.textContent = 'Standard tray';
 }
 selectPusher(pusherAxis);
+function openStackGame() {
+  const url = new URL(location.href);
+  url.searchParams.delete('waterfall');
+  url.searchParams.set('stack', '1');
+  location.assign(url);
+}
+function backToTray() {
+  const url = new URL(location.href);
+  url.searchParams.delete('waterfall');
+  url.searchParams.delete('stack');
+  location.assign(url);
+}
+const quickModeButton = document.querySelector('#quick-mode');
+if (quickModeButton) {
+  quickModeButton.textContent = stackGame || waterfall ? 'Back to tray' : 'Stack game';
+  quickModeButton.addEventListener('click', () => {
+    if (stackGame || waterfall) backToTray();
+    else openStackGame();
+  });
+}
 const waterfallButton = document.querySelector('#waterfall-mode');
 waterfallButton.textContent = waterfall ? 'Back to tray' : 'Waterfall';
 waterfallButton.addEventListener('click', () => {
@@ -1707,11 +2005,8 @@ waterfallButton.addEventListener('click', () => {
 const stackModeButton = document.querySelector('#stack-mode');
 stackModeButton.textContent = stackGame ? 'Back to tray' : 'Stack game';
 stackModeButton.addEventListener('click', () => {
-  const url = new URL(location.href);
-  url.searchParams.delete('waterfall');
-  if (stackGame) url.searchParams.delete('stack');
-  else url.searchParams.set('stack', '1');
-  location.assign(url);
+  if (stackGame) backToTray();
+  else openStackGame();
 });
 if (stackGame) {
   document.title = 'Force Chains · Stack game';

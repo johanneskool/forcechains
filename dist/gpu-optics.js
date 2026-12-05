@@ -443,7 +443,16 @@ ${atlasSample}
     if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
     render.pending = false;
     forceAtlas = scene?.mode === 'Atlas';
-    const atlasMode = atlas && (!lens || ((scene?.mode !== 'Direct' || !atlas.direct) && updateAtlas(experiment, sx * sy * resolution * resolution, scene?.moving)));
+    let preferDirect = false;
+    if (atlas && atlas.direct && !forceAtlas && lens && disks.length <= 360) {
+      const scalePx = Math.min(sx, sy) * resolution;
+      const limitR = atlas.tile * .72;
+      for (let k = 0; k < disks.length; k++) {
+        const d = disks[k];
+        if (!d.hidden && loadCounts[d.slot] && d.radius * scalePx > limitR) { preferDirect = true; break; }
+      }
+    }
+    const atlasMode = atlas && (!lens || (!preferDirect && (scene?.mode !== 'Direct' || !atlas.direct) && updateAtlas(experiment, sx * sy * resolution * resolution, scene?.moving)));
     if (sceneActive) {
       const sc = atlas.scene;
       if (sc.w !== pixelWidth || sc.h !== pixelHeight) {

@@ -1,6 +1,10 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
+  const topArchCache = new Map();
   function prepareTopArch(trayTop, bulkRight, target, capacity) {
+    const cacheKey = `${trayTop}|${bulkRight}|${target}`;
+    const cached = topArchCache.get(cacheKey);
+    if (cached) return cached;
     const { chamber, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const { left, floor } = chamber;
     const bridge = createCircleExperiment({
@@ -20,11 +24,12 @@
       for (let tick = 0; tick < ticks; tick++) sandbox.step();
     };
     sandbox.releaseFloor(...centeredOpening(bulkRight, topArchLayout.opening));
-    settle(250);
-    // Lay the small discs down gradually so the bridge takes the load without an initial impact.
+    settle(200);
+    // Lay the small discs down in well-spaced mini-batches so the bridge takes the load gently without slow 1-by-1 init.
     const inset = smallRadius + .04;
     const span = bulkRight - left - 2 * inset;
-    for (let n = 0; n < target - bridge.length; n++) {
+    const toAdd = target - bridge.length;
+    for (let n = 0; n < toAdd; n++) {
       const x = left + inset + span * ((n * .618033988749895 + .07) % 1);
       let y = floor - smallRadius;
       for (let id = 0; id < sandbox.size; id++) {
@@ -34,14 +39,16 @@
         if (Math.abs(dx) < distance) y = Math.min(y, sandbox.y[id] - Math.sqrt(distance * distance - dx * dx));
       }
       radii[sandbox.add(x, y, smallRadius)] = smallRadius;
-      settle(5);
+      if ((n & 3) === 3 || n + 1 === toAdd) settle(6);
     }
-    settle(320);
+    settle(260);
     const packing = [];
     for (let id = 0; id < sandbox.size; id++) {
       if (sandbox.present[id]) packing.push({ x: sandbox.x[id], y: sandbox.y[id], radius: radii[id] });
     }
-    return { packing, radius };
+    const result = { packing, radius };
+    topArchCache.set(cacheKey, result);
+    return result;
   }
 
   function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false }) {
@@ -305,16 +312,12 @@
       remove(disk) { removeMany([disk]); },
       removeMany,
       placeOnStack(x, y, r) {
-        if (!stackGame || !Number.isFinite(x) || !Number.isFinite(y) || !(r > 0) || r > radius) return null;
-        if (x - r < chamber.left || x + r > solver.plate) return null;
-        let surface = Infinity;
-        for (const disk of disks) {
-          const reach = r + disk.radius + r * .035;
-          const dx = x - solver.x[disk.index];
-          if (Math.abs(dx) >= reach) continue;
-          surface = Math.min(surface, solver.y[disk.index] - Math.sqrt(reach * reach - dx * dx));
-        }
-        if (!Number.isFinite(surface) || surface - r < trayTop || y >= surface + r) return null;
+        if (!stackGame || !(r > 0) || r > radius) return null;
+        const surface = root.forceModel.stackPlacementY(
+          disks, x, y, r, solver.plate, trayTop,
+          disk => solver.x[disk.index], disk => solver.y[disk.index]
+        );
+        if (surface === null) return null;
         const disk = add(x, surface, r);
         if (disk) refreshLoads();
         return disk;

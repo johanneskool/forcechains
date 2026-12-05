@@ -345,6 +345,40 @@
       osc.start(t); osc.stop(t + .02);
     }
 
+    function chime(isRecord = false) {
+      if (!active(true)) return;
+      const t = ctx.currentTime;
+      const notes = isRecord ? [784, 1174.66, 1567.98] : [784, 1174.66];
+      for (let i = 0; i < notes.length; i++) {
+        const start = t + i * .068;
+        const dur = isRecord ? .26 : .19;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(notes[i], start);
+        gain.gain.setValueAtTime(.0001, start);
+        gain.gain.linearRampToValueAtTime(.072, start + .004);
+        gain.gain.exponentialRampToValueAtTime(.0001, start + dur);
+        osc.connect(gain); route(gain, (i - .5) * .18, true);
+        osc.start(start); osc.stop(start + dur + .01);
+      }
+    }
+
+    function collapse() {
+      if (!active(true)) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160, t);
+      osc.frequency.exponentialRampToValueAtTime(52, t + .22);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.linearRampToValueAtTime(.22, t + .006);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + .24);
+      osc.connect(gain); route(gain, 0, true);
+      osc.start(t); osc.stop(t + .26);
+    }
+
     function playOpeningSound() {
       if (openingSoundPlayed || !enabled || paused || ctx.state !== 'running') return;
       openingSoundPlayed = true;
@@ -377,7 +411,7 @@
         if (paused && ctx && rushGain) rushGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
         else if (!paused && enabled && ctx) this.unlock(false);
       },
-      clink, snap, updateFlow, shutter, lift, detent,
+      clink, snap, updateFlow, shutter, lift, detent, chime, collapse,
       get enabled() { return enabled; },
       get unlocked() { return Boolean(ctx && ctx.state === 'running'); }
     };

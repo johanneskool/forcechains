@@ -27,7 +27,20 @@ main, .experiment { height: 100dvh; }
 .top-tools { top: var(--hud-top); display: flex; align-items: center; gap: .5rem; pointer-events: none; }
 .top-tools > * { pointer-events: auto; }
 .board-status { top: calc(var(--hud-top) + 3.15rem); pointer-events: none; display: grid; gap: .3rem; }
-.board-status a { pointer-events: auto; }
+.board-status a, .board-status button { pointer-events: auto; }
+.notice-link {
+  display: inline;
+  min-height: 0;
+  padding: 0 .18rem;
+  border: 0;
+  border-radius: .3rem;
+  background: transparent;
+  color: #ffe2a8;
+  font: 600 inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.notice-link:not(:disabled):hover { filter: none; color: #fff4d4; }
 .board-status > :not([hidden]) {
   width: fit-content;
   background: #111512dd;
@@ -252,7 +265,7 @@ input[type="range"]::-moz-range-thumb {
 .readout output { color: var(--fg); font-variant-numeric: tabular-nums; font-weight: 600; margin-left: .2rem; }
 #floor { border-radius: 999px; color: #241a08; background: #ffcd73; border-color: #e4b663; white-space: nowrap; padding-inline: .95rem; }
 #floor:disabled { background: #2c3129; color: var(--muted); border-color: var(--edge); opacity: 1; }
-#menu-button, #reset, #count {
+#menu-button, #quick-mode, #reset, #count {
   background: var(--glass);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -260,6 +273,7 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 999px;
   box-shadow: 0 4px 16px #00000044;
 }
+#quick-mode { border-color: #7c684499; color: #f6e4bc; }
 #reset { border-color: #9e7940aa; color: #ffe2a8; }
 .readout label { white-space: nowrap; }
 #filter-angle { flex: 1; min-width: 0; max-width: 11.5rem; }
@@ -331,9 +345,10 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   color: rgba(215, 224, 214, .56);
 }
 
-.waterfall :is(.tray-only, #count, #hint, #floor) { display: none; }
+.waterfall :is(.tray-only, .waterfall-hide, #count, #hint, #floor) { display: none; }
 .stack-game :is(.stack-hide, .tray-only, #count, #hint, #floor, #waterfall-mode) { display: none; }
-#stack-stats:not([hidden]) { display: flex; gap: .85rem; }
+#stack-stats:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem .85rem; }
 #stack-stats output { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+#stack-stats.celebrate { border-color: #ffcd73; box-shadow: 0 0 18px #ffcd7344; }
 #stack-help { max-width: min(24rem, 100%); }
 .waterfall .readout { width: min(23rem, calc(100% - 1.2rem)); margin-inline: auto; }

@@ -41,8 +41,10 @@
       const l1 = Math.max(0, p + q);
       const l2 = Math.max(0, p - q);
       if (l1 <= 1e-4) continue;
-      thrust[s] = l1;
-      thrustSum += l1;
+      // Undo the 1/r optical stress scaling to recover true physical contact force F carried by disc s.
+      const physThrust = l1 * (disks[s].radius || 1);
+      thrust[s] = physThrust;
+      thrustSum += physThrust;
       loadedCount++;
       anisotropy[s] = (l1 - l2) / (l1 + l2 + 1e-6);
       const phi = .5 * Math.atan2(2 * sxy, sxx - syy);

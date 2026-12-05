@@ -86,3 +86,21 @@ test('Dr. Bibber central arch gate holds a suspended catenary arch and Keystone 
   assert.ok(ks.criticalCount >= 3, 'suspended arch should have critical keystones, got ' + ks.criticalCount);
   assert.ok(ks.peakScore >= .65, 'peak keystone criticality should be strong, got ' + ks.peakScore);
 });
+
+test('Keystone operator uses physical force so large arch stones outrank tiny filler discs', () => {
+  const scope = vm.createContext({ forceModel: require('../dist/physics-geometry.js') });
+  for (const name of ['circle-solver', 'circle-experiment']) {
+    vm.runInContext(fs.readFileSync(require.resolve('../dist/' + name + '.js'), 'utf8'), scope);
+  }
+  const { top, right, target, opening, smallRadius } = scope.forceModel.topArchLayout;
+  const tray = scope.forceCircleExperiment.createCircleExperiment({
+    trayTop: top, bulkRight: right, target, topPusher: true, topArch: true
+  });
+  for (let s = 0; s < Math.round(scope.forceModel.archPressSeconds / scope.forceModel.timeStep); s++) tray.step(0, false);
+  tray.releaseFloor(...scope.forceModel.centeredOpening(right, opening));
+  for (let s = 0; s < 480; s++) tray.step(0, s === 479);
+  const ks = computeKeystones(tray);
+  assert.ok(ks.peakSlot >= 0);
+  assert.ok(tray.disks[ks.peakSlot].radius > smallRadius * 3,
+    'peak keystone in mixed-size top arch should be a large masonry arch stone, got r=' + tray.disks[ks.peakSlot].radius);
+});

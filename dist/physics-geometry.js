@@ -14,12 +14,31 @@
     return [left + inset, right - inset];
   }
 
+  function stackPlacementY(disks, x, y, r, right, top, getX, getY) {
+    const left = geometry.chamber.left;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !(r > 0)) return null;
+    if (x - r < left || x + r > right) return null;
+    let surface = Infinity;
+    for (let k = 0; k < disks.length; k++) {
+      const disk = disks[k];
+      if (disk.hidden) continue;
+      const reach = r + disk.radius + r * .035;
+      const dx = x - (getX ? getX(disk) : (disk.position || disk.body.getPosition()).x);
+      if (Math.abs(dx) >= reach) continue;
+      const dy = getY ? getY(disk) : (disk.position || disk.body.getPosition()).y;
+      surface = Math.min(surface, dy - Math.sqrt(reach * reach - dx * dx));
+    }
+    if (!Number.isFinite(surface) || surface - r < top || y >= surface + r) return null;
+    return surface;
+  }
+
   const stackLayout = { top: -2, right: 11.33, target: 22, opening: .56 };
   const topArchLayout = { ...stackLayout, right: stackLayout.right - .46, target: 257, smallRadius: .15 };
   const archPressSeconds = 3.2;
   const geometry = {
     width: 12, height: 10.35, chamber: { left: .67, right: 11.33, floor: 9.55 },
-    timeStep: 1 / 120, pistonHalfWidth: .23, defaultPressure: 45, defaultFriction: 0, maxDiscs: 1040, archOpening, centeredOpening,
+    timeStep: 1 / 120, pistonHalfWidth: .23, defaultPressure: 45, defaultFriction: 0, maxDiscs: 1040,
+    archOpening, centeredOpening, stackPlacementY,
     stackLayout, topArchLayout, archPressSeconds
   };
   if (typeof module === 'object') module.exports = geometry;

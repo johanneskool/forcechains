@@ -89,8 +89,14 @@ test('a recycled stack disc keeps its size and can settle above the starting hei
   tray.removeMany([taken]);
   step(tray, 80);
   assert.equal(tray.placeOnStack(1.6, 8, taken.radius), null);
+  const face = tray.piston.getPosition().x - scope.forceModel.pistonHalfWidth;
+  const previewY = scope.forceModel.stackPlacementY(
+    tray.disks, 1.6, scope.forceModel.stackLayout.top, taken.radius, face, scope.forceModel.stackLayout.top
+  );
+  assert.ok(Number.isFinite(previewY) && previewY < startingHeight + taken.radius);
   const placed = tray.placeOnStack(1.6, scope.forceModel.stackLayout.top, taken.radius);
   assert.ok(placed);
+  assert.ok(Math.abs(placed.body.getPosition().y - previewY) < 1e-9);
   assert.equal(placed.radius, taken.radius);
   assert.equal(placed.body.getLinearVelocity().lengthSquared(), 0);
   assert.ok(top(placed) < startingHeight);
@@ -177,7 +183,10 @@ test('audio synthesizer defaults on, unlocks cleanly, and synthesizes modal clin
   }, x => (x - 6) / 6);
   audio.shutter();
   audio.lift(.1);
-  assert.ok(oscCount >= before + 16);
+  audio.chime(false);
+  audio.chime(true);
+  audio.collapse();
+  assert.ok(oscCount >= before + 22);
   assert.equal(audio.setEnabled(false), false);
 
   startsSuspended = true;
