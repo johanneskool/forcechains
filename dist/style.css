@@ -461,13 +461,46 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 .stack-game #levels-button .lvl-pip.earned.pip-2 { background: radial-gradient(circle at 35% 30%, #f5f9fc, #8fa3b0); border-color: #d4dfe6; box-shadow: 0 0 5px #d4dfe666; }
 .stack-game #levels-button .lvl-pip.earned.pip-3 { background: radial-gradient(circle at 35% 30%, #fff0a8, #d99d26); border-color: #ffd264; box-shadow: 0 0 7px #ffd26488; }
 .stack-game #levels-button .lvl-caret { opacity: .62; font-size: .72rem; flex-shrink: 0; }
-.stack-game #undo-button { order: 2; color: #c7d4cb; flex-shrink: 0; }
-.stack-game #undo-button:disabled { opacity: .32; }
-.stack-game #reset { order: 3; color: #e8d3a4; flex-shrink: 0; }
-.stack-game #menu-button { order: 4; flex-shrink: 0; }
-.stack-game #fullscreen-button { order: 5; flex-shrink: 0; min-width: 42px; padding-inline: .45rem; font-size: 1rem; }
-.stack-game #quick-mode { order: 6; margin-left: 0; flex-shrink: 0; color: #c4ccc2; }
-.stack-game #quick-mode:hover { color: var(--fg); }
+/* Hot-path Undo & Restart docked in lower-right thumb/cursor reach, unmistakably distinct from Optics. */
+.stack-game #undo-button,
+.stack-game #reset {
+  position: fixed;
+  bottom: max(.75rem, env(safe-area-inset-bottom));
+  z-index: 7;
+  min-height: 44px;
+  padding: .44rem .88rem;
+  font-size: .82rem;
+  font-weight: 700;
+  transition: opacity .18s ease, transform .15s ease;
+}
+.stack-game #reset {
+  right: max(.75rem, env(safe-area-inset-right));
+  background: linear-gradient(180deg, #3c2f18ea 0%, #261d0eea 100%);
+  border-color: #d6a952bb;
+  color: #ffebc0;
+  box-shadow: inset 0 1px 0 #ffe6a828, 0 6px 18px #00000066;
+}
+.stack-game #reset:hover {
+  background: linear-gradient(180deg, #4b3a1ef0 0%, #312512f0 100%);
+  border-color: #f0c975;
+  color: #fff6de;
+}
+.stack-game #undo-button {
+  right: max(6.45rem, calc(env(safe-area-inset-right) + 5.75rem));
+  color: #d7e2da;
+}
+.stack-game #undo-button:disabled { opacity: .34; }
+.stack-game:has(#stack-action:not([hidden])) :is(#undo-button, #reset) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Quiet, low-priority utility switches in the upper-right corner */
+.stack-game #menu-button { order: 4; flex-shrink: 0; opacity: .76; }
+.stack-game #menu-button:hover { opacity: 1; }
+.stack-game #fullscreen-button { order: 5; flex-shrink: 0; min-width: 40px; padding-inline: .42rem; font-size: .95rem; opacity: .76; }
+.stack-game #fullscreen-button:hover { opacity: 1; }
+.stack-game #quick-mode { order: 6; margin-left: 0; flex-shrink: 0; color: #b8c2b7; opacity: .82; }
+.stack-game #quick-mode:hover { opacity: 1; color: var(--fg); }
 
 .stack-game .board-status {
   top: max(.5rem, env(safe-area-inset-top));
@@ -598,12 +631,14 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   .stack-game #fullscreen-button { display: none; }
   .stack-game .board-status { top: calc(max(.5rem, env(safe-area-inset-top)) + 2.95rem); }
   .stack-game #stack-stats:not([hidden]) { font-size: .73rem; padding: .14rem .58rem; gap: .16rem .55rem; }
-  .stack-game #stack-help { font-size: .74rem; }
+  .stack-game #stack-help { font-size: .72rem; bottom: max(3.6rem, calc(env(safe-area-inset-bottom) + 3.2rem)); }
+  .stack-game #undo-button, .stack-game #reset { bottom: max(.55rem, env(safe-area-inset-bottom)); padding: .38rem .72rem; font-size: .78rem; }
+  .stack-game #undo-button { right: max(5.6rem, calc(env(safe-area-inset-right) + 5.2rem)); }
   .stack-action { bottom: max(.6rem, env(safe-area-inset-bottom)); padding: .35rem .42rem; gap: .34rem; }
   .stack-action button { min-height: 44px; padding: .38rem .72rem; font-size: .8rem; }
   .toolbar button, .gesture-controls button { min-height: 44px; }
   .tempo input, .controls input { min-height: 44px; }
-  .telemetry-banner { bottom: max(3.6rem, calc(env(safe-area-inset-bottom) + 3.2rem)); }
+  .telemetry-banner { bottom: max(6.4rem, calc(env(safe-area-inset-bottom) + 6rem)); }
 }
 .levels-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; padding-bottom: .55rem; border-bottom: 1px solid var(--edge); }
 .levels-header h2 { margin: 0; font-size: 1rem; font-weight: 700; }

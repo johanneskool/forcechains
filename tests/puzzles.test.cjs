@@ -92,10 +92,12 @@ test('removing a resting arch stone with lower ID than all its neighbors immedia
   assert.ok(exp.disks.length < beforeCount - 5, 'removing right springer must collapse the arch');
 });
 
-test('stackPlacementY allows dropping onto the bare floor or open bottom when no disc is underneath', () => {
+test('stackPlacementY allows bare floor placement and open side-pocket placement under overhangs', () => {
   const { stackPlacementY, chamber } = scope.forceModel;
   const r = .7284;
-  const y = stackPlacementY([], chamber.left + r + .2, 1.0, r, 10.87, -2.2);
-  assert.ok(Number.isFinite(y), 'bare floor placement should return a valid surface y');
-  assert.ok(Math.abs(y - (chamber.floor - r * 1.035)) < 1e-6);
+  const floorY = stackPlacementY([], chamber.left + r + .2, 1.0, r, 10.87, -2.2);
+  assert.ok(Math.abs(floorY - (chamber.floor - r * 1.035)) < 1e-6, 'bare floor placement should snap cleanly to floor');
+  const overhang = [{ radius: r, position: { x: chamber.left + r + .2, y: 3.0 } }];
+  const pocketY = stackPlacementY(overhang, chamber.left + r + .2, 6.5, r, 10.87, -2.2);
+  assert.equal(pocketY, 6.5, 'open space beneath an overhang should allow direct placement');
 });
