@@ -82,7 +82,7 @@ const stackBudget = document.querySelector('#stack-budget');
 const stackHeight = document.querySelector('#stack-height');
 const stackRadii = [];
 let stackRound, stackPlacing = false, stackScorePending = false;
-const stackInstructions = 'Tap a dark disc to take it. Tap above the pile to put it back.';
+const stackInstructions = 'Tap a disc to take it. Tap above the pile to place it.';
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
 let archJamTick = null, archOpenAfter = 0, archTimer;
@@ -234,7 +234,7 @@ function placeStackDisc(point) {
 
 function updateSelectionButton() {
   deleteSelectedButton.hidden = selectedDiscs.size === 0;
-  deleteSelectedButton.textContent = `Delete selected (${selectedDiscs.size})`;
+  deleteSelectedButton.textContent = `Remove selected (${selectedDiscs.size})`;
 }
 
 function pruneSelection() {
@@ -982,8 +982,8 @@ function drawKeystones(now) {
     lastKeystoneAt = now;
     if (!pathsEnabled) {
       const caption = keystoneSnapshot.criticalCount
-        ? `Keystones · ${keystoneSnapshot.criticalCount} critical (crimson + thrust axis) · cyan safe to pull · peak κ=${keystoneSnapshot.peakScore.toFixed(2)}`
-        : 'Keystones · no critical load bridges detected';
+        ? 'Red rings mark likely supports. Cyan dots mark discs ranked less critical.'
+        : 'No key supports detected.';
       if (pathCaption.textContent !== caption) pathCaption.textContent = caption;
     }
   }
@@ -1243,7 +1243,7 @@ function removeDiscs(disks, lift = 0) {
     stackHelp.textContent = stackInstructions;
   } else if (!experiment.floorClosed) {
     archPulled += disks.length;
-    notice.textContent = `Arch game · ${archPulled} pulled`;
+    notice.textContent = `${archPulled} ${archPulled === 1 ? 'disc' : 'discs'} removed`;
     notice.hidden = false;
   }
   vibrate(10);
@@ -1561,8 +1561,8 @@ function releaseFloor(useArchGate = false) {
   floorButton.textContent = archGate ? 'Arch gate open' : 'Floor open';
   archPulled = 0;
   notice.textContent = archGate
-    ? 'Arch locked · pull dark unloaded discs — avoid the glowing keystones!'
-    : 'Floor open · pull dark unloaded discs without collapsing the arch';
+    ? 'The gate is open. Try removing a disc.'
+    : 'The floor is open.';
   notice.hidden = false;
   framesLeft = Math.max(framesLeft, 850);
   requestFrame();
@@ -1641,7 +1641,7 @@ function startArchDemo(axis) {
   controlsMenu.hidePopover?.();
   if (axis === 'x') setPressure(100);
   else directVise = true;
-  notice.textContent = axis === 'y' ? 'Pressing from above…' : 'Pressing from the side…';
+  notice.textContent = axis === 'y' ? 'The top press is moving down.' : 'The side press is moving in.';
   notice.hidden = false;
   const seconds = forceModel.archPressSeconds;
   const clampTicks = Math.round(seconds / (experiment.timeStep || physicsTimeStep));

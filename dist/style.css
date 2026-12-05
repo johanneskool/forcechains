@@ -49,10 +49,8 @@ main, .experiment { height: 100dvh; }
   padding: .85rem;
   border: 1px solid var(--glass-border);
   border-radius: .95rem;
-  background: #131814d6;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 18px 44px #00000070;
+  background: #171d19;
+  box-shadow: 0 10px 24px #00000055;
   color: var(--fg);
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
@@ -79,6 +77,8 @@ main, .experiment { height: 100dvh; }
 
 .toolbar, .readout { display: flex; justify-content: space-between; align-items: center; gap: .45rem; }
 .toolbar { padding: 0 0 .65rem; flex-wrap: wrap; justify-content: flex-start; gap: .38rem; }
+.demo-controls { align-items: baseline; margin-bottom: .6rem; border-bottom: 1px solid var(--edge); }
+.demo-controls .row-label { flex-basis: 100%; }
 .toolbar button { padding-inline: .58rem; min-height: 38px; font-size: .84rem; }
 .controls-row {
   display: flex;

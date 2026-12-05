@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Explore how force chains shift as you lift or push discs.">
-  <meta property="og:title" content="Force Chains · Interactive Polariscope">
-  <meta property="og:description" content="Drag polycarbonate discs, squeeze the tray, and watch hidden force chains light up.">
+  <meta name="description" content="A simulation of how discs share a load. Drag the press to change the pattern.">
+  <meta property="og:title" content="Force Chains">
+  <meta property="og:description" content="A simulation of how discs share a load. Drag the press to change the pattern.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://forcechains.jkool.dev/">
-  <meta property="og:image" content="https://forcechains.jkool.dev/force-chains-preview.png">
+  <meta property="og:image" content="https://forcechains.jkool.dev/force-chains-share.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Force Chains. A simulated arch of transparent discs lights up with rainbow stress patterns above an open gate.">
+  <meta property="og:image:alt" content="A simulated pile of 257 discs under a top press. Bright bands show stress in the discs above an open gate.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://forcechains.jkool.dev/force-chains-preview.png">
-  <meta name="twitter:image:alt" content="Force Chains. A simulated arch of transparent discs lights up with rainbow stress patterns above an open gate.">
-  <meta name="twitter:title" content="Force Chains · Interactive Polariscope">
-  <meta name="twitter:description" content="Drag polycarbonate discs, squeeze the tray, and watch hidden force chains light up.">
+  <meta name="twitter:image" content="https://forcechains.jkool.dev/force-chains-share.png">
+  <meta name="twitter:image:alt" content="A simulated pile of 257 discs under a top press. Bright bands show stress in the discs above an open gate.">
+  <meta name="twitter:title" content="Force Chains">
+  <meta name="twitter:description" content="A simulation of how discs share a load. Drag the press to change the pattern.">
   <meta name="theme-color" content="#111312">
   <link rel="canonical" href="https://forcechains.jkool.dev/">
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32">
@@ -39,7 +39,7 @@
 <body>
   <main>
     <section class="experiment" aria-label="Force Chains simulator">
-      <canvas id="board" tabindex="0" aria-label="Disc tray. Tap discs to select them. Use the arrow keys and Enter to lift a disc." aria-describedby="hint"></canvas>
+      <canvas id="board" tabindex="0" aria-label="Disc tray. Tap discs to select them. Use the arrow keys to choose a disc and Enter to remove it." aria-describedby="hint"></canvas>
       <canvas id="optical-layer" aria-hidden="true"></canvas>
       <header class="top-tools">
         <button id="menu-button" type="button" popovertarget="controls-menu">Controls</button>
@@ -52,33 +52,36 @@
         <p id="notice" role="status" hidden></p>
         <p id="stack-stats" hidden><span>In hand <output id="stack-budget">0</output></span><span>Best height <output id="stack-height">+0.0</output></span></p>
         <p id="stack-help" role="status" hidden></p>
-        <button id="delete-selected" type="button" hidden>Delete selected</button>
+        <button id="delete-selected" type="button" hidden>Remove selected</button>
       </div>
-      <p id="hint">Tap to select · Drag to move · Hold to remove</p>
+      <p id="hint">Drag a disc or the press.</p>
       <div class="readout">
         <label for="filter-angle">Filter angle <output id="angle-value" for="filter-angle">90°</output></label>
         <input id="filter-angle" type="range" min="0" max="90" value="90">
         <button id="floor" type="button">Open floor</button>
       </div>
       <aside id="controls-menu" popover aria-label="Simulator controls">
-      <div class="toolbar">
+      <div class="toolbar" role="group" aria-label="View and sound">
         <button id="lens" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Polarized view</button>
         <button id="paths" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Force paths</button>
         <button id="keystones" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
         <button id="sound" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
+      </div>
+      <div class="toolbar demo-controls" role="group" aria-label="Demos">
+        <span class="row-label">Demos</span>
         <button id="stack-mode" type="button">Stack game</button>
-        <button id="arch" type="button" class="tray-only">Arch demo</button>
+        <button id="arch" type="button" class="tray-only">Side-push arch</button>
         <button id="top-arch" type="button" class="tray-only">Top-push arch</button>
         <button id="waterfall-mode" type="button">Waterfall</button>
       </div>
       <div class="controls-row tray-only">
-        <span class="row-label">Touch</span>
+        <span class="row-label">Drag action</span>
         <div class="gesture-controls" role="group" aria-label="Disc controls">
           <button id="push" aria-pressed="true" type="button">Drag</button>
           <button id="lift" aria-pressed="false" type="button">Lift</button>
         </div>
-        <span class="row-label row-spacer">Grains</span>
-        <div class="gesture-controls" role="group" aria-label="Grain size mix">
+        <span class="row-label row-spacer">Disc sizes</span>
+        <div class="gesture-controls" role="group" aria-label="Disc size mix">
           <button id="grain-mixed" aria-pressed="true" type="button">Mixed</button>
           <button id="grain-uniform" aria-pressed="false" type="button">Uniform</button>
         </div>
@@ -86,12 +89,12 @@
       <div class="controls-row">
         <span class="row-label">Polariscope</span>
         <div class="gesture-controls row-spacer" role="group" aria-label="Polariscope optics">
-          <button id="optics-circular" aria-pressed="true" type="button">Circular (λ/4)</button>
+          <button id="optics-circular" aria-pressed="true" type="button">Circular</button>
           <button id="optics-plane" aria-pressed="false" type="button">Plane</button>
         </div>
       </div>
       <div class="controls-row stack-hide">
-        <span class="row-label">Scale</span>
+        <span class="row-label">Disc count</span>
         <div class="gesture-controls row-spacer scale-presets" role="group" aria-label="Disc count presets">
           <button type="button" data-discs="200">200</button>
           <button type="button" data-discs="800">800</button>
@@ -118,17 +121,19 @@
         <label for="tempo">Speed <output id="tempo-value" for="tempo">1×</output></label>
         <input id="tempo" type="range" min="0.25" max="2" step="0.25" value="1">
       </div>
-    <details class="tray-only">
-      <summary>How it works</summary>
-      <p>Drag a disc to move or spin it, or hold still until the orange ring fills to pull it out. Drag the pusher to hold it in position, or double-tap its handle for full pressure or release. Switching the pusher resets the tray.</p>
-      <p>Polycarbonate discs sit between rubber-lined edges and a glass back. Glass backing contact adjusts the drag from the back plate.</p>
-      <p>Stress-induced photoelastic birefringence in polycarbonate rotates polarized light in proportion to shear stress. Circular (λ/4) mode removes dark orientation crosses so dark discs are genuinely unloaded and safe to pull in an arch.</p>
-      <div class="info-links">
-        <a id="disc-mode" href="?discs=1000">1,000 discs</a>
-        <a href="diagnostics.html">Performance diagnostics</a>
-      </div>
-      <p class="build-stamp" id="build-stamp">Build · local dev</p>
-    </details>
+      <details>
+        <summary>About the simulation</summary>
+        <p class="tray-only">Tap to select discs. Hold a disc or drag it up in Lift mode to remove it. Double-tap the press handle to apply or release full pressure. Switching presses resets the tray.</p>
+        <p>The colors show how unevenly each disc is stressed. Turning the filter changes what you see while the forces stay the same. A dark disc can still carry load.</p>
+        <p>The model treats discs as rigid in 2D and estimates the optical pattern from forces at their edges. Glass backing contact adjusts drag against the back plate.</p>
+        <div class="info-links">
+          <a class="tray-only" id="disc-mode" href="?discs=1000">1,000 discs</a>
+          <a href="https://github.com/johanneskool/forcechains">Source code</a>
+          <a href="https://www.youtube.com/watch?v=FaxbxdI64UM">Steve Mould’s experiment</a>
+          <a href="diagnostics.html">Performance diagnostics</a>
+        </div>
+        <p class="build-stamp" id="build-stamp">Build · local dev</p>
+      </details>
       </aside>
     </section>
   </main>
