@@ -741,14 +741,41 @@ function showStackAction(kind) {
         requestFrame();
       }));
     }
-    const shareBtn = makeBtn('Challenge', 'action-secondary', () => {
+    const shareBtn = makeBtn('Share Arch', 'action-secondary', async () => {
       const scoreVal = currentPuzzle.goal.type === 'height'
         ? Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter)
+        : currentPuzzle.goal.type === 'span'
+        ? (puzzleRecords[currentPuzzle.id] || 0)
         : stackRound.removed;
-      const text = buildShareArtifact(currentPuzzle, tier, scoreVal, stackRound.removed + stackRound.placed);
-      navigator.clipboard?.writeText(text).then(() => {
+      const shareText = buildShareArtifact(currentPuzzle, tier, scoreVal, stackRound.removed + stackRound.placed);
+      const urlMatch = shareText.match(/https?:\/\/\S+/);
+      const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)} stones`
+        : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
+        : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} pulls`
+        : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
+        : `${Math.round(stackRound.removed + stackRound.placed)} moves`;
+      if (typeof forceShareCard !== 'undefined') {
+        try {
+          const res = await forceShareCard.shareOrDownloadArch({
+            boardCanvas: board,
+            opticalCanvas: opticalLayer,
+            title: currentPuzzle.title,
+            medalName: puzzleCatalog?.MEDAL_NAMES[tier] || 'Bronze',
+            medalKey: puzzleCatalog?.MEDAL_KEYS[tier] || 'bronze',
+            scoreLabel,
+            rankLabel: gr?.clears >= 5 ? (gr.worldBest !== undefined && scoreVal >= gr.worldBest ? 'World Record' : '') : '',
+            streakText: currentPuzzle.id?.startsWith('daily-') && dailyStreak.count > 0 ? `${dailyStreak.count}d streak` : '',
+            shareText,
+            shareUrl: urlMatch ? urlMatch[0] : location.href
+          });
+          shareBtn.textContent = res?.method === 'download' ? 'Saved PNG ✓' : 'Shared ✓';
+          setTimeout(() => { shareBtn.textContent = 'Share Arch'; }, 2000);
+          return;
+        } catch { /* Fall through to text copy. */ }
+      }
+      navigator.clipboard?.writeText(shareText).then(() => {
         shareBtn.textContent = 'Copied ✓';
-        setTimeout(() => { shareBtn.textContent = 'Challenge'; }, 1800);
+        setTimeout(() => { shareBtn.textContent = 'Share Arch'; }, 1800);
       }).catch(() => {
         stackHelp.textContent = 'Challenge link ready in address bar.';
       });
@@ -761,7 +788,6 @@ function showStackAction(kind) {
       const keepLabel = nextTarget ? `Go for ${nextTarget.name}` : 'Keep going';
       items.push(makeBtn(keepLabel, 'action-secondary', () => showStackAction(null)));
     }
-    items.push(makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.()));
     stackAction.replaceChildren(...items);
   }
 }
@@ -813,10 +839,10 @@ function renderLevelsTree() {
     col.append(h);
     ids.forEach((id, i) => {
       if (i > 0) {
-        const arrow = document.createElement('div');
-        arrow.className = 'tree-connector';
-        arrow.textContent = '↓';
-        col.append(arrow);
+        const stem = document.createElement('div');
+        stem.className = 'tree-connector';
+        stem.setAttribute('aria-hidden', 'true');
+        col.append(stem);
       }
       col.append(makeNode(id));
     });
