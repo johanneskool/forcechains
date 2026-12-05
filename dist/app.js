@@ -194,13 +194,18 @@ function encodeFriendGhost(level, score, sil) {
   const payload = JSON.stringify({ l: level.id, v: Number(score.toFixed(2)), s: sil });
   return btoa(payload).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+function formatSpanHuman(level, val) {
+  const ref = level?.id === 'wedge' ? 4.4 : 5.2;
+  const pct = Math.max(0, Math.round((Number(val) / ref) * 100));
+  return level?.id === 'wedge' ? `${pct}% overhang` : `${pct}% span`;
+}
 function buildShareArtifact(level, tier, score, moves) {
   const emojis = ['', '🥉', '🥈', '🥇'];
   const pipBar = [1, 2, 3].map(t => (tier >= t ? emojis[t] : '▫️')).join('');
-  const scoreStr = level.goal.type === 'height' ? `+${Number(score).toFixed(1)} discs`
-    : level.goal.type === 'excavate' ? `${Math.round(score)} carved (0 drops)`
+  const scoreStr = level.goal.type === 'height' ? `+${Number(score).toFixed(1)} stones`
+    : level.goal.type === 'excavate' ? `${Math.round(score)} removed (0 drops)`
     : level.goal.type === 'unclog' ? `unclogged in ${Math.round(score)} ${Math.round(score) === 1 ? 'pull' : 'pulls'}`
-    : level.goal.type === 'span' ? `${Number(score).toFixed(1)}u clear span`
+    : level.goal.type === 'span' ? formatSpanHuman(level, score)
     : `${Math.round(moves)} moves`;
   const url = new URL(isPuzzlesHost ? PUZZLES_ORIGIN + '/' : location.href);
   url.searchParams.delete('stack');
@@ -244,7 +249,10 @@ function formatGlobalScore(lv, val) {
   if (lv.goal.type === 'height') return `+${Number(val).toFixed(1)}`;
   if (lv.goal.type === 'excavate') return `${Math.round(val)}`;
   if (lv.goal.type === 'unclog') return `${Math.round(val)}p`;
-  if (lv.goal.type === 'span') return `${Number(val).toFixed(1)}u`;
+  if (lv.goal.type === 'span') {
+    const ref = lv.id === 'wedge' ? 4.4 : 5.2;
+    return `${Math.round((Number(val) / ref) * 100)}%`;
+  }
   return `${Math.round(val)}m`;
 }
 function checkWorldRecord(level, score) {
@@ -1449,10 +1457,11 @@ function resetStackRound() {
           stackMedalSweep = { tier, start: performance.now() };
           const name = puzzleCatalog.MEDAL_NAMES[tier];
           const next = puzzleCatalog.nextMedalTarget(currentPuzzle, tier);
+          const spanLabel = formatSpanHuman(currentPuzzle, span);
           stackHelp.textContent = isWr
-            ? `★ New World Record! ${span.toFixed(1)}u span (${name})`
-            : next ? `${name} banked (${span.toFixed(1)}u) — push for ${next.name} (${next.value.toFixed(1)}u)!`
-            : `${name} mastered (${span.toFixed(1)}u span)!`;
+            ? `★ New World Record · ${spanLabel} (${name})`
+            : next ? `${name} banked (${spanLabel}) — push for ${next.name} (${formatSpanHuman(currentPuzzle, next.value)})`
+            : `${name} mastered (${spanLabel})`;
           showStackAction('medal');
           telemetry?.track('medal', {
             level: id,
@@ -1466,7 +1475,8 @@ function resetStackRound() {
           });
         } else if (isRecord || isWr) {
           audio?.chime?.(isWr ? 4 : 3);
-          stackHelp.textContent = isWr ? `★ New World Record! ${span.toFixed(1)}u span` : `New record! ${span.toFixed(1)}u span`;
+          const spanLabel = formatSpanHuman(currentPuzzle, span);
+          stackHelp.textContent = isWr ? `★ New World Record · ${spanLabel}` : `Personal best · ${spanLabel}`;
           telemetry?.track('record', {
             level: id,
             attempt: puzzleAttemptCount.get(id) || 1,
@@ -1480,7 +1490,11 @@ function resetStackRound() {
         requestFrame(true);
       }
     });
-    stackHelp.textContent = '';
+    stackHelp.textContent = currentPuzzle.id === 'roman'
+      ? 'Remove the brass centering blocks beneath the arch.'
+      : currentPuzzle.id === 'wedge'
+      ? 'Slide the soft wedge beneath the slab to extend the overhang.'
+      : 'Slide supports outward — place brass weights on the ends to relieve notch stress.';
     syncUndoButton();
   }
   stackFirstMoveSent = false;
@@ -2619,7 +2633,8 @@ function render(now) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, board.width, board.height);
     if (renderGpuOptics?.renderContinuum) {
-      renderGpuOptics.renderContinuum(ctx, continuumSession.world, filters, scaleX, scale, offsetX, offsetY, 1, cScene);
+      const cGain = (currentPuzzle?.id === 'roman' || currentPuzzle?.id === 'wedge') ? 1.65 : 1;
+      renderGpuOptics.renderContinuum(ctx, continuumSession.world, filters, scaleX, scale, offsetX, offsetY, cGain, cScene);
     }
     continuumSession.drawOverlay(ctx, scaleX, scale, offsetX, offsetY, currentPuzzle?.goal);
     requestFrame(true);
@@ -2947,21 +2962,23 @@ function paintBoard(now, holdProgress) {
       ctx.fillStyle = 'rgba(148, 182, 174, 0.54)';
       ctx.fillText('0', chamber.left + 13 * css, baseY);
     }
-    const maxSteps = Math.floor((stackRound.start - (trayTop + .45)) / (stackRound.diameter * .5));
-    for (let s = 1; s <= maxSteps; s++) {
-      const discsUp = s * .5;
-      const yTick = stackRound.start - discsUp * stackRound.diameter;
-      const major = (s & 1) === 0;
-      const reached = stackRound.best <= yTick + .02;
-      const tickW = (major ? 9 : 4.5) * css;
-      ctx.strokeStyle = reached ? 'rgba(255, 219, 145, 0.56)' : 'rgba(138, 174, 166, 0.34)';
-      ctx.beginPath();
-      ctx.moveTo(chamber.left, yTick);
-      ctx.lineTo(chamber.left + tickW, yTick);
-      ctx.stroke();
-      if (major) {
-        ctx.fillStyle = reached ? 'rgba(255, 219, 145, 0.76)' : 'rgba(148, 182, 174, 0.48)';
-        ctx.fillText(`+${Math.round(discsUp)}`, chamber.left + tickW + 4 * css, yTick);
+    if (currentPuzzle?.goal.type === 'height') {
+      const maxSteps = Math.floor((stackRound.start - (trayTop + .45)) / (stackRound.diameter * .5));
+      for (let s = 1; s <= maxSteps; s++) {
+        const discsUp = s * .5;
+        const yTick = stackRound.start - discsUp * stackRound.diameter;
+        const major = (s & 1) === 0;
+        const reached = stackRound.best <= yTick + .02;
+        const tickW = (major ? 9 : 4.5) * css;
+        ctx.strokeStyle = reached ? 'rgba(255, 219, 145, 0.56)' : 'rgba(138, 174, 166, 0.34)';
+        ctx.beginPath();
+        ctx.moveTo(chamber.left, yTick);
+        ctx.lineTo(chamber.left + tickW, yTick);
+        ctx.stroke();
+        if (major) {
+          ctx.fillStyle = reached ? 'rgba(255, 219, 145, 0.76)' : 'rgba(148, 182, 174, 0.48)';
+          ctx.fillText(`+${Math.round(discsUp)}`, chamber.left + tickW + 4 * css, yTick);
+        }
       }
     }
     // Etched in-world next-medal target line for Height puzzles (1 clean line at a time!).

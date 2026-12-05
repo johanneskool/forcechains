@@ -369,21 +369,23 @@
       ctx.setTransform(sx, 0, 0, sy, ox, oy);
       // Etched overhang Bronze / Silver / Gold markers projecting right of cliffEdge!
       if (goal) {
-        ctx.font = '600 0.22px system-ui, sans-serif';
+        ctx.font = '600 0.20px "IBM Plex Mono", ui-monospace, monospace';
         ctx.textAlign = 'center';
-        for (const [val, col, lbl] of [[goal.bronze, 'rgba(205,138,78,.72)', 'B'], [goal.silver, 'rgba(195,212,224,.78)', 'S'], [goal.gold, 'rgba(246,204,104,.9)', 'G']]) {
+        const markerY = cliffY + 1.05;
+        for (const [val, col, lbl] of [[goal.bronze, 'rgba(205,138,78,.78)', 'B'], [goal.silver, 'rgba(195,212,224,.82)', 'S'], [goal.gold, 'rgba(246,204,104,.94)', 'G']]) {
           const tx = cliffEdge + val;
           ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 0.035;
-          ctx.beginPath(); ctx.moveTo(tx, cliffY - 0.16); ctx.lineTo(tx, cliffY + 0.22); ctx.stroke();
-          ctx.fillText(lbl, tx, cliffY + 0.44);
+          ctx.beginPath(); ctx.moveTo(tx, markerY - 0.14); ctx.lineTo(tx, markerY + 0.14); ctx.stroke();
+          ctx.fillText(lbl, tx, markerY + 0.36);
         }
       }
-      // Overhang caliper readout
+      // Overhang caliper readout (% of slab length)
       const oh = overhang();
-      ctx.fillStyle = 'rgba(245, 224, 172, 0.88)';
-      ctx.font = '600 0.28px system-ui, sans-serif';
+      const ohPct = Math.max(0, Math.round((oh / 4.4) * 100));
+      ctx.fillStyle = 'rgba(245, 224, 172, 0.92)';
+      ctx.font = '600 0.25px "IBM Plex Mono", ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`+${oh.toFixed(1)}u`, cliffEdge + oh * 0.5, cliffY + 0.92);
+      ctx.fillText(`${ohPct}% overhang`, cliffEdge + oh * 0.5, cliffY + 1.72);
 
       for (const body of world.bodies) {
         if (body.removed) continue;
@@ -738,10 +740,11 @@
         ctx.beginPath();
         ctx.moveTo(leftEdge, railY + 0.55); ctx.lineTo(rightEdge, railY + 0.55);
         ctx.stroke();
-        ctx.fillStyle = 'rgba(245, 224, 172, 0.88)';
-        ctx.font = '600 0.28px system-ui, sans-serif';
+        const spanPct = Math.max(0, Math.round((span / 5.2) * 100));
+        ctx.fillStyle = 'rgba(245, 224, 172, 0.92)';
+        ctx.font = '600 0.26px "IBM Plex Mono", ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`${span.toFixed(1)}u`, (leftEdge + rightEdge) * 0.5, railY + 0.86);
+        ctx.fillText(`${spanPct}% span`, (leftEdge + rightEdge) * 0.5, railY + 0.86);
       }
 
       // 4. Machined brass sliding support carriages
