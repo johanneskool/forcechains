@@ -25,8 +25,8 @@
       branch: 'root',
       parents: [],
       next: 'hollow',
-      goal: { type: 'height', bronze: .8, silver: 1.4, gold: 1.9 },
-      prompt: 'Drag or tap dark unloaded discs onto the top. +0.8 Bronze · +1.4 Silver · +1.9 Gold.',
+      goal: { type: 'height', bronze: .6, silver: 1.3, gold: 1.8 },
+      prompt: 'Drag or tap dark unloaded discs onto the top. +0.6 Bronze · +1.3 Silver · +1.8 Gold.',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -59,8 +59,8 @@
       branch: 'spans',
       parents: ['vault'],
       next: 'bridges',
-      goal: { type: 'height', bronze: .8, silver: 1.4, gold: 1.9 },
-      prompt: 'Wide left buttress, tight right perch. +0.8 Bronze · +1.4 Silver · +1.9 Gold.',
+      goal: { type: 'height', bronze: .6, silver: 1.3, gold: 1.8 },
+      prompt: 'Wide left buttress, tight right perch. +0.6 Bronze · +1.3 Silver · +1.8 Gold.',
       layout: { top: -2.6, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;
@@ -76,8 +76,8 @@
       branch: 'spans',
       parents: ['overhang'],
       next: 'boulders',
-      goal: { type: 'height', bronze: .8, silver: 1.2, gold: 1.6 },
-      prompt: 'Two coupled arches share the central pier. +0.8 Bronze · +1.2 Silver · +1.6 Gold.',
+      goal: { type: 'height', bronze: .6, silver: 1.1, gold: 1.5 },
+      prompt: 'Two coupled arches share the central pier. +0.6 Bronze · +1.1 Silver · +1.5 Gold.',
       layout: { top: -2.6, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;
@@ -95,8 +95,8 @@
       branch: 'spans',
       parents: ['bridges'],
       next: 'cathedral',
-      goal: { type: 'height', bronze: .8, silver: 1.3, gold: 1.8 },
-      prompt: 'Small discs are safe; big stones build fast. +0.8 Bronze · +1.3 Silver · +1.8 Gold.',
+      goal: { type: 'height', bronze: .6, silver: 1.2, gold: 1.7 },
+      prompt: 'Small discs are safe; big stones build fast. +0.6 Bronze · +1.2 Silver · +1.7 Gold.',
       layout: { top: -2.6, right: 11.33, radius: .7284, contactRadius: .40, fixedSide: true, scoreDiameter: 1.44 },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46, smallR = .40;
@@ -104,9 +104,9 @@
         api.step(225);
         api.releaseFloor(...centeredOpening(innerR, .56));
         api.settle(500);
-        const inset = smallR + .1, span = innerR - left - 2 * inset;
-        for (let k = 0; k < 10; k++) {
-          api.placeOnTop(left + inset + span * ((k * .618033988749895 + .12) % 1), smallR, 1);
+        // Nestle pebbles cleanly into the saddles between top boulders & along the right haunch.
+        for (const px of [1.15, 2.88, 4.42, 5.86, 7.35, 8.20, 9.05, 9.90]) {
+          api.placeOnTop(px, smallR, 1);
           api.step(25);
         }
       }
@@ -118,8 +118,8 @@
       branch: 'forces',
       parents: ['vault'],
       next: 'tripod',
-      goal: { type: 'height', bronze: .8, silver: 1.5, gold: 2.3 },
-      prompt: 'Move the heavy brass disc off the crown onto an abutment to calm the arch. +0.8 / +1.5 / +2.3.',
+      goal: { type: 'height', bronze: .6, silver: 1.4, gold: 2.2 },
+      prompt: 'Move the heavy brass disc off the crown onto an abutment to calm the arch. +0.6 / +1.4 / +2.2.',
       layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -154,8 +154,8 @@
       branch: 'forces',
       parents: ['ballast'],
       next: 'squeeze',
-      goal: { type: 'height', bronze: .8, silver: 1.5, gold: 2.3 },
-      prompt: 'Zero floor — 3 fixed steel bolts anchor the arch. +0.8 Bronze · +1.5 Silver · +2.3 Gold.',
+      goal: { type: 'height', bronze: .6, silver: 1.4, gold: 2.2 },
+      prompt: 'Zero floor — 3 fixed steel bolts anchor the arch. +0.6 Bronze · +1.4 Silver · +2.2 Gold.',
       layout: { top: -3.0, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 11.33 - .46, span = innerR - left, r = .7284, pinR = .42;
@@ -199,8 +199,8 @@
       branch: 'capstone',
       parents: ['rescue', 'boulders', 'squeeze'],
       next: null,
-      goal: { type: 'height', bronze: 1.0, silver: 1.7, gold: 2.4 },
-      prompt: 'Capstone: twin arches + heavy brass ballast. +1.0 Bronze · +1.7 Silver · +2.4 Gold.',
+      goal: { type: 'height', bronze: .7, silver: 1.5, gold: 2.2 },
+      prompt: 'Capstone: twin arches + heavy brass ballast. +0.7 Bronze · +1.5 Silver · +2.2 Gold.',
       layout: { top: -3.0, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;

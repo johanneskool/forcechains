@@ -496,6 +496,7 @@ function finishStackPlacement(accepted) {
   stackPlacing = false;
   if (accepted) {
     stackHand.shift();
+    if (stackRound) stackRound.placed++;
     stackScorePending = true;
     stackBudget.value = stackHand.length;
     stackHelp.textContent = 'Settling…';
@@ -548,7 +549,7 @@ function updateStackRound() {
     stackRound = {
       start: top, best: top, diameter: diam, initial: count,
       initialTargetLoad: measureRescueTargetLoad() || 100,
-      removed: 0, targetRescued: false, collapsed: false, cleared: false, medal: 0
+      removed: 0, placed: 0, targetRescued: false, collapsed: false, cleared: false, medal: 0
     };
     stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
     updateStackRecordUi();
@@ -602,7 +603,8 @@ function updateStackRound() {
       awardPuzzleMedal(tier || 1);
     }
   }
-  if (stackScorePending && settled) {
+  if (settled && (stackScorePending || (stackRound.placed > 0 && top < stackRound.best - .02))) {
+    const wasPending = stackScorePending;
     stackScorePending = false;
     const delta = (stackRound.start - top) / stackRound.diameter;
     if (top < stackRound.best - .02 && (!currentPuzzle || currentPuzzle.goal.type === 'height')) {
@@ -624,14 +626,16 @@ function updateStackRound() {
         flashStackStats(0);
         requestFrame();
       }
-    } else if (stackRound.medal && currentPuzzle) {
-      const name = puzzleCatalog.MEDAL_NAMES[stackRound.medal];
-      const next = puzzleCatalog.nextMedalTarget(currentPuzzle, stackRound.medal);
-      stackHelp.textContent = next && currentPuzzle.goal.type !== 'rescue'
-        ? `${name} banked — aim for ${next.name} (+${next.value.toFixed(1)}).`
-        : `${name} medal banked — ${currentPuzzle.title} mastered!`;
-    } else {
-      stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
+    } else if (wasPending) {
+      if (stackRound.medal && currentPuzzle) {
+        const name = puzzleCatalog.MEDAL_NAMES[stackRound.medal];
+        const next = puzzleCatalog.nextMedalTarget(currentPuzzle, stackRound.medal);
+        stackHelp.textContent = next && currentPuzzle.goal.type !== 'rescue'
+          ? `${name} banked — aim for ${next.name} (+${next.value.toFixed(1)}).`
+          : `${name} medal banked — ${currentPuzzle.title} mastered!`;
+      } else {
+        stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
+      }
     }
   }
 }
@@ -1863,6 +1867,24 @@ function paintBoard(now, holdProgress) {
     ctx.font = `600 ${Math.max(.22, 10 * css)}px system-ui`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    // Subtle 0-baseline mark at starting crown height so the ruler origin is immediately transparent.
+    if (!currentPuzzle || currentPuzzle.goal.type === 'height') {
+      const baseY = stackRound.start;
+      ctx.strokeStyle = 'rgba(138, 174, 166, 0.28)';
+      ctx.setLineDash([3 * css, 5 * css]);
+      ctx.beginPath();
+      ctx.moveTo(chamber.left, baseY);
+      ctx.lineTo(right, baseY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(138, 174, 166, 0.48)';
+      ctx.beginPath();
+      ctx.moveTo(chamber.left, baseY);
+      ctx.lineTo(chamber.left + 9 * css, baseY);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(148, 182, 174, 0.54)';
+      ctx.fillText('0', chamber.left + 13 * css, baseY);
+    }
     const maxSteps = Math.floor((stackRound.start - (trayTop + .45)) / (stackRound.diameter * .5));
     for (let s = 1; s <= maxSteps; s++) {
       const discsUp = s * .5;
@@ -2121,7 +2143,6 @@ function removeDiscs(disks, lift = 0) {
   updateSelectionButton();
   resetButton.hidden = false;
   if (stackGame) {
-    stackScorePending = false;
     stackHoverDisk = null;
     const keepInHand = currentPuzzle?.goal.type !== 'excavate';
     for (const disk of disks) {
