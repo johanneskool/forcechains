@@ -29,7 +29,7 @@
     }));
     const counterweights = [cwL, cwR];
 
-    const startHalfSpan = 1.55;
+    const startHalfSpan = 1.75;
     const supports = [
       { x: cx - startHalfSpan, y: supY, halfWidth: supHalfW },
       { x: cx + startHalfSpan, y: supY, halfWidth: supHalfW }
@@ -190,13 +190,15 @@
           return true;
         }
       }
-      // 2. Check grabbable brass counterweights
+      // 2. Check grabbable brass counterweights (ghost-carried during drag so they never bump the beam!)
       for (let i = 0; i < counterweights.length; i++) {
         const cw = counterweights[i];
         const c = world.bodyCenter(cw);
         if (Math.abs(point.x - c.x) <= 0.58 + touchBoost && Math.abs(point.y - c.y) <= 0.52 + touchBoost) {
           pushUndo();
-          drag = { kind: 'cw', index: i, body: cw, pointerType, wx: point.x, wy: point.y };
+          world.setBodyRemoved(cw, true);
+          const liftY = pointerType === 'touch' ? point.y - 0.55 : point.y;
+          drag = { kind: 'cw', index: i, body: cw, pointerType, wx: Math.max(1.2, Math.min(10.35, point.x)), wy: Math.max(1.2, Math.min(7.38, liftY)) };
           steadyFrames = 0;
           callbacks.onLift?.(c.x, true);
           return true;
@@ -226,9 +228,8 @@
       if (drag.kind === 'cw') {
         // Touch thumb-offset so the player's finger never covers the counterweight!
         const liftY = drag.pointerType === 'touch' ? point.y - 0.55 : point.y;
-        const clampedX = Math.max(1.2, Math.min(10.35, point.x));
-        const clampedY = Math.max(1.2, Math.min(7.38, liftY));
-        world.setBodyPosition(drag.body, clampedX, clampedY);
+        drag.wx = Math.max(1.2, Math.min(10.35, point.x));
+        drag.wy = Math.max(1.2, Math.min(7.38, liftY));
         return true;
       }
       return false;
@@ -239,6 +240,13 @@
       if (drag.kind === 'support') {
         moveSeq.push(['sup', drag.index, Math.round(supports[drag.index].x * 100) / 100]);
       } else if (drag.kind === 'cw') {
+        // Snap gently above the lintel if released overlapping the beam interior, else drop cleanly at drag point.
+        let dropY = drag.wy;
+        if (Math.abs(drag.wx - cx) <= beamW * 0.5 + 0.35 && dropY > beamY - beamH * 0.5 - 0.36 && dropY < beamY + beamH * 0.5 + 0.25) {
+          dropY = beamY - beamH * 0.5 - 0.36;
+        }
+        world.setBodyPosition(drag.body, drag.wx, dropY);
+        world.setBodyRemoved(drag.body, false);
         const c = world.bodyCenter(drag.body);
         moveSeq.push(['cw', drag.index, Math.round(c.x * 100) / 100, Math.round(c.y * 100) / 100]);
         callbacks.onClink?.(0.35);
@@ -358,6 +366,19 @@
           ctx.arc(c.x, c.y, 0.11, 0, Math.PI * 2);
           ctx.fill();
         }
+      }
+
+      // 5b. Ghost-carried brass counterweight preview during drag
+      if (drag?.kind === 'cw') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(222, 174, 82, 0.72)';
+        ctx.strokeStyle = 'rgba(255, 232, 168, 0.95)';
+        ctx.lineWidth = 0.045;
+        ctx.beginPath();
+        ctx.roundRect(drag.wx - 0.41, drag.wy - 0.32, 0.82, 0.64, 0.06);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
 
       // 6. Subtle glowing tension ring right at the V-notch tip + fracture flash

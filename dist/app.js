@@ -1472,7 +1472,7 @@ function resetStackRound() {
   stackUndoHistory.length = 0;
   syncHandUi();
   stackHeight.value = '+0.0 discs';
-  stackHelp.textContent = 'Setting the arch…';
+  stackHelp.textContent = continuumSession ? '' : 'Setting the arch…';
   resetButton.textContent = 'Restart';
   showStackAction(null);
   updateStackRecordUi();
@@ -2596,7 +2596,7 @@ function render(now) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, board.width, board.height);
     if (renderGpuOptics?.renderContinuum) {
-      renderGpuOptics.renderContinuum(continuumSession.world, filters, scaleX, scale, offsetX, offsetY, 1, cScene);
+      renderGpuOptics.renderContinuum(ctx, continuumSession.world, filters, scaleX, scale, offsetX, offsetY, 1, cScene);
     }
     continuumSession.drawOverlay(ctx, scaleX, scale, offsetX, offsetY, currentPuzzle?.goal);
     requestFrame(true);

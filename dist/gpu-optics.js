@@ -697,9 +697,9 @@ ${atlasSample}
         vec2 perp = vec2(-sin(ang), cos(ang));
         float vein = 0.78 + 0.22 * sin(dot(vWorld, perp) * 20.0);
         // Compression -> warm luminous amber/gold; Tension -> electric cyan/violet-white.
-        vec3 compGlow = mix(vec3(0.62, 0.34, 0.05), vec3(1.0, 0.80, 0.34), clamp(cNorm, 0.0, 1.0)) * pow(clamp(cNorm, 0.0, 1.1), 0.82) * vein;
-        vec3 tensGlow = mix(vec3(0.08, 0.68, 0.96), vec3(0.88, 0.96, 1.0), clamp(tNorm * 0.9, 0.0, 1.0)) * pow(clamp(tNorm, 0.0, 1.25), 0.88) * (0.9 + 0.15 * vein);
-        vec3 visionLight = compGlow * 0.82 + tensGlow * 1.15;
+        vec3 compGlow = mix(vec3(0.75, 0.42, 0.06), vec3(1.0, 0.84, 0.36), clamp(cNorm, 0.0, 1.0)) * pow(clamp(cNorm * 1.35, 0.0, 1.15), 0.72) * vein;
+        vec3 tensGlow = mix(vec3(0.08, 0.74, 1.0), vec3(0.92, 0.98, 1.0), clamp(tNorm * 0.95, 0.0, 1.0)) * pow(clamp(tNorm * 1.45, 0.0, 1.3), 0.75) * (0.9 + 0.15 * vein);
+        vec3 visionLight = compGlow * 0.95 + tensGlow * 1.25;
 
         // Optional Michel-Levy polariscope blend when user turns the brass dial.
         vec3 polLight = vec3(filters.x);
@@ -744,9 +744,9 @@ ${atlasSample}
     }
   }
 
-  function renderContinuum(world, filters, sx, sy, ox, oy, resolution = 1, scene = null) {
+  function renderContinuum(ctx, world, filters, sx, sy, ox, oy, resolution = 1, scene = null) {
     if (!continuum || !atlas?.scene || !layer) return false;
-    const width = layer.width, height = layer.height;
+    const width = ctx.canvas.width, height = ctx.canvas.height;
     const pixelWidth = Math.max(1, Math.round(width * resolution));
     const pixelHeight = Math.max(1, Math.round(height * resolution));
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
