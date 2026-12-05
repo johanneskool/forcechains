@@ -238,20 +238,26 @@ test('all dist/*.js and functions/api/*.js pass Node syntax check', () => {
   }
 });
 
-test('no undefined bare function calls across dist/index.html script bundle', () => {
+test('no undefined bare function calls across dist/index.html + lazy-loaded script bundle', () => {
   const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
-  const scripts = [...html.matchAll(/<script[^>]+src="([^"?]+)/g)].map(m => m[1]);
-  assert.ok(scripts.length >= 10, 'expected main script bundle in dist/index.html');
+  const eagerScripts = [...html.matchAll(/<script[^>]+src="([^"?]+)/g)].map(m => m[1]);
+  assert.ok(eagerScripts.length >= 8, 'expected main script bundle in dist/index.html');
+  // Include dynamically lazy-loaded scripts so they remain statically verified too.
+  const lazyScripts = ['circle-solver.js', 'circle-experiment.js', 'continuum-fem.js', 'continuum-puzzles.js', 'share-card.js'];
+  const scripts = [...new Set([...eagerScripts.slice(0, -1), ...lazyScripts, eagerScripts[eagerScripts.length - 1]])];
 
+  // Pass 1: collect all declarations across the loaded + lazy script bundle
+  const sources = scripts.map(rel => ({ rel, src: fs.readFileSync(path.join(DIST, rel), 'utf8') }));
   const bundleGlobals = new Set();
+  for (const { src } of sources) {
+    for (const name of collectDeclaredNames(stripCommentsAndStrings(src))) bundleGlobals.add(name);
+  }
+  // Pass 2: verify every bare function call resolves to a real declaration or Web global
   const allIssues = [];
-  for (const rel of scripts) {
-    const full = path.join(DIST, rel);
-    const src = fs.readFileSync(full, 'utf8');
-    const stripped = stripCommentsAndStrings(src);
-    const issues = findUndefinedCalls(src, bundleGlobals);
-    for (const iss of issues) allIssues.push(`${rel}:${iss.line} -> ${iss.name}()`);
-    for (const name of collectDeclaredNames(stripped)) bundleGlobals.add(name);
+  for (const { rel, src } of sources) {
+    for (const iss of findUndefinedCalls(src, bundleGlobals)) {
+      allIssues.push(`${rel}:${iss.line} -> ${iss.name}()`);
+    }
   }
   assert.deepEqual(allIssues, [], 'Undefined function calls found:\n' + allIssues.join('\n'));
 });
