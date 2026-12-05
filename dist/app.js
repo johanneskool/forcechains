@@ -483,12 +483,16 @@ function renderLevelsTree() {
   if (levelsButton && currentPuzzle) {
     levelsButton.hidden = false;
     const m = levelMedal(currentPuzzle.id);
-    const key = puzzleCatalog.MEDAL_KEYS[m];
-    const dot = m > 0 ? `<i class="medal-dot medal-${key}" aria-hidden="true"></i>` : '';
-    levelsButton.innerHTML = `${dot}<span class="lvl-title">${currentPuzzle.num}. ${currentPuzzle.title}</span><span class="lvl-caret" aria-hidden="true">▾</span>`;
+    const pips = [1, 2, 3].map(t => `<i class="lvl-pip pip-${t}${m >= t ? ' earned' : ''}" aria-hidden="true"></i>`).join('');
+    levelsButton.innerHTML = `<span class="lvl-title">${currentPuzzle.num}. ${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><span class="lvl-caret" aria-hidden="true">▾</span>`;
   }
+  const allLevels = puzzleCatalog.levels || [];
+  const totalMedals = allLevels.reduce((sum, lv) => sum + levelMedal(lv.id), 0);
+  const maxMedals = Math.max(1, allLevels.length * 3);
+  const medalFill = document.querySelector('#levels-medal-fill');
+  if (medalFill) medalFill.style.width = `${Math.round((totalMedals / maxMedals) * 100)}%`;
   if (levelsProgress) {
-    levelsProgress.textContent = medalSummaryText();
+    levelsProgress.textContent = `${medalSummaryText()} · ${totalMedals}/${maxMedals} medals`;
   }
   const makeNode = id => {
     const lv = puzzleCatalog.getLevel(id);
@@ -528,10 +532,32 @@ function renderLevelsTree() {
     });
     return col;
   };
+  const makeSvgConnector = (dir, litFlags) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 300 26');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('tree-svg');
+    const paths = dir === 'split'
+      ? ['M 150 0 C 150 14, 50 10, 50 26', 'M 150 0 L 150 26', 'M 150 0 C 150 14, 250 10, 250 26']
+      : ['M 50 0 C 50 14, 150 10, 150 26', 'M 150 0 L 150 26', 'M 250 0 C 250 14, 150 10, 150 26'];
+    paths.forEach((d, i) => {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', d);
+      if (litFlags[i]) p.classList.add('lit');
+      svg.append(p);
+    });
+    return svg;
+  };
+  const rootCleared = levelMedal('vault') >= 1;
   const rootRow = document.createElement('div');
   rootRow.className = 'tree-row-center';
   rootRow.append(makeNode('vault'));
-  const c1 = document.createElement('div'); c1.className = 'tree-connector'; c1.textContent = '↙   ↓   ↘';
+  const c1 = makeSvgConnector('split', [
+    rootCleared || levelMedal('hollow') >= 1,
+    rootCleared || levelMedal('overhang') >= 1,
+    rootCleared || levelMedal('ballast') >= 1
+  ]);
   const branches = document.createElement('div');
   branches.className = 'tree-branches';
   branches.append(
@@ -539,7 +565,11 @@ function renderLevelsTree() {
     makeBranch('Spans & Scale', ['overhang', 'bridges', 'boulders']),
     makeBranch('Forces & Anchors', ['ballast', 'tripod', 'squeeze'])
   );
-  const c2 = document.createElement('div'); c2.className = 'tree-connector'; c2.textContent = '↘   ↓   ↙';
+  const c2 = makeSvgConnector('merge', [
+    levelMedal('rescue') >= 1,
+    levelMedal('boulders') >= 1,
+    levelMedal('squeeze') >= 1
+  ]);
   const capRow = document.createElement('div');
   capRow.className = 'tree-row-center';
   capRow.append(makeNode('cathedral'));
@@ -788,12 +818,13 @@ function resize(fresh = false) {
     occupiedRight = archLayout.right;
   }
   const leftMargin = Math.round((stackGame ? (compact ? 12 : 28) : 14) * ratio);
-  const fallSpace = wideArchView ? Math.round(Math.min(newHeight * (stackGame ? .13 : .15), (stackGame ? 112 : 120) * ratio)) : 0;
+  const fallSpace = wideArchView ? Math.round(Math.min(newHeight * (stackGame ? .12 : .15), (stackGame ? 102 : 120) * ratio)) : 0;
   let stackHudSpace = 0;
   if (stackGame) {
-    const statusRect = document.querySelector('.board-status')?.getBoundingClientRect();
-    const lintelBottom = Math.max(topTools.getBoundingClientRect().bottom, statusRect?.bottom || 0) - rect.top;
-    stackHudSpace = Math.round(Math.max(compact ? 106 : 92, lintelBottom + 8) * ratio);
+    const topBarBottom = topTools.getBoundingClientRect().bottom - rect.top;
+    const statsRect = rect.width < 920 ? stackStats?.getBoundingClientRect() : null;
+    const lintelBottom = Math.max(topBarBottom, statsRect?.bottom ? statsRect.bottom - rect.top : 0);
+    stackHudSpace = Math.round(Math.max(rect.width < 920 ? 78 : 54, lintelBottom + 6) * ratio);
   } else if (wideArchView) {
     stackHudSpace = Math.round((compact ? 175 : 80) * ratio);
   }
@@ -1335,15 +1366,30 @@ function drawChamber(now) {
       ctx.fillStyle = g;
       ctx.fillRect(x0, y0, w, h);
 
-      // Subtle architectural ashlar masonry courses.
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
-      ctx.lineWidth = Math.max(.015, 1 * css);
+      // Subtle staggered ashlar masonry courses (horizontal beds + alternating vertical joints).
       const stepY = 1.35;
+      const stepX = 2.6;
       const startY = Math.ceil(y0 / stepY) * stepY;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
+      ctx.lineWidth = Math.max(.016, 1.1 * css);
       ctx.beginPath();
-      for (let cy = startY; cy < y0 + h; cy += stepY) {
+      for (let row = 0, cy = startY; cy < y0 + h; row++, cy += stepY) {
         ctx.moveTo(x0, cy);
         ctx.lineTo(x0 + w, cy);
+        const shift = (row % 2) * (stepX * .5);
+        const startX = Math.ceil((x0 - shift) / stepX) * stepX + shift;
+        for (let cx = startX; cx < x0 + w; cx += stepX) {
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx, Math.min(y0 + h, cy + stepY));
+        }
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
+      ctx.lineWidth = Math.max(.014, .9 * css);
+      ctx.beginPath();
+      for (let cy = startY; cy < y0 + h; cy += stepY) {
+        ctx.moveTo(x0, cy + .022);
+        ctx.lineTo(x0 + w, cy + .022);
       }
       ctx.stroke();
     };
@@ -1351,6 +1397,44 @@ function drawChamber(now) {
     // Left & right full-bleed viewport walls
     drawMonolith(worldLeft, worldTop, Math.max(0, chamber.left - worldLeft), Math.max(0, worldBottom - worldTop), 'right');
     drawMonolith(rightWall, worldTop, Math.max(0, worldRight - rightWall), Math.max(0, worldBottom - worldTop), 'left');
+
+    // Soft diffuser light spill grazing the inner stone reveals from the illuminated polariscope aperture.
+    const revealW = Math.min(1.6, Math.max(.6, (chamber.left - worldLeft) * .42));
+    if (revealW > .05) {
+      const spillL = ctx.createLinearGradient(chamber.left, 0, chamber.left - revealW, 0);
+      spillL.addColorStop(0, 'rgba(132, 178, 166, 0.13)');
+      spillL.addColorStop(.45, 'rgba(110, 152, 142, 0.045)');
+      spillL.addColorStop(1, 'rgba(110, 152, 142, 0)');
+      ctx.fillStyle = spillL;
+      ctx.fillRect(chamber.left - revealW, trayTop, revealW, chamber.floor - trayTop);
+    }
+    const revealRW = Math.min(1.6, Math.max(.6, (worldRight - rightWall) * .42));
+    if (revealRW > .05) {
+      const spillR = ctx.createLinearGradient(rightWall, 0, rightWall + revealRW, 0);
+      spillR.addColorStop(0, 'rgba(132, 178, 166, 0.13)');
+      spillR.addColorStop(.45, 'rgba(110, 152, 142, 0.045)');
+      spillR.addColorStop(1, 'rgba(110, 152, 142, 0)');
+      ctx.fillStyle = spillR;
+      ctx.fillRect(rightWall, trayTop, revealRW, chamber.floor - trayTop);
+    }
+
+    // Etched vernier calibration marks on the outer stone abutments flanking the chamber.
+    const vernierW = Math.min(chamber.left - worldLeft, worldRight - rightWall);
+    if (vernierW > .55) {
+      ctx.strokeStyle = 'rgba(176, 188, 170, 0.22)';
+      ctx.lineWidth = Math.max(.015, 1 * css);
+      ctx.beginPath();
+      const vStart = Math.ceil(trayTop * 2) / 2;
+      for (let vy = vStart; vy <= chamber.floor - .1; vy += .5) {
+        const major = Math.abs(vy - Math.round(vy)) < .01;
+        const len = major ? .28 : .14;
+        ctx.moveTo(chamber.left - jawWidth - .08, vy);
+        ctx.lineTo(chamber.left - jawWidth - .08 - len, vy);
+        ctx.moveTo(rightWall + jawWidth + .08, vy);
+        ctx.lineTo(rightWall + jawWidth + .08 + len, vy);
+      }
+      ctx.stroke();
+    }
 
     // Top architectural lintel fascia beam backing the header HUD
     const lintelH = Math.max(0, trayTop - worldTop);
@@ -1397,6 +1481,39 @@ function drawChamber(now) {
     roundedRect(rightWall, trayTop, jawWidth, chamber.floor - trayTop, .04, '#545b4d', '#8b8f7a');
     drawRubberSide(chamber.left, -1);
     drawRubberSide(rightWall, 1);
+
+    // Machined metallic aperture corner brackets anchoring the 4 corners of the polariscope frame.
+    const arm = Math.min(.62, (rightWall - chamber.left) * .09);
+    const thick = Math.max(.055, 2.2 * css);
+    const bxL = chamber.left - jawWidth - .02;
+    const bxR = rightWall + jawWidth + .02;
+    const byT = trayTop - .02;
+    const byB = chamber.floor + Math.max(.12, 5 * ratio / scale) + .04;
+    ctx.strokeStyle = '#9aa08c';
+    ctx.lineWidth = thick;
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    // Top-left
+    ctx.moveTo(bxL, byT + arm); ctx.lineTo(bxL, byT); ctx.lineTo(bxL + arm, byT);
+    // Top-right
+    ctx.moveTo(bxR - arm, byT); ctx.lineTo(bxR, byT); ctx.lineTo(bxR, byT + arm);
+    // Bottom-left
+    ctx.moveTo(bxL, byB - arm); ctx.lineTo(bxL, byB); ctx.lineTo(bxL + arm, byB);
+    // Bottom-right
+    ctx.moveTo(bxR - arm, byB); ctx.lineTo(bxR, byB); ctx.lineTo(bxR, byB - arm);
+    ctx.stroke();
+    ctx.fillStyle = '#c8c4a4';
+    const boltR = Math.max(.032, 1.5 * css);
+    for (const [cx, cy] of [
+      [bxL + thick * .9, byT + thick * .9],
+      [bxR - thick * .9, byT + thick * .9],
+      [bxL + thick * .9, byB - thick * .9],
+      [bxR - thick * .9, byB - thick * .9]
+    ]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, boltR, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     return;
   }
