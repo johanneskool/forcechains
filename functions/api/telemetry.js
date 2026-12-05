@@ -5,8 +5,7 @@ const ALLOWED_TYPES = new Set([
   'session_start', 'level_start', 'move', 'medal', 'record', 'collapse', 'restart', 'level_switch', 'signal'
 ]);
 
-const SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS telemetry_events (
+const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS telemetry_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   sid TEXT NOT NULL,
@@ -25,17 +24,16 @@ CREATE TABLE IF NOT EXISTS telemetry_events (
   build TEXT,
   silhouette TEXT,
   meta TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type);
-CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at);
-`;
+)`;
 
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
-  await db.exec(SCHEMA_SQL);
-  try { await db.exec('ALTER TABLE telemetry_events ADD COLUMN silhouette TEXT;'); } catch { /* exists */ }
-  try { await db.exec('ALTER TABLE telemetry_events ADD COLUMN meta TEXT;'); } catch { /* exists */ }
+  await db.prepare(CREATE_TABLE_SQL).run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type)').run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at)').run();
+  try { await db.prepare('ALTER TABLE telemetry_events ADD COLUMN silhouette TEXT').run(); } catch { /* exists */ }
+  try { await db.prepare('ALTER TABLE telemetry_events ADD COLUMN meta TEXT').run(); } catch { /* exists */ }
   schemaReady = true;
 }
 
