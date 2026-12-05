@@ -393,18 +393,35 @@ function medalSummaryText() {
   if (g) parts.push(`${g} Gold`);
   if (s) parts.push(`${s} Silver`);
   if (b) parts.push(`${b} Bronze`);
-  if (!total) parts.push('pick any branch');
   return parts.join(' · ');
+}
+
+const TREE_BRANCHES = [
+  { title: 'Carve & Unclog', ids: ['hollow', 'rescue', 'silo'] },
+  { title: 'Spans & Scale', ids: ['overhang', 'bridges', 'boulders'] },
+  { title: 'Forces & Optics', ids: ['ballast', 'tripod', 'squeeze', 'blindspot'] },
+  { title: 'Masonry & Continuum', ids: ['lintel', 'roman', 'wedge', 'cushion'] }
+];
+const TREE_ORDER = ['vault', ...TREE_BRANCHES.flatMap(b => b.ids), 'cathedral'];
+function puzzleDisplayNum(level) {
+  if (!level) return '';
+  const idx = TREE_ORDER.indexOf(level.id);
+  return idx >= 0 ? idx + 1 : level.num;
 }
 
 function puzzleGoalTag(level) {
   if (!level) return '';
   const g = level.goal;
-  if (g.type === 'height') return `+${g.bronze.toFixed(1)} · +${g.silver.toFixed(1)} · +${g.gold.toFixed(1)}`;
-  if (g.type === 'excavate') return `${g.bronze} · ${g.silver} · ${g.gold} discs`;
-  if (g.type === 'unclog') return `Unclog · ≤${g.silver} · ${g.gold} pull`;
-  if (g.type === 'span') return `${g.bronze.toFixed(1)}u · ${g.silver.toFixed(1)}u · ${g.gold.toFixed(1)}u span`;
-  return `Free · ≤${g.silver} · ≤${g.gold} moves`;
+  if (level.id === 'roman') return 'Remove 4–6 supports';
+  if (level.id === 'lintel') return 'Widen span without crack';
+  if (level.id === 'wedge') return 'Extend the cantilever';
+  if (level.id === 'blindspot') return 'Rotate dial · carve 4–8';
+  if (level.id === 'cushion') return 'Cushion drops · stack high';
+  if (g.type === 'height') return `Stack +${g.gold.toFixed(1)} stones`;
+  if (g.type === 'excavate') return `Remove ${g.bronze}–${g.gold} stones`;
+  if (g.type === 'unclog') return `Unclog in ${g.gold}–${g.bronze} pulls`;
+  if (g.type === 'span') return 'Widen clear span';
+  return 'Free the gold stone';
 }
 
 function currentPuzzleRecord() {
@@ -689,13 +706,20 @@ function showStackAction(kind) {
         : `WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
       if (gr.histogram?.counts?.length) {
         const maxC = Math.max(1, ...gr.histogram.counts);
-        const bars = gr.histogram.counts.map((c, idx) => {
-          const h = Math.max(18, Math.round((c / maxC) * 100));
-          const span = Math.max(0.2, gr.histogram.max - gr.histogram.min);
-          const myBucket = Math.max(0, Math.min(gr.histogram.counts.length - 1, Math.floor(((scoreVal - gr.histogram.min) / span) * gr.histogram.counts.length)));
-          return `<i class="${idx === myBucket ? 'me' : ''}" style="height:${h}%"></i>`;
-        }).join('');
-        tag.innerHTML = `<span class="mini-hist" aria-hidden="true">${bars}</span><span>${label}</span>`;
+        const histWrap = document.createElement('span');
+        histWrap.className = 'mini-hist';
+        histWrap.setAttribute('aria-hidden', 'true');
+        const span = Math.max(0.2, gr.histogram.max - gr.histogram.min);
+        const myBucket = Math.max(0, Math.min(gr.histogram.counts.length - 1, Math.floor(((scoreVal - gr.histogram.min) / span) * gr.histogram.counts.length)));
+        gr.histogram.counts.forEach((c, idx) => {
+          const bar = document.createElement('i');
+          if (idx === myBucket) bar.className = 'me';
+          bar.style.height = `${Math.max(18, Math.round((c / maxC) * 100))}%`;
+          histWrap.append(bar);
+        });
+        const lbl = document.createElement('span');
+        lbl.textContent = label;
+        tag.append(histWrap, lbl);
       } else {
         tag.textContent = label;
       }
@@ -740,7 +764,7 @@ function renderLevelsTree() {
     levelsButton.hidden = false;
     const m = levelMedal(currentPuzzle.id);
     const pips = [1, 2, 3].map(t => `<i class="lvl-pip pip-${t}${m >= t ? ' earned' : ''}" aria-hidden="true"></i>`).join('');
-    levelsButton.innerHTML = `<span class="lvl-title">${currentPuzzle.num}. ${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><svg class="lvl-caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>`;
+    levelsButton.innerHTML = `<span class="lvl-title">${puzzleDisplayNum(currentPuzzle)}. ${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><svg class="lvl-caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>`;
   }
   const allLevels = puzzleCatalog.levels || [];
   const totalMedals = allLevels.reduce((sum, lv) => sum + levelMedal(lv.id), 0);
@@ -763,10 +787,10 @@ function renderLevelsTree() {
     const name = puzzleCatalog.MEDAL_NAMES[m];
     const badge = m
       ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>`
-      : (active ? '<span style="color:#ffcd73">●</span>' : '');
+      : (active ? '<span class="active-dot" aria-hidden="true">●</span>' : '');
     const gr = globalRecords[id];
     const wrTag = gr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(lv, gr.worldBest)}</span>` : '';
-    btn.innerHTML = `<span class="node-num">${lv.num}</span>` +
+    btn.innerHTML = `<span class="node-num">${puzzleDisplayNum(lv)}</span>` +
       `<span class="node-meta"><span class="node-name">${lv.title}</span><span class="node-goal">${puzzleGoalTag(lv)}${wrTag}</span></span>` +
       `<span class="node-badge">${badge}</span>`;
     btn.onclick = () => selectPuzzle(id);
@@ -792,13 +816,14 @@ function renderLevelsTree() {
   };
   const makeSvgConnector = (dir, litFlags) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 300 26');
+    svg.setAttribute('viewBox', '0 0 400 26');
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('aria-hidden', 'true');
     svg.classList.add('tree-svg');
+    const xs = [50, 150, 250, 350];
     const paths = dir === 'split'
-      ? ['M 150 0 C 150 14, 50 10, 50 26', 'M 150 0 L 150 26', 'M 150 0 C 150 14, 250 10, 250 26']
-      : ['M 50 0 C 50 14, 150 10, 150 26', 'M 150 0 L 150 26', 'M 250 0 C 250 14, 150 10, 150 26'];
+      ? xs.map(x => `M 200 0 C 200 14, ${x} 10, ${x} 26`)
+      : xs.map(x => `M ${x} 0 C ${x} 14, 200 10, 200 26`);
     paths.forEach((d, i) => {
       const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       p.setAttribute('d', d);
@@ -808,54 +833,48 @@ function renderLevelsTree() {
     return svg;
   };
   const rootCleared = levelMedal('vault') >= 1;
-  const itemsToRender = [];
+  const rootRow = document.createElement('div');
+  rootRow.className = 'tree-row-center';
+  rootRow.append(makeNode('vault'));
   if (typeof forceDailyPuzzles !== 'undefined') {
     const daily = forceDailyPuzzles.getDailyPuzzle();
     const dm = levelMedal(daily.id);
     const active = currentPuzzle?.id === daily.id;
     const dBtn = document.createElement('button');
     dBtn.type = 'button';
-    dBtn.className = 'level-node daily-node' + (active ? ' active' : '') + (dm ? ` cleared medal-${dm}` : '');
+    dBtn.className = 'level-node daily-node' + (active ? ' active' : '') + (dm ? ` cleared medal-${dm}` : '') + (!rootCleared ? ' daily-secondary' : '');
     const key = puzzleCatalog.MEDAL_KEYS[dm];
     const name = puzzleCatalog.MEDAL_NAMES[dm];
     const streakTxt = dailyStreak.count > 0 ? ` · ${dailyStreak.count}d streak` : '';
+    const countdown = dm && typeof forceShareCard !== 'undefined' ? ` · ${forceShareCard.formatNextDailyCountdown()}` : '';
     const dGr = globalRecords[daily.id];
     const dWr = dGr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(daily, dGr.worldBest)}</span>` : '';
     const badge = dm ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>` : '<span class="daily-pill">24H</span>';
     dBtn.innerHTML = `<span class="node-num">★</span>` +
-      `<span class="node-meta"><span class="node-name">${daily.title} (${daily.dateLabel}${streakTxt})</span><span class="node-goal">${puzzleGoalTag(daily)}${dWr}</span></span>` +
+      `<span class="node-meta"><span class="node-name">${daily.title} (${daily.dateLabel}${streakTxt})</span><span class="node-goal">${puzzleGoalTag(daily)}${countdown}${dWr}</span></span>` +
       `<span class="node-badge">${badge}</span>`;
     dBtn.onclick = () => selectPuzzle(daily.id);
-    const dailyRow = document.createElement('div');
-    dailyRow.className = 'tree-row-center';
-    dailyRow.append(dBtn);
-    itemsToRender.push(dailyRow);
+    rootRow.append(dBtn);
   }
-  const rootRow = document.createElement('div');
-  rootRow.className = 'tree-row-center';
-  rootRow.append(makeNode('vault'));
   const c1 = makeSvgConnector('split', [
     rootCleared || levelMedal('hollow') >= 1,
     rootCleared || levelMedal('overhang') >= 1,
-    rootCleared || levelMedal('ballast') >= 1
+    rootCleared || levelMedal('ballast') >= 1,
+    rootCleared || levelMedal('lintel') >= 1
   ]);
   const branches = document.createElement('div');
   branches.className = 'tree-branches';
-  branches.append(
-    makeBranch('Carve & Unclog', ['hollow', 'rescue', 'silo']),
-    makeBranch('Spans & Scale', ['overhang', 'bridges', 'boulders']),
-    makeBranch('Forces & Optics', ['ballast', 'tripod', 'squeeze', 'blindspot']),
-    makeBranch('Masonry & Continuum', ['lintel', 'roman', 'wedge', 'cushion'])
-  );
+  for (const b of TREE_BRANCHES) branches.append(makeBranch(b.title, b.ids));
   const c2 = makeSvgConnector('merge', [
     levelMedal('silo') >= 1 || levelMedal('rescue') >= 1,
     levelMedal('boulders') >= 1,
-    levelMedal('blindspot') >= 1 || levelMedal('squeeze') >= 1
+    levelMedal('blindspot') >= 1 || levelMedal('squeeze') >= 1,
+    levelMedal('cushion') >= 1 || levelMedal('wedge') >= 1 || levelMedal('roman') >= 1
   ]);
   const capRow = document.createElement('div');
   capRow.className = 'tree-row-center';
   capRow.append(makeNode('cathedral'));
-  levelsTree.replaceChildren(...itemsToRender, rootRow, c1, branches, c2, capRow);
+  levelsTree.replaceChildren(rootRow, c1, branches, c2, capRow);
 }
 
 function selectPuzzle(id) {
