@@ -1516,11 +1516,6 @@ function resetStackRound() {
         requestFrame(true);
       }
     });
-    stackHelp.textContent = currentPuzzle.id === 'roman'
-      ? 'Remove the brass centering blocks beneath the arch.'
-      : currentPuzzle.id === 'wedge'
-      ? 'Slide the soft wedge beneath the slab to extend the overhang.'
-      : 'Slide supports outward — place brass weights on the ends to relieve notch stress.';
     syncUndoButton();
   }
   stackFirstMoveSent = false;
@@ -1534,8 +1529,19 @@ function resetStackRound() {
   stackHand.length = 0;
   stackUndoHistory.length = 0;
   syncHandUi();
-  stackHeight.value = '+0.0 discs';
-  stackHelp.textContent = continuumSession ? '' : 'Setting the arch…';
+  stackHeight.value = '+0.0 stones';
+  const activeFriend = friendGhost && (!friendGhost.level || friendGhost.level === lvlId) ? friendGhost : null;
+  if (continuumSession) {
+    stackHelp.textContent = lvlId === 'roman'
+      ? 'Remove the brass centering blocks beneath the arch.'
+      : lvlId === 'wedge'
+      ? 'Slide the soft wedge beneath the slab to extend the overhang.'
+      : 'Slide supports outward — place brass weights on the ends to relieve notch stress.';
+  } else if (activeFriend) {
+    stackHelp.textContent = `Challenging a friend's ${formatGlobalScore(currentPuzzle, activeFriend.score)} arch — beat their ghost silhouette!`;
+  } else {
+    stackHelp.textContent = 'Setting the arch…';
+  }
   resetButton.textContent = 'Restart';
   showStackAction(null);
   updateStackRecordUi();
@@ -4068,9 +4074,9 @@ const quickModeButton = document.querySelector('#quick-mode');
 if (quickModeButton) {
   const done = clearedCount();
   if (stackGame) {
-    quickModeButton.textContent = 'Exit';
-    quickModeButton.setAttribute('aria-label', 'Back to sandbox tray');
-    quickModeButton.title = 'Back to sandbox tray';
+    quickModeButton.textContent = isPuzzlesHost ? 'Sandbox' : 'Exit';
+    quickModeButton.setAttribute('aria-label', isPuzzlesHost ? 'Open Force Chains sandbox' : 'Back to sandbox tray');
+    quickModeButton.title = isPuzzlesHost ? 'Open Force Chains sandbox' : 'Back to sandbox tray';
   } else {
     quickModeButton.textContent = waterfall
       ? 'Back to tray'
