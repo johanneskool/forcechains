@@ -414,18 +414,6 @@
       }
     }
 
-    function pointInLoop(px0, py0, bnd) {
-      let inside = false;
-      for (let i = 0, j = bnd.length - 1; i < bnd.length; j = i++) {
-        const xi = x[bnd[i]], yi = y[bnd[i]];
-        const xj = x[bnd[j]], yj = y[bnd[j]];
-        const intersect = ((yi > py0) !== (yj > py0)) &&
-          (px0 < ((xj - xi) * (py0 - yi)) / ((yj - yi) || 1e-12) + xi);
-        if (intersect) inside = !inside;
-      }
-      return inside;
-    }
-
     function resolveBodyPair(a, b) {
       // Anti-swallow guard for disc bodies: if centers penetrate deeply, separate whole bodies
       if (a.radius > 0 && b.radius > 0) {
@@ -447,23 +435,24 @@
         }
       }
       const bndA = a.boundary, bndB = b.boundary;
-      const contactSkin = skin;
       for (let k = 0; k < bndA.length; k++) {
         const vi = bndA[k];
         const vx0 = x[vi], vy0 = y[vi];
         if (vx0 < b.minX - skin || vx0 > b.maxX + skin || vy0 < b.minY - skin || vy0 > b.maxY + skin) continue;
-        const inside = pointInLoop(vx0, vy0, bndB);
-
-        // Find closest boundary edge on B
+        let inside = false;
+        // Count ray crossings and find the nearest edge in the same pass.
         let bestDistSq = 1e9, bestE0 = -1, bestE1 = -1, bestT = 0, bestCx = 0, bestCy = 0;
         const nB = bndB.length;
         for (let m = 0; m < nB; m++) {
-          const e0 = bndB[m], e1 = bndB[(m + 1) % nB];
-          const ex = x[e1] - x[e0], ey = y[e1] - y[e0];
+          const e0 = bndB[m], e1 = bndB[m + 1 === nB ? 0 : m + 1];
+          const x0 = x[e0], y0 = y[e0], x1 = x[e1], y1 = y[e1];
+          if ((y1 > vy0) !== (y0 > vy0) &&
+              vx0 < ((x0 - x1) * (vy0 - y1)) / ((y0 - y1) || 1e-12) + x1) inside = !inside;
+          const ex = x1 - x0, ey = y1 - y0;
           const lenSq = ex * ex + ey * ey;
-          let t = lenSq > 1e-12 ? ((vx0 - x[e0]) * ex + (vy0 - y[e0]) * ey) / lenSq : 0;
+          let t = lenSq > 1e-12 ? ((vx0 - x0) * ex + (vy0 - y0) * ey) / lenSq : 0;
           if (t < 0) t = 0; else if (t > 1) t = 1;
-          const cx = x[e0] + t * ex, cy = y[e0] + t * ey;
+          const cx = x0 + t * ex, cy = y0 + t * ey;
           const dx = vx0 - cx, dy = vy0 - cy;
           const dSq = dx * dx + dy * dy;
           if (dSq < bestDistSq) {
