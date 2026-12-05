@@ -1,7 +1,11 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false }) {
-    const { chamber, pistonHalfWidth, maxDiscs } = root.forceModel;
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false }) {
+    const { chamber, pistonHalfWidth, maxDiscs, stackLayout, centeredOpening } = root.forceModel;
+    // Prepare the same self-supporting packing as Stack game, then load it with the moving upper jaw.
+    const archSeed = topArch ? createCircleExperiment({
+      trayTop: stackLayout.top, bulkRight: stackLayout.right, target: stackLayout.target, stackGame: true
+    }).disks : null;
     const useTopPusher = topPusher && !waterfall && !stackGame;
     if (stackGame) bidisperse = false;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
@@ -10,7 +14,8 @@
     const fillHeight = (chamber.floor - trayTop) * (bidisperse ? .58 : .5);
     const columns = Math.max(2, Math.round(Math.sqrt(target * usable / fillHeight * Math.sqrt(3) / 2)));
     const rows = Math.ceil(target / columns);
-    const radius = Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
+    const radius = archSeed ? Math.max(...archSeed.map(disk => disk.radius))
+      : Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
       capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
       fixedSide: stackGame,
@@ -80,7 +85,15 @@
       else solver.releaseFloor(center - span * opening / 2, center + span * opening / 2);
     }
 
-    if (waterfall) {
+    if (archSeed) {
+      let top = chamber.floor;
+      for (const disk of archSeed) {
+        const { x, y } = disk.body.getPosition();
+        add(x, y, disk.radius);
+        top = Math.min(top, y - disk.radius);
+      }
+      solver.setPlateTarget(-top - .06);
+    } else if (waterfall) {
       solver.setPressure(0);
       setDrain(.74);
       for (let n = 0; n < target; n++) reservoir[n] = grainRadius(n);
@@ -206,9 +219,7 @@
 
     if (stackGame) {
       for (let n = 0; n < Math.round(1.25 / solver.timeStep); n++) step(0, false);
-      const opening = (solver.plate - chamber.left) * root.forceModel.stackLayout.opening;
-      const mid = (chamber.left + solver.plate) / 2;
-      stackGate = [mid - opening / 2, mid + opening / 2];
+      stackGate = centeredOpening(solver.plate, stackLayout.opening);
       floorClosed = false;
       solver.releaseFloor(...stackGate);
       let quiet = 0;

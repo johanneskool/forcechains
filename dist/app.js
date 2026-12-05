@@ -66,6 +66,7 @@ const liftButton = document.querySelector('#lift');
 const hint = document.querySelector('#hint');
 const resetButton = document.querySelector('#reset');
 const archButton = document.querySelector('#arch');
+const topArchButton = document.querySelector('#top-arch');
 const soundButton = document.querySelector('#sound');
 const grainMixedButton = document.querySelector('#grain-mixed');
 const grainUniformButton = document.querySelector('#grain-uniform');
@@ -74,7 +75,8 @@ const opticsCircularButton = document.querySelector('#optics-circular');
 const controlsMenu = document.querySelector('#controls-menu');
 const readout = document.querySelector('.readout');
 const topTools = document.querySelector('.top-tools');
-const archLayout = stackGame ? forceModel.stackLayout : { top: -11, right: chamber.right, target: Math.min(320, defaultDiscs) };
+const sideArchLayout = { top: -11, right: chamber.right, target: Math.min(320, defaultDiscs) };
+let archLayout = stackGame ? forceModel.stackLayout : sideArchLayout;
 const stackHelp = document.querySelector('#stack-help');
 const stackBudget = document.querySelector('#stack-budget');
 const stackHeight = document.querySelector('#stack-height');
@@ -83,7 +85,8 @@ let stackRound, stackPlacing = false, stackScorePending = false;
 const stackInstructions = 'Tap a dark disc to take it. Tap above the pile to put it back.';
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
-let archJamTick = null, archGate = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
+let archJamTick = null, archOpenAfter = 0, archTimer;
+let archGate = null, localTick = 0, lastPlateTap = -Infinity, floorOpenedAt = null;
 let lastPistonPosition = Infinity, lastDrainOpening = -1;
 try {
   hint.classList.toggle('dismissed', localStorage.getItem('force-chains-hint') === 'seen');
@@ -267,7 +270,8 @@ function resize(fresh = false) {
   if (fresh) preferredCssScale = undefined;
   const previous = fresh ? null : experiment;
 
-  let occupiedTop = stackGame ? archLayout.top : chamber.floor - height;
+  const wideArchView = stackGame || (showingArchDemo && pusherAxis === 'y');
+  let occupiedTop = wideArchView ? archLayout.top : chamber.floor - height;
   let occupiedRight = previous?.homeRight ?? chamber.right;
   for (const disk of previous?.disks || []) {
     const pos = disk.body.getPosition();
@@ -279,15 +283,15 @@ function resize(fresh = false) {
     occupiedRight = archLayout.right;
   }
   const leftMargin = Math.round(14 * ratio);
-  const fallSpace = stackGame ? Math.round(Math.min(newHeight * .15, 120 * ratio)) : 0;
-  const stackHudSpace = stackGame ? Math.round((compactScreen ? 175 : 80) * ratio) : 0;
+  const fallSpace = wideArchView ? Math.round(Math.min(newHeight * .15, 120 * ratio)) : 0;
+  const stackHudSpace = wideArchView ? Math.round((compactScreen ? 175 : 80) * ratio) : 0;
   const rightBay = Math.round((stackGame || waterfall || pusherAxis === 'y' ? 14 : Math.min(48, Math.max(28, rect.width * .055))) * ratio);
   const usableWidth = Math.max(1, newWidth - leftMargin - rightBay);
   const fit = Math.min(usableWidth / (occupiedRight - chamber.left),
     Math.max(1, newHeight - floorInset - fallSpace - stackHudSpace) / (chamber.floor - occupiedTop));
   preferredCssScale ??= fit / ratio;
   scaleX = scale = Math.min(preferredCssScale * ratio, fit);
-  const sideInset = stackGame
+  const sideInset = wideArchView
     ? Math.max(leftMargin, (newWidth - (archLayout.right - chamber.left) * scaleX) / 2)
     : showingArchDemo
     ? Math.max(leftMargin, (newWidth - (archLayout.right - chamber.left) * scaleX - rightBay * .5) / 2)
@@ -393,11 +397,13 @@ function resetStackRound() {
 
 function reset(demo = false) {
   showingArchDemo = demo || stackGame;
+  const topArch = demo && pusherAxis === 'y';
+  archLayout = stackGame ? forceModel.stackLayout : topArch ? forceModel.topArchLayout : sideArchLayout;
   if (stackGame) resetStackRound();
   hasSnapshot = false;
   directVise = false;
   if (gesture && board.hasPointerCapture(gesture.pointer)) board.releasePointerCapture(gesture.pointer);
-  archJamTick = null;
+  cancelArchOpening();
   archGate = null;
   archPulled = 0;
   localTick = 0;
@@ -420,7 +426,7 @@ function reset(demo = false) {
     gpuScene = Boolean(renderGpuOptics?.drawsScene);
     stage.classList?.toggle('gpu-scene', gpuScene);
   }
-  const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity,
+  const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled, bidisperse, timeStep: physicsTimeStep,
     topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame };
   const makeFallback = () => {
@@ -1283,7 +1289,7 @@ function setPressure(value, feel = false) {
   pressure.value = level;
   syncSlider(pressure);
   if (level === previous) return;
-  if (level < 100) archJamTick = null;
+  cancelArchOpening();
   pressureValue.textContent = level + '%';
   experiment.setPressure(level);
   framesLeft = Math.max(framesLeft, 720);
@@ -1376,7 +1382,7 @@ function trackPointer(event) {
     dismissHint();
     directVise = true;
     quietTicks = 0;
-    archJamTick = null;
+    cancelArchOpening();
     const faceOffset = pusherAxis === 'y' ? pistonHalfWidth : -pistonHalfWidth;
     experiment.setPlateTarget?.(boardPoint(event)[pusherAxis] + gesture.grabOffset + faceOffset);
     framesLeft = Math.max(framesLeft, 420);
@@ -1524,10 +1530,13 @@ function setPushMode(enabled) {
 
 pushButton.addEventListener('click', () => setPushMode(true));
 liftButton.addEventListener('click', () => setPushMode(false));
-resetButton.addEventListener('click', () => reset());
+resetButton.addEventListener('click', () => {
+  if (showingArchDemo && !stackGame) startArchDemo(pusherAxis);
+  else reset();
+});
 function releaseFloor(useArchGate = false) {
   if (!experiment.floorClosed) return;
-  archJamTick = null;
+  cancelArchOpening();
   floorOpenedAt = performance.now();
   resetButton.hidden = false;
   vibrate(10);
@@ -1536,7 +1545,10 @@ function releaseFloor(useArchGate = false) {
   estimatedTickMs = Math.max(estimatedTickMs, 2);
   pathSnapshot = null;
   keystoneSnapshot = null;
-  if (useArchGate && experiment.disks.length) {
+  if (useArchGate && pusherAxis === 'y') {
+    archGate = forceModel.centeredOpening(trayRight, forceModel.topArchLayout.opening);
+    experiment.releaseFloor(...archGate);
+  } else if (useArchGate && experiment.disks.length) {
     archGate = forceModel.archOpening(experiment.piston.getPosition().x - pistonHalfWidth, experiment.disks);
     experiment.releaseFloor(archGate[0], archGate[1]);
   } else {
@@ -1556,8 +1568,16 @@ function releaseFloor(useArchGate = false) {
   requestFrame();
 }
 
+function cancelArchOpening() {
+  clearTimeout(archTimer);
+  archJamTick = null;
+}
+
 function maybeOpenArchFloor() {
-  if (archJamTick !== null && (experiment.threaded ? experiment.tick : localTick) >= archJamTick) releaseFloor(true);
+  if (archJamTick === null || (experiment.threaded && !hasSnapshot)) return;
+  const tick = experiment.threaded ? experiment.tick : localTick;
+  const settled = experiment.threaded ? !experiment.running : !trayIsMoving();
+  if (tick >= archJamTick || (settled && performance.now() >= archOpenAfter)) releaseFloor(true);
 }
 
 floorButton.addEventListener('click', () => releaseFloor(showingArchDemo));
@@ -1570,7 +1590,8 @@ function setGrainMix(mixed) {
   bidisperse = mixed;
   grainMixedButton?.setAttribute('aria-pressed', String(mixed));
   grainUniformButton?.setAttribute('aria-pressed', String(!mixed));
-  reset(showingArchDemo);
+  if (showingArchDemo && !stackGame) startArchDemo(pusherAxis);
+  else reset(showingArchDemo);
 }
 grainMixedButton?.addEventListener('click', () => setGrainMix(true));
 grainUniformButton?.addEventListener('click', () => setGrainMix(false));
@@ -1607,21 +1628,29 @@ function selectPusher(axis) {
 
 for (const [button, axis] of [[sidePusherButton, 'x'], [topPusherButton, 'y']]) {
   button.addEventListener('click', () => {
-    if (axis === pusherAxis) return;
+    if (axis === pusherAxis && !showingArchDemo) return;
     selectPusher(axis);
     reset();
     controlsMenu.hidePopover?.();
   });
 }
 
-archButton.addEventListener('click', () => {
-  selectPusher('x');
+function startArchDemo(axis) {
+  selectPusher(axis);
   reset(true);
   controlsMenu.hidePopover?.();
-  setPressure(100);
-  const clampTicks = Math.round(1.2 / (experiment.timeStep || physicsTimeStep));
+  if (axis === 'x') setPressure(100);
+  else directVise = true;
+  notice.textContent = axis === 'y' ? 'Pressing from above…' : 'Pressing from the side…';
+  notice.hidden = false;
+  const seconds = forceModel.archPressSeconds;
+  const clampTicks = Math.round(seconds / (experiment.timeStep || physicsTimeStep));
   archJamTick = (experiment.threaded ? experiment.tick : localTick) + clampTicks;
-});
+  archOpenAfter = performance.now() + seconds * 1000;
+  archTimer = setTimeout(maybeOpenArchFloor, seconds * 1000 + 1);
+}
+archButton.addEventListener('click', () => startArchDemo('x'));
+topArchButton.addEventListener('click', () => startArchDemo('y'));
 dropButton.addEventListener('click', () => drop());
 pressure.addEventListener('input', () => setPressure(Number(pressure.value)));
 friction.addEventListener('input', () => {

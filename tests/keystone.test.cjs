@@ -63,7 +63,7 @@ test('Dr. Bibber central arch gate holds a suspended catenary arch and Keystone 
     trayTop: -11, bulkRight: 11.33, target: 200, bidisperse: true
   });
   tray.setPressure(100);
-  for (let s = 0; s < 150; s++) tray.step(0, false);
+  for (let s = 0; s < Math.round(scope.forceModel.archPressSeconds / scope.forceModel.timeStep); s++) tray.step(0, false);
   const plateX = tray.piston.getPosition().x - scope.forceModel.pistonHalfWidth;
   const L = scope.forceModel.chamber.left;
   const maxR = Math.max(...tray.disks.map(d => d.radius));

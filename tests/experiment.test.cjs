@@ -48,6 +48,32 @@ test('the wide stack has a settled arch over more than half of the fixed chamber
   assert.equal(tray.piston.getPosition().x, face + scope.forceModel.pistonHalfWidth);
 });
 
+test('the top arch compresses downward, holds over the open floor, and can collapse', () => {
+  const { top, right, target, opening } = scope.forceModel.topArchLayout;
+  const [leftGate, rightGate] = scope.forceModel.centeredOpening(right, opening);
+  for (const timeStep of [1 / 120, 1 / 60]) {
+    const tray = create({ target, trayTop: top, bulkRight: right, topPusher: true, topArch: true, timeStep });
+    const startingPlate = tray.piston.getPosition().y;
+    step(tray, Math.round(scope.forceModel.archPressSeconds / timeStep));
+    assert.ok(tray.piston.getPosition().y > startingPlate + 4);
+    assert.ok(tray.plateLoad > 1);
+    tray.releaseFloor(leftGate, rightGate);
+    step(tray, Math.round(8 / timeStep));
+    const suspended = tray.disks.filter(disk => {
+      const { x } = disk.body.getPosition();
+      return x > leftGate && x < rightGate;
+    });
+    assert.ok(rightGate - leftGate > (right - chamber.left) / 2);
+    assert.ok(suspended.length >= 7);
+    assert.equal(tray.isMoving(), false);
+    const count = tray.disks.length;
+    const support = suspended.reduce((lowest, disk) => disk.body.getPosition().y > lowest.body.getPosition().y ? disk : lowest);
+    tray.remove(support);
+    step(tray, Math.round(7 / timeStep));
+    assert.ok(tray.disks.length < count - 5);
+  }
+});
+
 test('a recycled stack disc keeps its size and can settle above the starting height', () => {
   const tray = createStackGame();
   const top = disk => disk.body.getPosition().y - disk.radius;
