@@ -114,12 +114,16 @@
     return a2 > hertzMaxSq ? hertzMaxSq : a2;
   }
 
-  function computePackedStress(size, loads, offset, count, stress = new Float32Array(2 * size * size)) {
+  function computePackedStress(size, loads, offset, count, stress = new Float32Array(2 * size * size), deformed = false) {
     const { xs, ys, used } = pixelCenters(size);
     if (count > contactA2.length) contactA2 = new Float32Array(count);
     for (let c = 0; c < count; c++) {
       const k = offset + c * 4;
-      contactA2[c] = hertzFootprintSq(loads[k + 2], loads[k + 3]);
+      const footprint = hertzFootprintSq(loads[k + 2], loads[k + 3]);
+      // An indented circular contact has normalized half-width squared 1 - edge².
+      contactA2[c] = deformed
+        ? Math.max(footprint, 1 - loads[k] * loads[k] - loads[k + 1] * loads[k + 1])
+        : footprint;
     }
     for (let index = 0; index < used; index++) {
       const x = xs[index], y = ys[index];

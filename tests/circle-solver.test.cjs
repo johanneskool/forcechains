@@ -238,3 +238,30 @@ test('the top pusher clamps vertically and has a stationary right wall', () => {
   for (let tick = 0; tick < 480; tick++) sim.step();
   assert.equal(sim.present[clamped], 0);
 });
+
+test('experimental contacts compress by material and release the load when the floor opens', () => {
+  const { createCircleSolver } = require('../dist/circle-solver.js');
+  const contactInset = (density, realisticDisks) => {
+    const solver = createCircleSolver({
+      left: 0, right: 12, top: 0, floor: 10, radius: .5, fixedSide: true, realisticDisks
+    });
+    const id = solver.add(4, 9.5, .5, density);
+    const loads = new Float32Array(64), counts = new Uint8Array(1);
+    for (let tick = 0; tick < 240; tick++) solver.step();
+    solver.packLoads([0], [1], loads, counts, 16);
+    assert.equal(counts[0], 1);
+    const inset = 1 - Math.hypot(loads[0], loads[1]);
+    assert.ok(solver.y[id] < 9.6, 'the floor must still support the disc');
+    solver.releaseFloor();
+    for (let tick = 0; tick < 24; tick++) solver.step();
+    counts.fill(0);
+    solver.packLoads([0], [1], loads, counts, 16);
+    assert.equal(counts[0], 0);
+    return inset;
+  };
+  assert.equal(contactInset(1, false), 0);
+  const polycarbonate = contactInset(1, true);
+  assert.ok(polycarbonate > 0);
+  assert.ok(contactInset(.55, true) > polycarbonate);
+  assert.ok(contactInset(3.8, true) < polycarbonate);
+});

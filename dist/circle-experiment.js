@@ -51,7 +51,7 @@
     return result;
   }
 
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const puzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
     if (puzzle) {
@@ -69,7 +69,7 @@
     const archSeed = topArch ? prepareTopArch(trayTop, bulkRight, target, capacity) : null;
     const radius = puzzle?.layout.radius ?? archSeed?.radius ?? Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
-      capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
+      capacity, realisticDisks, deferCompliance: stackGame, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
       fixedSide: puzzle ? puzzle.layout.fixedSide !== false : stackGame,
       contactRadius: puzzle?.layout.contactRadius ?? (topArch ? topArchLayout.smallRadius : radius),
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120
@@ -357,6 +357,10 @@
       };
       puzzle.setup(api, { left: chamber.left, floor: chamber.floor, centeredOpening });
       settleQuiet(10);
+      if (realisticDisks) {
+        solver.enableCompliance();
+        settleQuiet(10);
+      }
       solver.takeAudioEvents();
     } else if (stackGame) {
       for (let n = 0; n < Math.round(1.25 / solver.timeStep); n++) step(0, false);
@@ -368,7 +372,7 @@
     }
     refreshLoads();
     return {
-      stackGate, stackGate2, get puzzleTargetId() { return puzzleTargetId; }, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
+      realisticDisks, stackGate, stackGate2, get puzzleTargetId() { return puzzleTargetId; }, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
       contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contactCount; } },
       setTrayBounds(top) { trayTop = top; solver.setTop(top); return false; },
       hasContact(index) { return Boolean(solver.hasContact[index]); },

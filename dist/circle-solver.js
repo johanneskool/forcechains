@@ -5,8 +5,16 @@
   const glassFriction = .18;
   // At full backing contact the glass presses with a little under twice a disc’s weight.
   const backingLoadPerMass = 16;
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, contactRadius = radius }) {
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, contactRadius = radius, realisticDisks = false, deferCompliance = false }) {
     const dt = timeStep;
+    let compliantContacts = realisticDisks && !deferCompliance;
+    // A damped spring regularizes the normal impulse. Material values are tuned
+    // in the game's units. Radius scales the permitted indentation of each disc.
+    const relaxation = .004;
+    const springRate = 1 / (dt + relaxation);
+    const impulseRate = springRate / dt;
+    const compliance = realisticDisks ? new Float64Array(capacity) : null;
+    const indentLimit = realisticDisks ? new Float64Array(capacity) : null;
     const skin = contactRadius * .12;
     const verletPad = contactRadius * .42;
     const verletSkin = skin + verletPad;
@@ -68,6 +76,10 @@
     const ddSlot = new Int32Array(maxContacts), ddI = new Int32Array(maxContacts), ddJ = new Int32Array(maxContacts);
     const ddNx = new Float32Array(maxContacts), ddNy = new Float32Array(maxContacts);
     const ddBias = new Float32Array(maxContacts), ddInvN = new Float32Array(maxContacts);
+    const ddSpring = realisticDisks ? new Float64Array(maxContacts) : null;
+    const ddResponse = realisticDisks ? new Float64Array(maxContacts) : null;
+    const wallSpring = realisticDisks ? new Float64Array(maxContacts) : null;
+    const wallResponse = realisticDisks ? new Float64Array(maxContacts) : null;
     const ddSumR = new Float32Array(maxContacts), ddMinSq = new Float32Array(maxContacts);
     const ddN = new Float64Array(maxContacts), ddT = new Float64Array(maxContacts);
     // Scratch impulse snapshots for symmetric double-sweep Cone-MPE eigenmode extrapolation.
@@ -143,6 +155,11 @@
       x[id] = cx; y[id] = cy;
       radii[id] = Math.min(radius, r);
       invRadius[id] = 1 / radii[id];
+      if (realisticDisks) {
+        const stiffness = pinned ? Infinity : density < .7 ? 3200 : density > 1.5 ? 220000 : 45000;
+        compliance[id] = radii[id] / stiffness;
+        indentLimit[id] = pinned ? 0 : radii[id] * (density < .7 ? .12 : density > 1.5 ? .012 : .035);
+      }
       invMass[id] = pinned ? 0 : 1 / (Math.PI * radii[id] * radii[id] * (density > 0 ? density : 1));
       invInertia[id] = pinned ? 0 : 2 * invMass[id] / (radii[id] * radii[id]);
       vx[id] = vy[id] = spin[id] = rim[id] = angle[id] = 0;
@@ -228,6 +245,10 @@
       let targetBias = separation > 0
         ? -separation * invDt
         : separation < deepOverlap ? Math.min(maxDeepBias, -.06 * (separation - deepOverlap) * invDt) : 0;
+      if (compliantContacts) {
+        const elasticDepth = Math.min(-separation - posSlop, indentLimit[i] + indentLimit[j]);
+        if (elasticDepth > 0) targetBias = Math.max(targetBias, elasticDepth * springRate);
+      }
       if (dn === 0) {
         const vn = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
         const hit = -vn;
@@ -249,6 +270,11 @@
       ddBias[m] = targetBias;
       ddInvN[m] = inN;
       ddSumR[m] = sumR;
+      if (compliantContacts) {
+        const gamma = (compliance[i] + compliance[j]) * impulseRate;
+        ddSpring[m] = gamma;
+        ddResponse[m] = inN / (1 + gamma * inN);
+      }
       if (cachedMinSq) {
         ddMinSq[m] = cachedMinSq;
       } else {
@@ -283,6 +309,10 @@
       let targetBias = separation > 0
         ? -separation * invDt
         : separation < deepOverlap ? Math.min(maxDeepBias, -.06 * (separation - deepOverlap) * invDt) : 0;
+      if (compliantContacts) {
+        const elasticDepth = Math.min(-separation - posSlop, indentLimit[i]);
+        if (elasticDepth > 0) targetBias = Math.max(targetBias, elasticDepth * springRate);
+      }
       if (normal[slot] === 0) {
         const outwardSpeed = j === -1 ? plateVelocity : 0;
         const vn = outwardSpeed - vx[i] * nx - vy[i] * ny;
@@ -298,6 +328,11 @@
       }
       const masses = invMass[i];
       invNorm[slot] = 1 / (masses + (j === -1 ? plateInvMass : 0));
+      if (compliantContacts) {
+        const gamma = compliance[i] * impulseRate;
+        wallSpring[slot] = gamma;
+        wallResponse[slot] = invNorm[slot] / (1 + gamma * invNorm[slot]);
+      }
       invTan[slot] = 1 / (masses * 3);
       bias[slot] = targetBias;
       // Rubberized vertical vise jaws (0.80) let clamped granular arches hold against gravity (Janssen's law).
@@ -553,7 +588,9 @@
       const vxI = vx[i], vyI = vy[i], sI = rim[i];
       const rn = outwardSpeed - vxI * nx - vyI * ny;
       const oldNormal = normal[k];
-      let nextNormal = oldNormal + omega * (bias[k] - rn) * invNorm[k];
+      let nextNormal = compliantContacts
+        ? oldNormal + omega * (bias[k] - rn - wallSpring[k] * oldNormal) * wallResponse[k]
+        : oldNormal + omega * (bias[k] - rn) * invNorm[k];
       if (nextNormal < 0) nextNormal = 0;
       normal[k] = nextNormal;
       const dn = nextNormal - oldNormal;
@@ -579,7 +616,9 @@
         const inN = ddInvN[m];
         const rn = dvx * nx + dvy * ny;
         const oldN = ddN[m];
-        let nextN = oldN + omega * (ddBias[m] - rn) * inN;
+        let nextN = compliantContacts
+        ? oldN + omega * (ddBias[m] - rn - ddSpring[m] * oldN) * ddResponse[m]
+        : oldN + omega * (ddBias[m] - rn) * inN;
         if (nextN <= 0) {
           if (oldN === 0) continue;
           nextN = 0;
@@ -612,7 +651,9 @@
         const inN = ddInvN[m];
         const rn = dvx * nx + dvy * ny;
         const oldN = ddN[m];
-        let nextN = oldN + omega * (ddBias[m] - rn) * inN;
+        let nextN = compliantContacts
+        ? oldN + omega * (ddBias[m] - rn - ddSpring[m] * oldN) * ddResponse[m]
+        : oldN + omega * (ddBias[m] - rn) * inN;
         if (nextN <= 0) {
           if (oldN === 0) continue;
           nextN = 0;
@@ -729,7 +770,8 @@
           if (!closed && ((x[i] >= gateLeft && x[i] <= gateRight) || (x[i] >= gate2Left && x[i] <= gate2Right))) continue;
           sep = floor - y[i] - radii[i];
         }
-        const overlap = -(sep + posSlop);
+        const elasticDepth = compliantContacts ? Math.min(indentLimit[i], normal[k] / dt * compliance[i]) : 0;
+        const overlap = -(sep + posSlop + elasticDepth);
         if (overlap <= 0) continue;
         const clamped = overlap * .42;
         const push = (clamped < maxPush ? clamped : maxPush) * invNorm[k];
@@ -925,7 +967,16 @@
         sleepTicks[i] = quiet && grip?.id !== i ? Math.min(sleepThreshold, sleepTicks[i] + 1) : 0;
         if (sleepTicks[i] >= sleepThreshold) readyCount++;
       }
-      // Split-impulse nonlinear Gauss-Seidel position projection: keeps discs rigid without adding bounce energy.
+      if (compliantContacts) {
+        for (let m = 0; m < ddCount; m++) {
+          const i = ddI[m], j = ddJ[m];
+          const force = ddN[m] / dt;
+          ddSumR[m] -= Math.min(indentLimit[i], force * compliance[i]) + Math.min(indentLimit[j], force * compliance[j]);
+          const minD = ddSumR[m] - posSlop;
+          ddMinSq[m] = minD * minD;
+        }
+      }
+      // Split-impulse projection keeps penetration beyond the elastic allowance from adding bounce.
       for (let pass = 0; pass < positionIterations; pass++) {
         if (pass & 1) {
           projectWalls(dwCount, true);
@@ -1007,6 +1058,11 @@
           grid = new Int32Array(cols * rows);
         }
         verletValid = false;
+        wakeAll();
+      },
+      enableCompliance() {
+        if (!realisticDisks || compliantContacts) return;
+        compliantContacts = true;
         wakeAll();
       },
       setPressure(value) { pressure = Math.max(0, Math.min(100, value)); plateTarget = null; wakeAll(); },
@@ -1097,8 +1153,10 @@
               if (offset >= start + stride) offset = -1;
             }
             if (offset >= 0) {
-              diskLoads[offset] = nx;
-              diskLoads[offset + 1] = ny;
+              const radiusFraction = realisticDisks
+                ? 1 - Math.min(indentLimit[i], sn * invDt * compliance[i]) * invRadius[i] : 1;
+              diskLoads[offset] = nx * radiusFraction;
+              diskLoads[offset + 1] = ny * radiusFraction;
               diskLoads[offset + 2] = -fx * scale;
               diskLoads[offset + 3] = -fy * scale;
               if (c < maxLoads) loadCounts[slotI] = c + 1;
@@ -1119,8 +1177,10 @@
                 if (offset >= start + stride) offset = -1;
               }
               if (offset >= 0) {
-                diskLoads[offset] = -nx;
-                diskLoads[offset + 1] = -ny;
+                const radiusFraction = realisticDisks
+                  ? 1 - Math.min(indentLimit[j], sn * invDt * compliance[j]) * invRadius[j] : 1;
+                diskLoads[offset] = -nx * radiusFraction;
+                diskLoads[offset + 1] = -ny * radiusFraction;
                 diskLoads[offset + 2] = fx * scale;
                 diskLoads[offset + 3] = fy * scale;
                 if (c < maxLoads) loadCounts[slotJ] = c + 1;

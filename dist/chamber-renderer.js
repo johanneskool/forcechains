@@ -742,12 +742,35 @@ function getGlassSprites() {
   }
   return glassSprites;
 }
+function clipDiskContacts(disk, x, y) {
+  const { diskLoads, loadCounts, maxLoads } = experiment;
+  const start = disk.slot * maxLoads * 4;
+  const end = start + loadCounts[disk.slot] * 4;
+  const span = 2 * disk.radius;
+  for (let k = start; k < end; k += 4) {
+    const nx = diskLoads[k], ny = diskLoads[k + 1];
+    const edge = Math.hypot(nx, ny);
+    if (!(edge > 0 && edge < .999)) continue;
+    const fx = x + nx * disk.radius, fy = y + ny * disk.radius;
+    const alongX = nx / edge * span, alongY = ny / edge * span;
+    ctx.beginPath();
+    ctx.moveTo(fx - alongY, fy + alongX);
+    ctx.lineTo(fx + alongY, fy - alongX);
+    ctx.lineTo(fx + alongY - 2 * alongX, fy - alongX - 2 * alongY);
+    ctx.lineTo(fx - alongY - 2 * alongX, fy + alongX - 2 * alongY);
+    ctx.closePath();
+    ctx.clip();
+  }
+}
+
 function drawDisk(disk, x, y, raised = 0, opacity = 1) {
   const r = disk.radius * (1 + raised * .18);
-  const decorated = raised || opacity !== 1;
+  const clip = experiment?.realisticDisks && !raised && !disk.hidden && experiment.disks[disk.slot] === disk;
+  const decorated = raised || opacity !== 1 || clip;
   if (decorated) {
     ctx.save();
     ctx.globalAlpha = opacity;
+    if (clip) clipDiskContacts(disk, x, y);
   }
   const lightBand = Math.max(0, Math.min(glassOffsets.length - 1, Math.floor((x - chamber.left) / (trayRight - chamber.left) * glassOffsets.length)));
   if (stackGame && !raised && stackPrevLiftedIds.has(disk.id)) {
@@ -801,7 +824,7 @@ function updateOpticalTiles(now) {
     let cached = cpuStress.get(disk);
     if (count && (cached?.revision !== stressRevision || cached.size !== size)) {
       const reuse = cached?.size === size ? cached.stress : undefined;
-      cached = { revision: stressRevision, size, stress: forceOptics.computePackedStress(size, experiment.diskLoads, disk.slot * experiment.maxLoads * 4, count, reuse) };
+      cached = { revision: stressRevision, size, stress: forceOptics.computePackedStress(size, experiment.diskLoads, disk.slot * experiment.maxLoads * 4, count, reuse, experiment.realisticDisks) };
       cpuStress.set(disk, cached);
     }
     forceOptics.renderPolarized(tileImage.data, size, count ? cached.stress : null, filters);
@@ -877,8 +900,13 @@ function drawForces(now) {
     const size = tileSizes[slot];
     const { x, y } = disk.body.getPosition();
     const r = disk.radius;
+    if (experiment.realisticDisks) {
+      ctx.save();
+      clipDiskContacts(disk, x, y);
+    }
     ctx.drawImage(texture, slot % atlasColumns * textureSize, Math.floor(slot / atlasColumns) * textureSize, size, size,
       x - r, y - r, 2 * r, 2 * r);
+    if (experiment.realisticDisks) ctx.restore();
   }
   ctx.restore();
 }

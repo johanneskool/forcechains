@@ -6,6 +6,8 @@ const PUZZLES_ORIGIN = 'https://play.jkool.dev';
 const isPuzzlesHost = /^(puzzles|play|game)\./i.test(location.hostname);
 const isProdSandboxHost = /^forcechains\.jkool\.dev$/i.test(location.hostname);
 const stackGame = isPuzzlesHost || query.get('stack') === '1';
+const realisticDisks = stackGame && query.get('realistic') === '1';
+const progressSuffix = realisticDisks ? '-realistic' : '';
 const buildStampEl = document.querySelector('#build-stamp');
 const buildId = buildStampEl?.textContent?.match(/Build\s*·\s*([0-9a-f]{7}|local dev)/i)?.[1] || 'dev';
 const assetBuildQuery = (document.querySelector('script[src*="app.js"]')?.getAttribute('src')?.match(/\?[^#]+/)?.[0]) || '';
@@ -29,7 +31,7 @@ function formatNextDailyCountdown(now = new Date()) {
   const m = remMin % 60;
   return h > 0 ? `Next in ${h}h ${String(m).padStart(2, '0')}m` : `Next in ${m}m`;
 }
-const telemetry = typeof forceTelemetry !== 'undefined'
+const telemetry = !realisticDisks && typeof forceTelemetry !== 'undefined'
   ? forceTelemetry.createTelemetry({ active: isPuzzlesHost || (stackGame && query.get('telemetry') === '1'), build: buildId })
   : null;
 const puzzleAttemptCount = new Map();
@@ -194,7 +196,7 @@ let stackFirstMoveSent = false;
 let lastDialDetent = 90;
 let dailyStreak = { count: 0, lastDay: '' };
 try {
-  const s = JSON.parse(localStorage.getItem('force-chains-daily-streak') || 'null');
+  const s = JSON.parse(localStorage.getItem('force-chains-daily-streak' + progressSuffix) || 'null');
   if (s && typeof s.count === 'number') dailyStreak = s;
 } catch { /* optional */ }
 function recordDailyWin(dateLabel) {
@@ -203,7 +205,7 @@ function recordDailyWin(dateLabel) {
   const cur = Date.parse(dateLabel + 'T00:00:00Z');
   const consecutive = prev && (cur - prev) === 86400000;
   dailyStreak = { count: consecutive ? dailyStreak.count + 1 : 1, lastDay: dateLabel };
-  try { localStorage.setItem('force-chains-daily-streak', JSON.stringify(dailyStreak)); } catch { /* optional */ }
+  try { localStorage.setItem('force-chains-daily-streak' + progressSuffix, JSON.stringify(dailyStreak)); } catch { /* optional */ }
 }
 function parseFriendGhostHash() {
   try {
@@ -249,6 +251,7 @@ function buildShareArtifact(level, tier, score, moves) {
     : `${Math.round(moves)} moves`;
   const url = new URL(isPuzzlesHost ? PUZZLES_ORIGIN + '/' : location.href);
   url.searchParams.delete('stack');
+  if (realisticDisks) url.searchParams.set('realistic', '1');
   if (level.id !== 'vault') url.searchParams.set('level', level.id);
   else url.searchParams.delete('level');
   const sil = captureArchSilhouette();
@@ -274,7 +277,7 @@ function pickRackSlot(point) {
   return -1;
 }
 function loadGlobalRecords() {
-  if (!stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
+  if (realisticDisks || !stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
   fetch('/api/records', { cache: 'default' })
     .then(r => r.ok ? r.json() : null)
     .then(data => {
@@ -313,13 +316,13 @@ function checkWorldRecord(level, score) {
   return isNew;
 }
 try {
-  const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}');
+  const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals' + progressSuffix) || '{}');
   if (savedMedals && typeof savedMedals === 'object') puzzleMedals = savedMedals;
-  const savedCleared = JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
+  const savedCleared = realisticDisks ? [] : JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
   if (Array.isArray(savedCleared)) for (const id of savedCleared) if (!(puzzleMedals[id] >= 1)) puzzleMedals[id] = 1;
-  const savedRecs = JSON.parse(localStorage.getItem('force-chains-puzzle-records') || '{}');
+  const savedRecs = JSON.parse(localStorage.getItem('force-chains-puzzle-records' + progressSuffix) || '{}');
   if (savedRecs && typeof savedRecs === 'object') puzzleRecords = savedRecs;
-  const legacyRec = Number(localStorage.getItem('force-chains-stack-record'));
+  const legacyRec = realisticDisks ? 0 : Number(localStorage.getItem('force-chains-stack-record'));
   if (Number.isFinite(legacyRec) && legacyRec > 0 && !(puzzleRecords.vault > legacyRec)) puzzleRecords.vault = legacyRec;
 } catch { /* Storage is optional. */ }
 const stackInstructions = 'Drag a disc onto the top, or tap to take and tap above to place.';
@@ -478,8 +481,8 @@ function currentPuzzleRecord() {
 
 function savePuzzleProgress() {
   try {
-    localStorage.setItem('force-chains-puzzle-medals', JSON.stringify(puzzleMedals));
-    localStorage.setItem('force-chains-puzzle-records', JSON.stringify(puzzleRecords));
+    localStorage.setItem('force-chains-puzzle-medals' + progressSuffix, JSON.stringify(puzzleMedals));
+    localStorage.setItem('force-chains-puzzle-records' + progressSuffix, JSON.stringify(puzzleRecords));
   } catch { /* Storage is optional. */ }
 }
 
@@ -977,7 +980,8 @@ function reset(demo = false) {
   }
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled || stackGame, bidisperse, timeStep: physicsTimeStep,
-    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null };
+    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame,
+    realisticDisks: realisticDisks && currentPuzzle?.engine !== 'continuum', puzzleId: stackGame ? currentPuzzle?.id : null };
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
     maxLoads: 16, threaded: true, plateLoad: 0, floorClosed: false,
@@ -2000,7 +2004,16 @@ if (stackGame) {
   board.setAttribute('aria-describedby', 'stack-help');
   document.querySelector('#stack-stats').hidden = false;
   stackHelp.hidden = false;
+  const diskToggle = document.querySelector('#realistic-disks');
+  diskToggle.setAttribute('aria-pressed', String(realisticDisks));
+  diskToggle.addEventListener('click', () => {
+    const url = new URL(location.href);
+    if (realisticDisks) url.searchParams.delete('realistic');
+    else url.searchParams.set('realistic', '1');
+    location.assign(url);
+  });
   const telemetryToggle = document.querySelector('#telemetry-toggle');
+  if (realisticDisks) telemetryToggle.disabled = true;
   const telemetryBanner = document.querySelector('#telemetry-banner');
   const telemetryOptout = document.querySelector('#telemetry-optout');
   const telemetryOk = document.querySelector('#telemetry-ok');

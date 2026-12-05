@@ -85,7 +85,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
       disk.heavy = Boolean(dFlags & 2);
       disk.isTarget = Boolean(dFlags & 4);
       disk.soft = Boolean(dFlags & 8);
-      disk.density = disk.heavy ? 3.8 : 1;
+      disk.density = disk.soft ? .55 : disk.heavy ? 3.8 : 1;
       disks[slot] = disk;
       offset += layout.diskStride;
     }
@@ -110,7 +110,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
   const buffers = [new ArrayBuffer(layout.size), new ArrayBuffer(layout.size)];
   worker.postMessage({ type: 'initialize', generation, options, speed: options.speed, buffers }, buffers);
   return {
-    threaded: true, disks, homeRight: options.bulkRight, maxLoads: layout.maxLoads,
+    threaded: true, realisticDisks: Boolean(options.realisticDisks), disks, homeRight: options.bulkRight, maxLoads: layout.maxLoads,
     timeStep: options.timeStep || forceModel.timeStep,
     contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contacts; } },
     piston: {

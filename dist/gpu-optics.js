@@ -42,11 +42,22 @@ function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
     varying vec2 point;
     uniform vec4 loads[${maxLoads}];
     uniform int count;
+    uniform bool deformDiscs;
     uniform float pixelRadius;
     uniform vec3 filters;
     uniform sampler2D michelLevyLUT;
     void main() {
       float coverage = clamp((.98 - length(point)) * pixelRadius + .5, 0., 1.);
+      if (coverage > 0. && deformDiscs && dot(point, point) > .74) {
+        for (int i = 0; i < ${maxLoads}; i++) {
+          if (i >= count) break;
+          vec2 boundary = loads[i].xy;
+          float edge = length(boundary);
+          if (edge < .999 && edge > 0.) {
+            coverage = min(coverage, clamp((edge - dot(point, boundary) / edge) * pixelRadius + .5, 0., 1.));
+          }
+        }
+      }
       if (coverage == 0.) discard;
       vec2 stress = vec2(0.);
       for (int i = 0; i < ${maxLoads}; i++) {
@@ -55,6 +66,7 @@ function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
         vec2 d = point - load.xy;
         vec2 d2 = d*d;
         float a2 = clamp(.0025 + .0005 * length(load.zw), .0025, .055);
+        if (deformDiscs) a2 = max(a2, 1. - dot(load.xy, load.xy));
         float ds = d2.x + d2.y + a2;
         float w = dot(d, load.zw) / (ds*ds);
         stress += w * vec2(d2.x - d2.y, 2.*d.x*d.y);
@@ -78,8 +90,9 @@ ${color}
         out vec4 outputColor;`)
       .replace(/uniform vec4 loads\[\d+\];/, 'uniform highp sampler2D loadTexture;')
       .replace('uniform int count;', '').replace('uniform float pixelRadius;', '')
-      .replace(' * pixelRadius', ' * discInfo.x')
-      .replace('i >= count', 'i >= int(discInfo.y)')
+      .replaceAll(' * pixelRadius', ' * discInfo.x')
+      .replaceAll('i >= count', 'i >= int(discInfo.y)')
+      .replace('vec2 boundary = loads[i].xy;', 'vec2 boundary = texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0).xy;')
       .replace('vec4 load = loads[i];', 'vec4 load = texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0);')
       .replace('float a2 = clamp(.0025 + .0005 * length(load.zw), .0025, .055);', 'float a2 = clamp(.0025 + (matId == 7 ? .0016 : .0005) * length(load.zw), .0025, matId == 7 ? .12 : .055);')
       .replace('texture2D(', 'texture(')
@@ -119,7 +132,7 @@ ${color}
   const corner = gl.getAttribLocation(program, 'corner');
   gl.enableVertexAttribArray(corner);
   gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
-  const uniform = Object.fromEntries(['rectangle','loads[0]','count','pixelRadius','filters']
+  const uniform = Object.fromEntries(['rectangle','loads[0]','count','pixelRadius','filters','deformDiscs']
     .map(name => [name, gl.getUniformLocation(program, name)]));
   const instances = batch ? new Float32Array(maxDiscs * 7) : null;
   let instanceBuffer, loadTexture = null;
@@ -204,7 +217,8 @@ ${color}
           texture(stressTexture, (tileOrigin + local) / vec2(${width}., ${height}.)).rg;`;
     const displayFragment = fragment.slice(0, beginStress)
       .replace('(.98 - length(point))', '(1. - length(point))')
-      .replace('uniform highp sampler2D loadTexture;', `uniform highp sampler2D stressTexture;
+      .replace('uniform highp sampler2D loadTexture;', `uniform highp sampler2D loadTexture;
+        uniform highp sampler2D stressTexture;
         uniform sampler2D backdropTexture;
         uniform vec4 camera;
         uniform vec2 sceneSize;
@@ -325,7 +339,7 @@ ${atlasSample}
       void main() { outputColor = texelFetch(backdropTexture, ivec2(gl_FragCoord.xy), 0); }`);
     gl.linkProgram(blit);
     const direct = gl.createProgram();
-    const directFragment = displayFragment.replace('sampler2D stressTexture;', 'sampler2D loadTexture;')
+    const directFragment = displayFragment.replace('uniform highp sampler2D stressTexture;', '')
       .replace(atlasSample, fragment.slice(beginStress, endStress).replace('if (i >=', 'if (!lens || i >='));
     attach(direct, gl.VERTEX_SHADER, vertex);
     attach(direct, gl.FRAGMENT_SHADER, directFragment);
@@ -378,6 +392,7 @@ ${atlasSample}
       gl.uniform1i(gl.getUniformLocation(direct, 'backdropTexture'), 3);
     }
     bindSpectrum(display);
+    gl.uniform1i(gl.getUniformLocation(display, 'loadTexture'), 0);
     gl.uniform1i(gl.getUniformLocation(display, 'stressTexture'), 1);
     gl.uniform1i(gl.getUniformLocation(display, 'backdropTexture'), 3);
     function sceneUniforms(p, includeFilters = false) {
@@ -400,6 +415,9 @@ ${atlasSample}
       } : null,
       showScene: gl.getUniformLocation(display, 'scene'),
       showLens: gl.getUniformLocation(display, 'lens'),
+      deformField: gl.getUniformLocation(field, 'deformDiscs'),
+      deformDisplay: gl.getUniformLocation(display, 'deformDiscs'),
+      deformDirect: directReady ? gl.getUniformLocation(direct, 'deformDiscs') : null,
       filters: gl.getUniformLocation(display, 'filters'),
       shimmerTime: gl.getUniformLocation(display, 'shimmerTime'),
       previousLoads: new Float32Array(maxDiscs * maxLoads * 4),
@@ -407,7 +425,7 @@ ${atlasSample}
     };
   }
 
-  function updateAtlas({ disks, diskLoads, loadCounts }, pixelsPerArea, moving) {
+  function updateAtlas({ disks, diskLoads, loadCounts, realisticDisks }, pixelsPerArea, moving) {
     let count = 0, minSlot = maxDiscs, maxSlot = -1, screenFragments = 0;
     let pending = false;
     for (const disk of disks) {
@@ -452,6 +470,7 @@ ${atlasSample}
     gl.bindFramebuffer(gl.FRAMEBUFFER, atlas.framebuffer);
     gl.viewport(0, 0, atlas.width, atlas.height);
     gl.useProgram(atlas.field);
+    gl.uniform1i(atlas.deformField, Number(Boolean(realisticDisks)));
     gl.bindVertexArray(atlas.vao);
     const minRow = minSlot >> 4, maxRow = maxSlot >> 4;
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, minRow, loadTexWidth, maxRow - minRow + 1,
@@ -545,6 +564,8 @@ ${atlasSample}
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(atlasMode ? atlas.display : atlas?.direct || program);
+    const deformationUniform = atlasMode ? atlas.deformDisplay : atlas?.direct ? atlas.deformDirect : uniform.deformDiscs;
+    gl.uniform1i(deformationUniform, Number(Boolean(experiment.realisticDisks)));
     if (atlasMode || atlas?.direct) {
       const controls = atlasMode ? { scene: atlas.showScene, lens: atlas.showLens, shimmerTime: atlas.shimmerTime, geometry: atlas.scene?.displayUniforms }
         : atlas.directUniforms;
@@ -617,7 +638,7 @@ ${atlasSample}
         }
       }
       if (batch && slot) {
-        if (!atlasMode && packedRows) {
+        if ((!atlasMode || experiment.realisticDisks) && packedRows) {
           const uploadRows = Math.ceil(packedRows / loadRowsPerTile);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, loadTexWidth, uploadRows, gl.RGBA, gl.FLOAT, diskLoads);
         }
