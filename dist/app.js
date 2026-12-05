@@ -1065,7 +1065,7 @@ function updateStackRound() {
       score: scoreVal,
       moves: stackRound.removed + stackRound.placed,
       durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
-      ...(stackMoveSeq.length ? { meta: { seq: stackMoveSeq.slice(-16) } } : {})
+      ...(stackMoveSeq.length ? { meta: { seq: stackMoveSeq.slice(0, 40) } } : {})
     });
     requestFrame();
     return;
@@ -3320,15 +3320,16 @@ board.addEventListener('pointerdown', event => {
     if (!stackRound || stackRound.collapsed || stackPlacing) return;
     const rackIdx = canPlaceInPuzzle() && stackHand.length ? pickRackSlot(point) : -1;
     if (rackIdx >= 0 && rackIdx < stackHand.length) {
-      // Grabbed directly out of the physical 3-slot staging rack!
+      // Grab or tap directly in the physical 3-slot staging rack to promote & aim.
       if (rackIdx > 0) {
         const [chosen] = stackHand.splice(rackIdx, 1);
         stackHand.unshift(chosen);
+        syncHandUi();
       }
       stackHoverPoint = point;
       stackHoverDisk = null;
       gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
-        slop: dragSlop, moved: false, startDisk: null, lifted: true, aiming: true, pointerType: event.pointerType };
+        slop: dragSlop, moved: false, startDisk: null, lifted: true, aiming: true, fromRack: true, pointerType: event.pointerType };
       audio?.lift(panAt(point.x), Boolean(stackHand[0]?.heavy));
       telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'rack_drag', meta: { rackDrags: 1 } });
       board.setPointerCapture(event.pointerId);

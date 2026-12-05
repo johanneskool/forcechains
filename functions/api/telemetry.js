@@ -48,7 +48,7 @@ function cleanMeta(v) {
     else if (typeof val === 'number' && Number.isFinite(val)) out[k] = Math.round(val);
     else if (typeof val === 'string') out[k] = val.slice(0, 24);
   }
-  if (Array.isArray(v.seq) && v.seq.length && v.seq.length <= 16) {
+  if (Array.isArray(v.seq) && v.seq.length && v.seq.length <= 40) {
     const seq = [];
     for (const step of v.seq) {
       if (!Array.isArray(step) || step.length < 2) continue;
@@ -61,7 +61,7 @@ function cleanMeta(v) {
     if (seq.length) out.seq = seq;
   }
   const s = JSON.stringify(out);
-  return s.length > 2 && s.length <= 900 ? s : null;
+  return s.length > 2 && s.length <= 1600 ? s : null;
 }
 
 function cleanSilhouette(v) {
