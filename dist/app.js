@@ -87,9 +87,12 @@ const levelsClose = document.querySelector('#levels-close');
 const stackAction = document.querySelector('#stack-action');
 const stackStats = document.querySelector('#stack-stats');
 const stackHelp = document.querySelector('#stack-help');
+const stackHandWrap = document.querySelector('#stack-hand-wrap');
 const stackBudget = document.querySelector('#stack-budget');
 const stackGoalWrap = document.querySelector('#stack-goal-wrap');
+const stackGoalLabel = document.querySelector('#stack-goal-label');
 const stackGoalOutput = document.querySelector('#stack-goal');
+const stackHeightWrap = document.querySelector('#stack-height-wrap');
 const stackHeight = document.querySelector('#stack-height');
 const stackRecordWrap = document.querySelector('#stack-record-wrap');
 const stackRecordOutput = document.querySelector('#stack-record');
@@ -97,11 +100,13 @@ const stackHand = [];
 let stackRound, stackPlacing = false, stackScorePending = false;
 let stackHoverPoint = null, stackHoverDisk = null, stackLastRemoved = null, stackCollapseMark = null;
 let stackCelebrateTimer = null;
-const clearedPuzzles = new Set();
+let puzzleMedals = {};
 let puzzleRecords = {};
 try {
+  const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}');
+  if (savedMedals && typeof savedMedals === 'object') puzzleMedals = savedMedals;
   const savedCleared = JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
-  if (Array.isArray(savedCleared)) for (const id of savedCleared) clearedPuzzles.add(id);
+  if (Array.isArray(savedCleared)) for (const id of savedCleared) if (!(puzzleMedals[id] >= 1)) puzzleMedals[id] = 1;
   const savedRecs = JSON.parse(localStorage.getItem('force-chains-puzzle-records') || '{}');
   if (savedRecs && typeof savedRecs === 'object') puzzleRecords = savedRecs;
   const legacyRec = Number(localStorage.getItem('force-chains-stack-record'));
@@ -201,12 +206,37 @@ function chamberInnerRight() {
   return trayRight;
 }
 
+function levelMedal(id) {
+  return Math.max(0, Math.min(3, Number(puzzleMedals[id]) || 0));
+}
+
+function clearedCount() {
+  if (!puzzleCatalog) return Object.values(puzzleMedals).filter(m => m >= 1).length;
+  return puzzleCatalog.levels.filter(l => levelMedal(l.id) >= 1).length;
+}
+
+function medalSummaryText() {
+  if (!puzzleCatalog) return '';
+  let g = 0, s = 0, b = 0;
+  for (const lv of puzzleCatalog.levels) {
+    const m = levelMedal(lv.id);
+    if (m === 3) g++; else if (m === 2) s++; else if (m === 1) b++;
+  }
+  const total = g + s + b;
+  const parts = [`${total}/${puzzleCatalog.levels.length} cleared`];
+  if (g) parts.push(`${g} Gold`);
+  if (s) parts.push(`${s} Silver`);
+  if (b) parts.push(`${b} Bronze`);
+  if (!total) parts.push('pick any branch');
+  return parts.join(' · ');
+}
+
 function puzzleGoalTag(level) {
   if (!level) return '';
   const g = level.goal;
-  if (g.type === 'height') return `Reach +${g.target.toFixed(1)}`;
-  if (g.type === 'excavate') return `Remove ${g.target}`;
-  return 'Free golden disc';
+  if (g.type === 'height') return `+${g.bronze.toFixed(1)} · +${g.silver.toFixed(1)} · +${g.gold.toFixed(1)}`;
+  if (g.type === 'excavate') return `${g.bronze} · ${g.silver} · ${g.gold} discs`;
+  return `Free · ≤${g.silver} · ≤${g.gold} moves`;
 }
 
 function currentPuzzleRecord() {
@@ -215,9 +245,22 @@ function currentPuzzleRecord() {
 
 function savePuzzleProgress() {
   try {
-    localStorage.setItem('force-chains-puzzles-cleared', JSON.stringify([...clearedPuzzles]));
+    localStorage.setItem('force-chains-puzzle-medals', JSON.stringify(puzzleMedals));
     localStorage.setItem('force-chains-puzzle-records', JSON.stringify(puzzleRecords));
   } catch { /* Storage is optional. */ }
+}
+
+function measureRescueTargetLoad() {
+  if (!experiment || currentPuzzle?.goal.type !== 'rescue') return null;
+  const target = experiment.disks.find(d => d.isTarget && !d.hidden);
+  if (!target) return 0;
+  const count = experiment.loadCounts[target.slot];
+  const base = target.slot * experiment.maxLoads * 4;
+  let sum = 0;
+  for (let k = 0; k < count; k++) {
+    sum += Math.hypot(experiment.diskLoads[base + k * 4 + 2], experiment.diskLoads[base + k * 4 + 3]);
+  }
+  return sum;
 }
 
 function updateStackRecordUi() {
@@ -233,21 +276,58 @@ function updateStackGoalUi() {
   if (!currentPuzzle) { stackGoalWrap.hidden = true; return; }
   stackGoalWrap.hidden = false;
   const g = currentPuzzle.goal;
+  const tier = stackRound?.medal ?? 0;
+  const next = puzzleCatalog?.nextMedalTarget(currentPuzzle, tier);
+  if (stackHandWrap) stackHandWrap.hidden = g.type !== 'height';
+  if (stackHeightWrap) {
+    const labelNode = stackHeightWrap.firstChild;
+    if (g.type === 'height') {
+      if (labelNode?.nodeType === 3) labelNode.textContent = 'Best ';
+    } else if (g.type === 'excavate') {
+      if (labelNode?.nodeType === 3) labelNode.textContent = 'Removed ';
+      stackHeight.value = String(stackRound?.removed ?? 0);
+    } else {
+      if (labelNode?.nodeType === 3) labelNode.textContent = 'Moves ';
+      stackHeight.value = String(stackRound?.removed ?? 0);
+    }
+  }
   if (g.type === 'height') {
-    stackGoalOutput.value = `+${g.target.toFixed(1)}`;
+    if (next) {
+      if (stackGoalLabel) stackGoalLabel.textContent = next.name;
+      stackGoalOutput.value = `+${next.value.toFixed(1)}`;
+    } else {
+      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
+      stackGoalOutput.value = 'Gold ✓';
+    }
   } else if (g.type === 'excavate') {
-    const done = stackRound?.removed ?? 0;
-    stackGoalOutput.value = `${Math.min(done, g.target)}/${g.target}`;
+    if (next) {
+      if (stackGoalLabel) stackGoalLabel.textContent = next.name;
+      stackGoalOutput.value = `${stackRound?.removed ?? 0}/${next.value}`;
+    } else {
+      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
+      stackGoalOutput.value = 'Gold ✓';
+    }
   } else {
-    stackGoalOutput.value = stackRound?.cleared ? 'Freed' : 'Unload & pull';
+    if (stackRound?.medal) {
+      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
+      stackGoalOutput.value = `${puzzleCatalog.MEDAL_NAMES[stackRound.medal]} ✓`;
+    } else {
+      if (stackGoalLabel) stackGoalLabel.textContent = 'Target';
+      const curLoad = measureRescueTargetLoad();
+      const baseLoad = stackRound?.initialTargetLoad || 1;
+      if (curLoad === null) stackGoalOutput.value = 'Heavy';
+      else if (curLoad / baseLoad <= .28) stackGoalOutput.value = 'Safe!';
+      else if (curLoad / baseLoad <= .62) stackGoalOutput.value = 'Calming';
+      else stackGoalOutput.value = 'Heavy';
+    }
   }
 }
 
 function nextRecommendedPuzzle() {
   if (!puzzleCatalog) return null;
-  if (currentPuzzle?.next && !clearedPuzzles.has(currentPuzzle.next)) return puzzleCatalog.getLevel(currentPuzzle.next);
+  if (currentPuzzle?.next && levelMedal(currentPuzzle.next) === 0) return puzzleCatalog.getLevel(currentPuzzle.next);
   if (currentPuzzle?.next) return puzzleCatalog.getLevel(currentPuzzle.next);
-  return puzzleCatalog.levels.find(l => !clearedPuzzles.has(l.id)) || null;
+  return puzzleCatalog.levels.find(l => levelMedal(l.id) === 0) || null;
 }
 
 function showStackAction(kind) {
@@ -257,20 +337,34 @@ function showStackAction(kind) {
   const makeBtn = (label, cls, fn) => Object.assign(document.createElement('button'), {
     type: 'button', className: cls, textContent: label, onclick: fn
   });
+  const makeMedalBadge = tier => {
+    const key = puzzleCatalog?.MEDAL_KEYS[tier] || 'bronze';
+    const name = puzzleCatalog?.MEDAL_NAMES[tier] || 'Bronze';
+    const span = document.createElement('span');
+    span.className = `action-medal medal-${key}`;
+    span.innerHTML = `<i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}`;
+    return span;
+  };
+  const next = nextRecommendedPuzzle();
+  const hasNext = next && next.id !== currentPuzzle?.id;
   if (kind === 'collapse') {
-    stackAction.replaceChildren(
-      makeBtn('Try again', 'action-primary', () => reset()),
-      makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.())
-    );
-  } else if (kind === 'clear') {
-    const next = nextRecommendedPuzzle();
-    const btns = [];
-    if (next && next.id !== currentPuzzle?.id) {
-      btns.push(makeBtn(`Next: ${next.title} →`, 'action-win', () => selectPuzzle(next.id)));
-    }
-    btns.push(makeBtn('Keep going', 'action-secondary', () => showStackAction(null)));
-    btns.push(makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.()));
-    stackAction.replaceChildren(...btns);
+    const banked = Math.max(stackRound?.medal || 0, currentPuzzle ? levelMedal(currentPuzzle.id) : 0);
+    const items = [];
+    if (banked > 0) items.push(makeMedalBadge(banked));
+    items.push(makeBtn('Try again', 'action-primary', () => reset()));
+    if (banked > 0 && hasNext) items.push(makeBtn(`Next: ${next.title} →`, 'action-win', () => selectPuzzle(next.id)));
+    items.push(makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.()));
+    stackAction.replaceChildren(...items);
+  } else if (kind === 'medal') {
+    const tier = stackRound?.medal || 1;
+    const nextTarget = puzzleCatalog?.nextMedalTarget(currentPuzzle, tier);
+    const items = [makeMedalBadge(tier)];
+    if (hasNext) items.push(makeBtn(`Next: ${next.title} →`, 'action-win', () => selectPuzzle(next.id)));
+    const keepLabel = nextTarget && currentPuzzle?.goal.type !== 'rescue'
+      ? `Go for ${nextTarget.name}` : 'Keep going';
+    items.push(makeBtn(keepLabel, 'action-secondary', () => showStackAction(null)));
+    items.push(makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.()));
+    stackAction.replaceChildren(...items);
   }
 }
 
@@ -278,24 +372,31 @@ function renderLevelsTree() {
   if (!stackGame || !puzzleCatalog || !levelsTree) return;
   if (levelsButton && currentPuzzle) {
     levelsButton.hidden = false;
-    const mark = clearedPuzzles.has(currentPuzzle.id) ? '✓ ' : '';
-    levelsButton.textContent = `${mark}${currentPuzzle.num}/${puzzleCatalog.levels.length} · ${currentPuzzle.title}`;
+    const m = levelMedal(currentPuzzle.id);
+    const key = puzzleCatalog.MEDAL_KEYS[m];
+    const dot = m > 0 ? `<i class="medal-dot medal-${key}" style="margin-right:.35rem;vertical-align:middle" aria-hidden="true"></i>` : '';
+    levelsButton.innerHTML = `${dot}${currentPuzzle.num}/${puzzleCatalog.levels.length} · ${currentPuzzle.title}`;
   }
   if (levelsProgress) {
-    levelsProgress.textContent = `${clearedPuzzles.size} of ${puzzleCatalog.levels.length} cleared · pick any branch`;
+    levelsProgress.textContent = medalSummaryText();
   }
   const makeNode = id => {
     const lv = puzzleCatalog.getLevel(id);
-    const cleared = clearedPuzzles.has(id);
+    const m = levelMedal(id);
     const active = currentPuzzle?.id === id;
-    const parentsOk = !lv.parents.length || lv.parents.some(p => clearedPuzzles.has(p));
+    const parentsOk = !lv.parents.length || lv.parents.some(p => levelMedal(p) >= 1);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'level-node' + (active ? ' active' : '') + (cleared ? ' cleared' : '') + (parentsOk && !cleared ? ' recommended' : '');
+    btn.className = 'level-node' + (active ? ' active' : '') + (m ? ` cleared medal-${m}` : '') + (parentsOk && !m ? ' recommended' : '');
     btn.dataset.level = id;
-    btn.innerHTML = `<span class="node-num">${cleared ? '✓' : lv.num}</span>` +
+    const key = puzzleCatalog.MEDAL_KEYS[m];
+    const name = puzzleCatalog.MEDAL_NAMES[m];
+    const badge = m
+      ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>`
+      : (active ? '<span style="color:#ffcd73">●</span>' : '');
+    btn.innerHTML = `<span class="node-num">${lv.num}</span>` +
       `<span class="node-meta"><span class="node-name">${lv.title}</span><span class="node-goal">${puzzleGoalTag(lv)}</span></span>` +
-      `<span class="node-badge">${cleared ? '✓' : active ? '●' : ''}</span>`;
+      `<span class="node-badge">${badge}</span>`;
     btn.onclick = () => selectPuzzle(id);
     return btn;
   };
@@ -347,12 +448,13 @@ function selectPuzzle(id) {
   reset();
 }
 
-function flashStackStats(cleared = false) {
+function flashStackStats(tier = 0) {
   if (!stackStats) return;
-  const cls = cleared ? 'cleared' : 'celebrate';
+  stackStats.classList.remove('celebrate', 'cleared', 'medal-1', 'medal-2', 'medal-3');
+  const cls = tier >= 1 ? `medal-${tier}` : 'celebrate';
   stackStats.classList.add(cls);
   clearTimeout(stackCelebrateTimer);
-  stackCelebrateTimer = setTimeout(() => stackStats.classList.remove('celebrate', 'cleared'), 1100);
+  stackCelebrateTimer = setTimeout(() => stackStats.classList.remove('celebrate', 'cleared', 'medal-1', 'medal-2', 'medal-3'), 1200);
 }
 
 function finishStackPlacement(accepted) {
@@ -369,18 +471,25 @@ function finishStackPlacement(accepted) {
   requestFrame();
 }
 
-function completeCurrentPuzzle() {
-  if (!stackRound || stackRound.cleared || !currentPuzzle) return;
+function awardPuzzleMedal(tier) {
+  if (!stackRound || !currentPuzzle || tier <= stackRound.medal) return;
+  stackRound.medal = tier;
   stackRound.cleared = true;
-  clearedPuzzles.add(currentPuzzle.id);
-  savePuzzleProgress();
+  if (tier > levelMedal(currentPuzzle.id)) {
+    puzzleMedals[currentPuzzle.id] = tier;
+    savePuzzleProgress();
+  }
   renderLevelsTree();
   updateStackGoalUi();
-  audio?.chime?.(true);
-  vibrate(14);
-  flashStackStats(true);
-  stackHelp.textContent = `${currentPuzzle.title} cleared!`;
-  showStackAction('clear');
+  audio?.chime?.(tier >= 2);
+  vibrate(tier >= 3 ? 18 : 12);
+  flashStackStats(tier);
+  const name = puzzleCatalog.MEDAL_NAMES[tier];
+  const next = puzzleCatalog.nextMedalTarget(currentPuzzle, tier);
+  stackHelp.textContent = next && currentPuzzle.goal.type !== 'rescue'
+    ? `${name} medal banked! Keep going for ${next.name}, or advance.`
+    : `${name} medal banked — ${currentPuzzle.title} mastered!`;
+  showStackAction('medal');
   requestFrame();
 }
 
@@ -403,7 +512,8 @@ function updateStackRound() {
     const diam = currentPuzzle?.layout.scoreDiameter ?? (diameterSum / count);
     stackRound = {
       start: top, best: top, diameter: diam, initial: count,
-      removed: 0, targetRescued: false, collapsed: false, cleared: false
+      initialTargetLoad: measureRescueTargetLoad() || 100,
+      removed: 0, targetRescued: false, collapsed: false, cleared: false, medal: 0
     };
     stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
     updateStackRecordUi();
@@ -413,22 +523,24 @@ function updateStackRound() {
     return;
   }
   if (stackPlacing) return;
+  if (currentPuzzle?.goal.type === 'rescue' && !stackRound.medal) updateStackGoalUi();
   const dropped = stackRound.initial - (count + stackHand.length);
   const maxAllowedDrop = Math.max(3, Math.ceil(stackRound.initial * .05));
   if (dropped >= maxAllowedDrop) {
     stackRound.collapsed = true;
     audio?.collapse?.();
     vibrate(24);
-    const prefix = stackRound.best < stackRound.start
+    const bankedName = stackRound.medal ? `${puzzleCatalog.MEDAL_NAMES[stackRound.medal]} banked — ` : '';
+    const prefix = bankedName || (stackRound.best < stackRound.start
       ? `Reached +${((stackRound.start - stackRound.best) / stackRound.diameter).toFixed(1)} — `
-      : 'Arch collapsed — ';
+      : 'Arch collapsed — ');
     if (stackLastRemoved) {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
       stackHelp.textContent = prefix + (stackLastRemoved.wasKeystone
         ? 'you pulled a load-bearing keystone!'
         : 'the arch shifted under load.');
     } else {
-      stackHelp.textContent = stackRound.best < stackRound.start ? `${prefix}arch collapsed.` : 'Arch collapsed.';
+      stackHelp.textContent = bankedName ? `${bankedName}Arch collapsed.` : 'Arch collapsed.';
     }
     resetButton.textContent = 'Play again';
     showStackAction('collapse');
@@ -436,12 +548,14 @@ function updateStackRound() {
     return;
   }
   const settled = !simulationMoving();
-  if (settled && currentPuzzle && !stackRound.cleared) {
+  if (settled && currentPuzzle) {
     const g = currentPuzzle.goal;
-    if (g.type === 'excavate' && stackRound.removed >= g.target) {
-      completeCurrentPuzzle();
-    } else if (g.type === 'rescue' && stackRound.targetRescued) {
-      completeCurrentPuzzle();
+    if (g.type === 'excavate') {
+      const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
+      if (tier > stackRound.medal) awardPuzzleMedal(tier);
+    } else if (g.type === 'rescue' && stackRound.targetRescued && !stackRound.medal) {
+      const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
+      awardPuzzleMedal(tier || 1);
     }
   }
   if (stackScorePending && settled) {
@@ -449,7 +563,9 @@ function updateStackRound() {
     const delta = (stackRound.start - top) / stackRound.diameter;
     if (top < stackRound.best - .02) {
       stackRound.best = top;
-      stackHeight.value = `+${delta.toFixed(1)} discs`;
+      if (!currentPuzzle || currentPuzzle.goal.type === 'height') {
+        stackHeight.value = `+${delta.toFixed(1)} discs`;
+      }
       const id = currentPuzzle?.id || 'vault';
       const isRecord = delta > currentPuzzleRecord() + .05;
       if (isRecord) {
@@ -457,15 +573,16 @@ function updateStackRound() {
         savePuzzleProgress();
         updateStackRecordUi();
       }
-      if (currentPuzzle?.goal.type === 'height' && !stackRound.cleared && delta >= currentPuzzle.goal.target - .02) {
-        completeCurrentPuzzle();
+      const tier = currentPuzzle?.goal.type === 'height' ? puzzleCatalog.medalFor(currentPuzzle, delta) : 0;
+      if (tier > stackRound.medal) {
+        awardPuzzleMedal(tier);
       } else {
         stackHelp.textContent = isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
         audio?.chime?.(isRecord);
-        flashStackStats(false);
+        flashStackStats(0);
         requestFrame();
       }
-    } else if (!stackRound.cleared) {
+    } else if (!stackRound.medal) {
       stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
     }
   }
@@ -1610,11 +1727,21 @@ function paintBoard(now, holdProgress) {
         ctx.fillText(`+${Math.round(discsUp)}`, chamber.left + tickW + 4 * css, yTick);
       }
     }
-    // Etched in-world height target line for Height puzzles.
+    // Etched in-world next-medal target line for Height puzzles (1 clean line at a time!).
     if (currentPuzzle?.goal.type === 'height') {
-      const goalY = stackRound.start - currentPuzzle.goal.target * stackRound.diameter;
+      const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal);
+      const targetVal = nextM ? nextM.value : currentPuzzle.goal.gold;
+      const goalY = stackRound.start - targetVal * stackRound.diameter;
       if (goalY > trayTop + .1) {
-        ctx.strokeStyle = stackRound.cleared ? 'rgba(136, 238, 178, 0.75)' : 'rgba(255, 205, 115, 0.58)';
+        const lineCol = !nextM ? 'rgba(255, 210, 100, 0.85)'
+          : nextM.tier === 1 ? 'rgba(232, 160, 104, 0.72)'
+          : nextM.tier === 2 ? 'rgba(212, 223, 230, 0.72)'
+          : 'rgba(255, 210, 100, 0.78)';
+        const textCol = !nextM ? '#ffe79e'
+          : nextM.tier === 1 ? '#f6ba8a'
+          : nextM.tier === 2 ? '#e4eef5'
+          : '#ffe394';
+        ctx.strokeStyle = lineCol;
         ctx.lineWidth = Math.max(.024, 1.4 * css);
         ctx.setLineDash([7 * css, 4 * css]);
         ctx.beginPath();
@@ -1625,9 +1752,9 @@ function paintBoard(now, holdProgress) {
         ctx.font = `700 ${Math.max(.24, 11 * css)}px system-ui`;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
-        ctx.fillStyle = stackRound.cleared ? '#9cf5be' : '#ffd584';
+        ctx.fillStyle = textCol;
         ctx.fillText(
-          `${stackRound.cleared ? '✓ ' : ''}GOAL +${currentPuzzle.goal.target.toFixed(1)}`,
+          nextM ? `${nextM.name.toUpperCase()} +${targetVal.toFixed(1)}` : `★ GOLD +${targetVal.toFixed(1)}`,
           right - .14, goalY - .06
         );
       }
@@ -1665,7 +1792,7 @@ function paintBoard(now, holdProgress) {
       ctx.arc(x, y, stackHoverDisk.radius + .07, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-    } else if (stackHand.length && stackHoverPoint) {
+    } else if (stackHand.length && stackHoverPoint && currentPuzzle?.goal.type !== 'excavate') {
       const item = stackHand[0];
       const r = item.radius;
       const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, stackHoverPoint.x));
@@ -1684,8 +1811,9 @@ function paintBoard(now, holdProgress) {
           ctx.stroke();
         }
         const newTop = previewY - r;
-        const beatsBest = newTop < stackRound.best - .02;
-        if (beatsBest && (!currentPuzzle || currentPuzzle.goal.type === 'height')) {
+        const isHeightGoal = !currentPuzzle || currentPuzzle.goal.type === 'height';
+        const beatsBest = isHeightGoal && newTop < stackRound.best - .02;
+        if (beatsBest) {
           ctx.strokeStyle = 'rgba(136, 238, 178, 0.65)';
           ctx.lineWidth = Math.max(.024, 1.4 * ratio / scale);
           ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
@@ -1825,10 +1953,13 @@ function removeDiscs(disks, lift = 0) {
     }
     stackBudget.value = stackHand.length;
     updateStackGoalUi();
-    if (!stackRound?.cleared) {
-      stackHelp.textContent = currentPuzzle?.goal.type === 'excavate'
-        ? `Removed ${stackRound?.removed ?? 0} of ${currentPuzzle.goal.target} discs.`
-        : currentPuzzle?.prompt || stackInstructions;
+    if (currentPuzzle?.goal.type === 'excavate') {
+      const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound?.medal || 0);
+      stackHelp.textContent = nextM
+        ? `Removed ${stackRound?.removed ?? 0} of ${nextM.value} for ${nextM.name}.`
+        : `Removed ${stackRound?.removed ?? 0} discs — Gold mastered!`;
+    } else if (!stackRound?.medal) {
+      stackHelp.textContent = currentPuzzle?.prompt || stackInstructions;
     }
   } else if (!experiment.floorClosed) {
     archPulled += disks.length;
@@ -2227,7 +2358,7 @@ function releaseFloor(useArchGate = false) {
       }),
       ' or ',
       Object.assign(document.createElement('button'), {
-        type: 'button', className: 'notice-link', textContent: 'Stack game',
+        type: 'button', className: 'notice-link', textContent: 'Puzzles',
         onclick: () => openStackGame()
       }),
       ' for a self-supporting arch.'
@@ -2380,7 +2511,10 @@ function backToTray() {
 }
 const quickModeButton = document.querySelector('#quick-mode');
 if (quickModeButton) {
-  quickModeButton.textContent = stackGame || waterfall ? 'Back to tray' : 'Puzzles';
+  const done = clearedCount();
+  quickModeButton.textContent = stackGame || waterfall
+    ? 'Back to tray'
+    : done > 0 ? `Puzzles · ${done}/${puzzleCatalog?.levels.length || 10}` : 'Puzzles';
   quickModeButton.addEventListener('click', () => {
     if (stackGame || waterfall) backToTray();
     else openStackGame();
@@ -2413,7 +2547,7 @@ waterfallButton.addEventListener('click', () => {
   location.assign(url);
 });
 const stackModeButton = document.querySelector('#stack-mode');
-stackModeButton.textContent = stackGame ? 'Back to tray' : 'Stack game';
+stackModeButton.textContent = stackGame ? 'Back to tray' : 'Puzzles';
 stackModeButton.addEventListener('click', () => {
   if (stackGame) backToTray();
   else openStackGame();

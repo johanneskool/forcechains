@@ -16,6 +16,17 @@ const { levels } = scope.forcePuzzles;
 test('all 10 puzzle levels settle stably with valid arch structures and metadata', () => {
   assert.equal(levels.length, 10);
   for (const level of levels) {
+    assert.ok(level.goal.bronze > 0 && level.goal.silver > 0 && level.goal.gold > 0, `${level.id}: missing medal tiers`);
+    if (level.goal.type === 'rescue') {
+      assert.equal(scope.forcePuzzles.medalFor(level, 2), 3);
+      assert.equal(scope.forcePuzzles.medalFor(level, 4), 2);
+      assert.equal(scope.forcePuzzles.medalFor(level, 8), 1);
+    } else {
+      assert.ok(level.goal.bronze < level.goal.silver && level.goal.silver < level.goal.gold, `${level.id}: medals must ascend`);
+      assert.equal(scope.forcePuzzles.medalFor(level, level.goal.bronze), 1);
+      assert.equal(scope.forcePuzzles.medalFor(level, level.goal.silver), 2);
+      assert.equal(scope.forcePuzzles.medalFor(level, level.goal.gold), 3);
+    }
     const exp = create({
       trayTop: level.layout.top,
       bulkRight: level.layout.right,

@@ -25,8 +25,8 @@
       branch: 'root',
       parents: [],
       next: 'hollow',
-      goal: { type: 'height', target: 1.5 },
-      prompt: 'Drag or tap dark unloaded discs onto the top to reach +1.5 discs.',
+      goal: { type: 'height', bronze: .8, silver: 1.5, gold: 2.2 },
+      prompt: 'Drag or tap dark unloaded discs onto the top. +0.8 Bronze · +1.5 Silver · +2.2 Gold.',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -42,8 +42,8 @@
       branch: 'carve',
       parents: ['vault'],
       next: 'rescue',
-      goal: { type: 'excavate', target: 6 },
-      prompt: 'Pure subtraction: tap to remove 6 discs without collapsing the arch.',
+      goal: { type: 'excavate', bronze: 4, silver: 6, gold: 8 },
+      prompt: 'Pure subtraction: carve discs out without collapsing. 4 Bronze · 6 Silver · 8 Gold.',
       layout: { top: -2.5, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -59,8 +59,8 @@
       branch: 'spans',
       parents: ['vault'],
       next: 'bridges',
-      goal: { type: 'height', target: 1.6 },
-      prompt: 'Wide left buttress, tight right perch. Harvest carefully to reach +1.6 discs.',
+      goal: { type: 'height', bronze: .8, silver: 1.6, gold: 2.4 },
+      prompt: 'Wide left buttress, tight right perch. +0.8 Bronze · +1.6 Silver · +2.4 Gold.',
       layout: { top: -2.6, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;
@@ -76,8 +76,8 @@
       branch: 'spans',
       parents: ['overhang'],
       next: 'boulders',
-      goal: { type: 'height', target: 1.5 },
-      prompt: 'Two coupled arches share the central pier. Reach +1.5 discs without breaking either span.',
+      goal: { type: 'height', bronze: .8, silver: 1.5, gold: 2.2 },
+      prompt: 'Two coupled arches share the central pier. +0.8 Bronze · +1.5 Silver · +2.2 Gold.',
       layout: { top: -2.6, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;
@@ -95,8 +95,8 @@
       branch: 'spans',
       parents: ['bridges'],
       next: 'cathedral',
-      goal: { type: 'height', target: 1.6 },
-      prompt: 'Small discs are safe but tiny; big stones build fast. Reach +1.6 big-disc heights.',
+      goal: { type: 'height', bronze: .8, silver: 1.5, gold: 2.2 },
+      prompt: 'Small discs are safe; big stones build fast. +0.8 Bronze · +1.5 Silver · +2.2 Gold.',
       layout: { top: -2.6, right: 11.33, radius: .7284, contactRadius: .40, fixedSide: true, scoreDiameter: 1.44 },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46, smallR = .40;
@@ -118,8 +118,8 @@
       branch: 'forces',
       parents: ['vault'],
       next: 'tripod',
-      goal: { type: 'height', target: 1.5 },
-      prompt: 'Move the heavy brass disc off the crown onto an abutment to calm the arch, then build to +1.5.',
+      goal: { type: 'height', bronze: .8, silver: 1.5, gold: 2.3 },
+      prompt: 'Move the heavy brass disc off the crown onto an abutment to calm the arch. +0.8 / +1.5 / +2.3.',
       layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -135,8 +135,8 @@
       branch: 'carve',
       parents: ['hollow'],
       next: 'cathedral',
-      goal: { type: 'rescue' },
-      prompt: 'The golden disc carries heavy load. Unload discs above it until its fringes fade, then extract it!',
+      goal: { type: 'rescue', bronze: 99, silver: 4, gold: 2 },
+      prompt: 'Unload discs above the golden disc until its stress fades, then extract it! ≤4 Silver · ≤2 Gold.',
       layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -144,8 +144,6 @@
         api.step(240);
         api.releaseFloor(...centeredOpening(innerR, .50));
         api.settle(600);
-        // Mark the upper-middle loaded disc (row 2 center-right) that starts bright & risky,
-        // and becomes completely safe once overburden above it is peeled away.
         api.pickRescueTarget();
       }
     },
@@ -156,8 +154,8 @@
       branch: 'forces',
       parents: ['ballast'],
       next: 'squeeze',
-      goal: { type: 'height', target: 1.5 },
-      prompt: 'Zero floor — just 3 fixed steel pins anchoring the whole arch. Reach +1.5 discs.',
+      goal: { type: 'height', bronze: .8, silver: 1.5, gold: 2.3 },
+      prompt: 'Zero floor — 3 fixed steel bolts anchor the arch. +0.8 Bronze · +1.5 Silver · +2.3 Gold.',
       layout: { top: -3.0, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 11.33 - .46, span = innerR - left, r = .7284, pinR = .42;
@@ -181,8 +179,8 @@
       branch: 'forces',
       parents: ['tripod'],
       next: 'cathedral',
-      goal: { type: 'excavate', target: 5 },
-      prompt: 'Zero floor — held purely by the locked side vise! Remove 5 discs without releasing the squeeze.',
+      goal: { type: 'excavate', bronze: 3, silver: 5, gold: 7 },
+      prompt: 'Zero floor — held by the locked vise! Remove 3 Bronze · 5 Silver · 7 Gold.',
       layout: { top: -3.0, right: 8.4, radius: .62, fixedSide: false, lockedVise: true },
       setup(api, { left, floor }) {
         hexAdd(api, left, floor, 26, 5, .62);
@@ -201,8 +199,8 @@
       branch: 'capstone',
       parents: ['rescue', 'boulders', 'squeeze'],
       next: null,
-      goal: { type: 'height', target: 2.0 },
-      prompt: 'Capstone: twin arches + heavy brass ballast. Steer the load and build to +2.0 discs.',
+      goal: { type: 'height', bronze: 1.0, silver: 1.8, gold: 2.6 },
+      prompt: 'Capstone: twin arches + heavy brass ballast. +1.0 Bronze · +1.8 Silver · +2.6 Gold.',
       layout: { top: -3.0, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;
@@ -215,10 +213,36 @@
     }
   ];
 
+  const MEDAL_NAMES = ['', 'Bronze', 'Silver', 'Gold'];
+  const MEDAL_KEYS = ['', 'bronze', 'silver', 'gold'];
+
+  function medalFor(level, value) {
+    if (!level?.goal) return 0;
+    const g = level.goal;
+    if (g.type === 'rescue') {
+      if (!(value > 0)) return 0;
+      if (value <= g.gold) return 3;
+      if (value <= g.silver) return 2;
+      return 1;
+    }
+    const eps = g.type === 'height' ? .02 : 0;
+    if (value >= g.gold - eps) return 3;
+    if (value >= g.silver - eps) return 2;
+    if (value >= g.bronze - eps) return 1;
+    return 0;
+  }
+
+  function nextMedalTarget(level, currentTier) {
+    if (!level?.goal || currentTier >= 3) return null;
+    const nextTier = currentTier + 1;
+    const key = MEDAL_KEYS[nextTier];
+    return { tier: nextTier, name: MEDAL_NAMES[nextTier], key, value: level.goal[key] };
+  }
+
   const byId = Object.fromEntries(levels.map(l => [l.id, l]));
   function getLevel(id) { return byId[id] || levels[0]; }
 
-  const api = { levels, byId, getLevel };
+  const api = { levels, byId, getLevel, medalFor, nextMedalTarget, MEDAL_NAMES, MEDAL_KEYS };
   if (typeof module === 'object') module.exports = api;
   else root.forcePuzzles = api;
 })(globalThis);
