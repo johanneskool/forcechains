@@ -119,6 +119,7 @@ const stackUndoHistory = [];
 const stackPrevLiftedByLevel = new Map();
 let stackLiftedThisRun = new Set();
 let stackMoveSeq = [];
+let stackPendingPlace = null;
 let stackPrevLiftedIds = new Set();
 let stackStrainedIds = new Set();
 let maxArchTension = 0, maxStrainedX = 6, lastTensionAt = -Infinity;
@@ -466,6 +467,7 @@ function pushStackUndo() {
     liftedThisRun: [...stackLiftedThisRun],
     removed: stackRound.removed,
     placed: stackRound.placed,
+    discarded: stackRound.discarded || 0,
     best: stackRound.best,
     medal: stackRound.medal,
     cleared: stackRound.cleared,
@@ -486,6 +488,7 @@ function undoStackMove() {
   stackLiftedThisRun = new Set(snap.liftedThisRun || []);
   stackRound.removed = snap.removed;
   stackRound.placed = snap.placed;
+  stackRound.discarded = snap.discarded || 0;
   stackRound.best = snap.best;
   stackRound.medal = snap.medal;
   stackRound.cleared = snap.cleared;
@@ -524,7 +527,8 @@ function undoStackMove() {
 
 function canPlaceInPuzzle() {
   if (!stackGame || !currentPuzzle) return true;
-  if (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'unclog' || currentPuzzle.goal.type === 'rescue') return false;
+  if (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'unclog') return false;
+  if (currentPuzzle.goal.type === 'rescue' && stackRound?.targetRescued) return false;
   return true;
 }
 
@@ -532,7 +536,7 @@ function updateBoardCursor(overDisk = null) {
   if (!stackGame) return;
   if (gesture?.lifted || gesture?.aiming) { board.style.cursor = 'grabbing'; return; }
   if (overDisk?.pinned) { board.style.cursor = 'not-allowed'; return; }
-  if (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog' || currentPuzzle?.goal.type === 'rescue') {
+  if (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog') {
     board.style.cursor = overDisk ? 'pointer' : 'default';
     return;
   }
@@ -885,7 +889,10 @@ function flashStackStats(tier = 0) {
 
 function finishStackPlacement(accepted) {
   stackPlacing = false;
+  const pending = stackPendingPlace;
+  stackPendingPlace = null;
   if (accepted) {
+    if (pending) stackMoveSeq.push(pending);
     stackHand.shift();
     if (stackRound) stackRound.placed++;
     telemetry?.track('move', {
@@ -975,8 +982,7 @@ function updateStackRound() {
   if (currentPuzzle?.goal.type === 'rescue' && !stackRound.medal) updateStackGoalUi();
   const isExcavate = currentPuzzle?.goal.type === 'excavate';
   const isUnclog = currentPuzzle?.goal.type === 'unclog';
-  const isRescue = currentPuzzle?.goal.type === 'rescue';
-  const removedByPlayer = (isExcavate || isUnclog || isRescue) ? stackRound.removed : stackHand.length;
+  const removedByPlayer = (isExcavate || isUnclog) ? stackRound.removed : (stackHand.length + (stackRound.discarded || 0));
   const dropped = stackRound.initial - (count + removedByPlayer);
   if (isUnclog) {
     const minDrops = currentPuzzle.goal.minDrops || 10;
@@ -1156,7 +1162,7 @@ function placeStackDisc(point) {
   stackPlacing = true;
   syncUndoButton();
   stackLastPlaced = { x: point.x, y: point.y, radius: item.radius, heavy: item.heavy, time: performance.now() };
-  stackMoveSeq.push(['p', Math.round(point.x * 100) / 100, Math.round(point.y * 100) / 100, Math.round(item.radius * 100) / 100, item.heavy ? 1 : 0]);
+  stackPendingPlace = ['p', Math.round(point.x * 100) / 100, Math.round(point.y * 100) / 100, Math.round(item.radius * 100) / 100, item.heavy ? 1 : 0];
   if (experiment.threaded) experiment.placeOnStack(point.x, point.y, item.radius, item.density);
   else {
     const disk = experiment.placeOnStack(point.x, point.y, item.radius, item.density);
@@ -3170,11 +3176,17 @@ function removeDiscs(disks, lift = 0) {
   resetButton.hidden = false;
   if (stackGame) {
     stackHoverDisk = null;
-    const keepInHand = !currentPuzzle || currentPuzzle.goal.type === 'height';
+    const keepInHand = !currentPuzzle || currentPuzzle.goal.type === 'height' || currentPuzzle.goal.type === 'rescue';
     for (const disk of disks) {
       stackLiftedThisRun.add(disk.id);
       stackMoveSeq.push(['r', disk.id]);
-      if (keepInHand) stackHand.push({ radius: disk.radius, density: disk.density || 1, heavy: Boolean(disk.heavy) });
+      if (keepInHand) {
+        if (currentPuzzle?.goal.type === 'rescue' && stackHand.length >= MAX_STACK_HAND) {
+          stackHand.shift();
+          if (stackRound) stackRound.discarded = (stackRound.discarded || 0) + 1;
+        }
+        stackHand.push({ radius: disk.radius, density: disk.density || 1, heavy: Boolean(disk.heavy) });
+      }
       if (stackRound) {
         stackRound.removed++;
         if (disk.isTarget) stackRound.targetRescued = true;
@@ -3330,7 +3342,7 @@ board.addEventListener('pointerdown', event => {
       audio?.detent(60);
       return;
     }
-    if (startDisk && !startDisk.pinned && canPlaceInPuzzle() && stackHand.length >= MAX_STACK_HAND) {
+    if (startDisk && !startDisk.pinned && (!currentPuzzle || currentPuzzle.goal.type === 'height') && stackHand.length >= MAX_STACK_HAND) {
       stackHelp.textContent = `Hand full (${MAX_STACK_HAND}/${MAX_STACK_HAND}) — place a stone before taking another.`;
       audio?.detent(70);
       vibrate(6);
