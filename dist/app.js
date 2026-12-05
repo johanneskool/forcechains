@@ -3025,8 +3025,26 @@ if (stackGame && fullscreenButton && document.fullscreenEnabled) {
 undoButton?.addEventListener('click', () => undoStackMove());
 levelsClose?.addEventListener('click', () => levelsMenu?.hidePopover?.());
 window.addEventListener('keydown', event => {
-  if (!stackGame || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target?.tagName === 'INPUT') return;
+  if (event.key === 'k' || event.key === 'K') {
+    if (!waterfall && keystonesButton) {
+      event.preventDefault();
+      keystonesButton.click();
+    }
+    return;
+  }
+  if (event.key === 'f' || event.key === 'F') {
+    if (stackGame && fullscreenButton && !fullscreenButton.hidden) {
+      event.preventDefault();
+      fullscreenButton.click();
+    } else if (!stackGame && !waterfall && pathsButton) {
+      event.preventDefault();
+      pathsButton.click();
+    }
+    return;
+  }
+  if (!stackGame) return;
   if (event.key === 'z' || event.key === 'Z') {
     if (stackUndoHistory.length && !stackPlacing) {
       event.preventDefault();

@@ -277,7 +277,30 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 4px 16px #00000044;
 }
 #levels-button { border-color: #9e7940aa; color: #ffe2a8; }
-#quick-mode { border-color: #c59b52cc; background: #262014dd; color: #ffe4ab; }
+#quick-mode {
+  border-color: #d7ab59;
+  background: linear-gradient(180deg, #3c3019ea 0%, #282011ea 100%);
+  color: #ffebc0;
+  font-weight: 700;
+  box-shadow: 0 4px 18px #c59b5233;
+}
+#quick-mode:hover { border-color: #f0c975; color: #fff5dc; }
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  padding: .36rem .74rem;
+  border-radius: 999px;
+  background: #101512cc;
+  border: 1px solid #48544966;
+  font-size: .74rem;
+  font-weight: 800;
+  letter-spacing: .14em;
+  color: #d7ded4;
+  user-select: none;
+  pointer-events: none;
+  white-space: nowrap;
+}
+@media (max-width: 640px) { .brand-mark { display: none; } }
 #reset { border-color: #9e7940aa; color: #ffe2a8; }
 .waterfall #quick-mode { margin-left: auto; border-color: var(--glass-border); background: var(--glass); color: var(--fg); }
 .stack-only { display: none; }
