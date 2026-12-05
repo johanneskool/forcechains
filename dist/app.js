@@ -74,12 +74,12 @@ const opticsCircularButton = document.querySelector('#optics-circular');
 const controlsMenu = document.querySelector('#controls-menu');
 const readout = document.querySelector('.readout');
 const topTools = document.querySelector('.top-tools');
-const archLayout = { top: -11, right: chamber.right, target: stackGame ? 200 : Math.min(320, defaultDiscs) };
+const archLayout = stackGame ? forceModel.stackLayout : { top: -11, right: chamber.right, target: Math.min(320, defaultDiscs) };
 const stackHelp = document.querySelector('#stack-help');
 const stackBudget = document.querySelector('#stack-budget');
 const stackHeight = document.querySelector('#stack-height');
 const stackRadii = [];
-let stackRound, stackPlacing = false;
+let stackRound, stackPlacing = false, stackScorePending = false;
 const stackInstructions = 'Tap a dark disc to take it. Tap above the pile to put it back.';
 const audio = typeof forceAudio !== 'undefined' ? forceAudio.createForceAudio(true) : null;
 let showingArchDemo = false, hasSnapshot = false, bidisperse = true, circularOptics = true, directVise = false;
@@ -171,6 +171,7 @@ function finishStackPlacement(accepted) {
   stackPlacing = false;
   if (accepted) {
     stackRadii.shift();
+    stackScorePending = true;
     stackBudget.value = stackRadii.length;
     stackHelp.textContent = stackInstructions;
     audio?.clink(.26);
@@ -206,10 +207,13 @@ function updateStackRound() {
     resetButton.textContent = 'Play again';
     return;
   }
-  if (!simulationMoving() && top < stackRound.best) {
-    stackRound.best = top;
-    stackHeight.value = `+${((stackRound.start - top) / stackRound.diameter).toFixed(1)} discs`;
-    requestFrame();
+  if (stackScorePending && !simulationMoving()) {
+    stackScorePending = false;
+    if (top < stackRound.best) {
+      stackRound.best = top;
+      stackHeight.value = `+${((stackRound.start - top) / stackRound.diameter).toFixed(1)} discs`;
+      requestFrame();
+    }
   }
 }
 
@@ -263,7 +267,7 @@ function resize(fresh = false) {
   if (fresh) preferredCssScale = undefined;
   const previous = fresh ? null : experiment;
 
-  let occupiedTop = chamber.floor - height;
+  let occupiedTop = stackGame ? archLayout.top : chamber.floor - height;
   let occupiedRight = previous?.homeRight ?? chamber.right;
   for (const disk of previous?.disks || []) {
     const pos = disk.body.getPosition();
@@ -275,17 +279,21 @@ function resize(fresh = false) {
     occupiedRight = archLayout.right;
   }
   const leftMargin = Math.round(14 * ratio);
-  const rightBay = Math.round((waterfall || pusherAxis === 'y' ? 14 : Math.min(48, Math.max(28, rect.width * .055))) * ratio);
+  const fallSpace = stackGame ? Math.round(Math.min(newHeight * .15, 120 * ratio)) : 0;
+  const stackHudSpace = stackGame ? Math.round((compactScreen ? 175 : 80) * ratio) : 0;
+  const rightBay = Math.round((stackGame || waterfall || pusherAxis === 'y' ? 14 : Math.min(48, Math.max(28, rect.width * .055))) * ratio);
   const usableWidth = Math.max(1, newWidth - leftMargin - rightBay);
   const fit = Math.min(usableWidth / (occupiedRight - chamber.left),
-    Math.max(1, newHeight - floorInset) / (chamber.floor - occupiedTop));
+    Math.max(1, newHeight - floorInset - fallSpace - stackHudSpace) / (chamber.floor - occupiedTop));
   preferredCssScale ??= fit / ratio;
   scaleX = scale = Math.min(preferredCssScale * ratio, fit);
-  const sideInset = showingArchDemo
+  const sideInset = stackGame
+    ? Math.max(leftMargin, (newWidth - (archLayout.right - chamber.left) * scaleX) / 2)
+    : showingArchDemo
     ? Math.max(leftMargin, (newWidth - (archLayout.right - chamber.left) * scaleX - rightBay * .5) / 2)
     : leftMargin;
   offsetX = sideInset - chamber.left * scaleX;
-  offsetY = board.height - floorInset - chamber.floor * scale;
+  offsetY = board.height - floorInset - fallSpace - chamber.floor * scale;
   trayTop = showingArchDemo ? archLayout.top : -offsetY / scale;
   trayRight = showingArchDemo ? archLayout.right
     : (waterfall || pusherAxis === 'y') && previous ? previous.homeRight : chamber.left + usableWidth / scale;
@@ -375,7 +383,7 @@ function workerUpdated(result) {
 
 function resetStackRound() {
   stackRound = undefined;
-  stackPlacing = false;
+  stackPlacing = stackScorePending = false;
   stackRadii.length = 0;
   stackBudget.value = 0;
   stackHeight.value = '+0.0 discs';
@@ -447,7 +455,7 @@ function reset(demo = false) {
   floorButton.textContent = 'Open floor';
   filterAngle.value = waterfall ? 84 : 90;
   updateFilters();
-  const initialPressure = stackGame ? 100 : waterfall || pusherAxis === 'y' ? 0 : defaultPressure;
+  const initialPressure = stackGame ? 0 : waterfall || pusherAxis === 'y' ? 0 : defaultPressure;
   pressure.value = initialPressure;
   friction.value = defaultFriction;
   syncSlider(pressure);
@@ -658,6 +666,12 @@ function drawChamber(now) {
     paint.addColorStop(1, '#9d997a');
     roundedRect(chamber.left, position - pistonHalfWidth, width, 2 * pistonHalfWidth, .09, paint, '#838671');
     drawPlateHandle(plateHandle(position));
+    return;
+  }
+  if (stackGame) {
+    drawShutter(now, jawWidth);
+    roundedRect(chamber.left - jawWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, '#5e6455', '#838671');
+    roundedRect(position - pistonHalfWidth, trayTop, jawWidth, chamber.floor - trayTop, .04, '#5e6455', '#838671');
     return;
   }
   const x = position;
@@ -1202,6 +1216,7 @@ function removeDiscs(disks, lift = 0) {
   updateSelectionButton();
   resetButton.hidden = false;
   if (stackGame) {
+    stackScorePending = false;
     for (const disk of disks) stackRadii.push(disk.radius);
     stackBudget.value = stackRadii.length;
     stackHelp.textContent = stackInstructions;

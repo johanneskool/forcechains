@@ -10,7 +10,8 @@
 
   const geometry = {
     width: 12, height: 10.35, chamber: { left: .67, right: 11.33, floor: 9.55 },
-    timeStep: 1 / 120, pistonHalfWidth: .23, defaultPressure: 45, defaultFriction: 0, maxDiscs: 1040, archOpening
+    timeStep: 1 / 120, pistonHalfWidth: .23, defaultPressure: 45, defaultFriction: 0, maxDiscs: 1040, archOpening,
+    stackLayout: { top: -2, right: 11.33, target: 22, opening: .56 }
   };
   if (typeof module === 'object') module.exports = geometry;
   else root.forceModel = geometry;

@@ -2,7 +2,8 @@
 (function (root) {
   function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false }) {
     const { chamber, pistonHalfWidth, maxDiscs } = root.forceModel;
-    const useTopPusher = topPusher && !waterfall;
+    const useTopPusher = topPusher && !waterfall && !stackGame;
+    if (stackGame) bidisperse = false;
     const capacity = Math.ceil(Math.max(maxDiscs, requestedCapacity || target + 40) / 16) * 16;
     const maxLoads = 16;
     const usable = bulkRight - chamber.left - .46;
@@ -12,6 +13,7 @@
     const radius = Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
     const solver = root.forceCircleSolver.createCircleSolver({
       capacity, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
+      fixedSide: stackGame, discFriction: stackGame ? .7 : .46,
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120
     });
     const disks = [], byId = new Array(capacity);
@@ -83,6 +85,7 @@
       setDrain(.74);
       for (let n = 0; n < target; n++) reservoir[n] = grainRadius(n);
     } else {
+      if (stackGame) solver.setPressure(0);
       for (let n = 0; n < target; n++) {
         const row = Math.floor(n / columns), column = n % columns;
         add(chamber.left + radius * (1.03 + 1.97*column + .985*(row%2)),
@@ -202,9 +205,10 @@
     }
 
     if (stackGame) {
-      solver.setPressure(100);
       for (let n = 0; n < Math.round(1.25 / solver.timeStep); n++) step(0, false);
-      stackGate = root.forceModel.archOpening(solver.plate, disks);
+      const opening = (solver.plate - chamber.left) * root.forceModel.stackLayout.opening;
+      const mid = (chamber.left + solver.plate) / 2;
+      stackGate = [mid - opening / 2, mid + opening / 2];
       floorClosed = false;
       solver.releaseFloor(...stackGate);
       let quiet = 0;

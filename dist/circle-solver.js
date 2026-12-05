@@ -1,6 +1,6 @@
 /* Sequential impulses for discs in an axis-aligned tray. Positive y points down. */
 (function (root) {
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false }) {
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, discFriction = .46 }) {
     const dt = timeStep;
     const skin = radius * .12;
     const verletPad = radius * .42;
@@ -76,7 +76,7 @@
     let plateRest = topPusher ? Math.max(plateMin, -top - .46) : right - .46;
     let plate = plateRest, plateVelocity = 0, pressure = topPusher ? 0 : 45, surface = 0, grip = null;
     let plateTarget = null, plateLoad = 0;
-    const plateInvMass = 1 / 4.4;
+    const plateInvMass = fixedSide ? 0 : 1 / 4.4;
     // Per-snapshot top-3 spatially distinct impacts + tangential slip (zero-allocation reusable output).
     const impStr = new Float64Array(3), impX = new Float64Array(3), impRad = new Float64Array(3);
     const impWall = new Uint8Array(3);
@@ -288,7 +288,7 @@
       invTan[slot] = 1 / (masses * 3);
       bias[slot] = targetBias;
       // Rubberized vertical vise jaws (0.80) let clamped granular arches hold against gravity (Janssen's law).
-      friction[slot] = (j === -1 || j === -2) ? .80 : .46;
+      friction[slot] = j === -1 || j === -2 ? .80 : j < 0 ? .46 : discFriction;
     }
 
     function cellX(value) {

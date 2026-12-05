@@ -23,24 +23,49 @@ test('default tray opens half full in portrait and landscape with configurable c
   }
 });
 
-test('a recycled stack disc keeps its size and can settle above the starting height', () => {
-  const tray = create({ target: 200, trayTop: -11, bulkRight: chamber.right, stackGame: true });
-  const top = disk => disk.body.getPosition().y - disk.radius;
+function createStackGame() {
+  const { top, right, target } = scope.forceModel.stackLayout;
+  return create({ target, trayTop: top, bulkRight: right, stackGame: true });
+}
+
+test('the wide stack has a settled arch over more than half of the fixed chamber', () => {
+  const tray = createStackGame();
+  const face = tray.piston.getPosition().x - scope.forceModel.pistonHalfWidth;
+  const [left, right] = tray.stackGate;
   assert.equal(tray.floorClosed, false);
   assert.equal(tray.isMoving(), false);
-  assert.ok(tray.stackGate[0] < tray.stackGate[1]);
-  const topDiscs = [...tray.disks].sort((a, b) => top(a) - top(b));
-  const startingHeight = top(topDiscs[0]);
+  assert.ok(right - left > (face - chamber.left) / 2);
+  const supported = tray.disks.filter(disk => {
+    const { x } = disk.body.getPosition();
+    return x > left && x < right;
+  });
+  assert.ok(supported.length >= 8);
+  const initialCount = tray.disks.length;
+  const keystone = supported.reduce((lowest, disk) => disk.body.getPosition().y > lowest.body.getPosition().y ? disk : lowest);
+  tray.remove(keystone);
+  step(tray, 450);
+  assert.ok(tray.disks.length < initialCount - 5);
+  assert.equal(tray.piston.getPosition().x, face + scope.forceModel.pistonHalfWidth);
+});
+
+test('a recycled stack disc keeps its size and can settle above the starting height', () => {
+  const tray = createStackGame();
+  const top = disk => disk.body.getPosition().y - disk.radius;
+  const startingHeight = Math.min(...tray.disks.map(top));
   const startingCount = tray.disks.length;
-  const taken = topDiscs[4];
+  const taken = tray.disks.find(disk => {
+    const { x, y } = disk.body.getPosition();
+    return x > 3 && x < 4 && y < 5.5;
+  });
   tray.removeMany([taken]);
-  assert.equal(tray.placeOnStack(1.5, 3, taken.radius), null);
-  const placed = tray.placeOnStack(1.5, -8, taken.radius);
+  step(tray, 80);
+  assert.equal(tray.placeOnStack(1.6, 8, taken.radius), null);
+  const placed = tray.placeOnStack(1.6, scope.forceModel.stackLayout.top, taken.radius);
   assert.ok(placed);
   assert.equal(placed.radius, taken.radius);
   assert.equal(placed.body.getLinearVelocity().lengthSquared(), 0);
   assert.ok(top(placed) < startingHeight);
-  step(tray, 500);
+  step(tray, 600);
   assert.equal(tray.disks.length, startingCount);
   assert.ok(Math.min(...tray.disks.map(top)) < startingHeight - .25);
 });
