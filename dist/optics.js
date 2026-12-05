@@ -104,6 +104,15 @@
       channel, filters.baseline, isoclinic - filters.baseline);
   }
 
+  const hertzBaseSq = .0025;
+  const hertzSlope = .0005;
+  const hertzMaxSq = .055;
+
+  function hertzFootprintSq(fx, fy) {
+    const a2 = hertzBaseSq + hertzSlope * Math.hypot(fx, fy);
+    return a2 > hertzMaxSq ? hertzMaxSq : a2;
+  }
+
   function computePackedStress(size, loads, offset, count, stress = new Float32Array(2 * size * size)) {
     const { xs, ys, used } = pixelCenters(size);
     for (let index = 0; index < used; index++) {
@@ -112,13 +121,13 @@
       let u = 0;
       // Sum the deviatoric parts of the Flamant solutions for boundary loads.
       // The circular disk's isotropic stress correction cancels in q and u.
-      // Soften the point-load singularity over a small contact footprint.
+      // Soften the point-load singularity over a 2D Hertzian contact footprint (a^2 ~ |F|/R).
       for (let k = offset; k < offset + count * 4; k += 4) {
         const nx = loads[k], ny = loads[k+1], fx = loads[k+2], fy = loads[k+3];
         const dx = x - nx;
         const dy = y - ny;
         const dx2 = dx*dx, dy2 = dy*dy;
-        const distanceSquared = dx2 + dy2 + .0225;
+        const distanceSquared = dx2 + dy2 + hertzFootprintSq(fx, fy);
         const weight = (dx * fx + dy * fy) / (distanceSquared * distanceSquared);
         q += weight * (dx2 - dy2);
         u += weight * 2 * dx * dy;
@@ -174,7 +183,7 @@
     renderPolarized(pixels, size, loads.length ? computePackedStress(size, packed, 0, loads.length) : null, filters);
   }
 
-  const optics = { exposure, computePackedStress, renderPolarized, polarizers, transmission, michelLevyLUT, stressToRetardation };
+  const optics = { exposure, computePackedStress, renderPolarized, polarizers, transmission, michelLevyLUT, stressToRetardation, hertzFootprintSq };
   if (typeof module === 'object') module.exports = optics;
   else root.forceOptics = optics;
 })(globalThis);

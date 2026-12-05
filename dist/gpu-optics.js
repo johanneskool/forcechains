@@ -51,10 +51,12 @@ function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
       vec2 stress = vec2(0.);
       for (int i = 0; i < ${maxLoads}; i++) {
         if (i >= count) break;
-        vec2 d = point - loads[i].xy;
+        vec4 load = loads[i];
+        vec2 d = point - load.xy;
         vec2 d2 = d*d;
-        float ds = d2.x + d2.y + .0225;
-        float w = dot(d,loads[i].zw) / (ds*ds);
+        float a2 = clamp(.0025 + .0005 * length(load.zw), .0025, .055);
+        float ds = d2.x + d2.y + a2;
+        float w = dot(d, load.zw) / (ds*ds);
         stress += w * vec2(d2.x - d2.y, 2.*d.x*d.y);
       }
 ${color}
@@ -78,8 +80,7 @@ ${color}
       .replace('uniform int count;', '').replace('uniform float pixelRadius;', '')
       .replace(' * pixelRadius', ' * discInfo.x')
       .replace('i >= count', 'i >= int(discInfo.y)')
-      .replace('vec2 d = point - loads[i].xy;', 'vec4 load = texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0); vec2 d = point - load.xy;')
-      .replace('dot(d,loads[i].zw)', 'dot(d,load.zw)')
+      .replace('vec4 load = loads[i];', 'vec4 load = texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0);')
       .replace('texture2D(', 'texture(')
       .replace('gl_FragColor', 'outputColor');
   }

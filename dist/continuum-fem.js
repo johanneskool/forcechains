@@ -1,0 +1,600 @@
+/* 2D Stable Neo-Hookean Continuum FEM (XPBD) for emergent photoelasticity.
+ * Zero dependencies; works in both browser (globalThis.forceContinuum) and Node.
+ */
+(function (root) {
+  function createDiscMesh(cx, cy, radius, rings = 4, sectors = 24) {
+    const verts = [cx, cy];
+    const tris = [];
+    const boundary = [];
+    for (let r = 1; r <= rings; r++) {
+      const rad = (radius * r) / rings;
+      for (let s = 0; s < sectors; s++) {
+        const a = (s / sectors) * Math.PI * 2;
+        verts.push(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+        if (r === rings) boundary.push(1 + (r - 1) * sectors + s);
+      }
+    }
+    // Inner fan (CCW in standard y-down screen coords: check signed area > 0)
+    for (let s = 0; s < sectors; s++) {
+      const sNext = (s + 1) % sectors;
+      tris.push(0, 1 + s, 1 + sNext);
+    }
+    // Concentric quads split into 2 alternating triangles
+    for (let r = 1; r < rings; r++) {
+      const inner = 1 + (r - 1) * sectors;
+      const outer = 1 + r * sectors;
+      for (let s = 0; s < sectors; s++) {
+        const sNext = (s + 1) % sectors;
+        const i0 = inner + s, i1 = inner + sNext;
+        const o0 = outer + s, o1 = outer + sNext;
+        if ((r + s) & 1) {
+          tris.push(i0, o0, o1, i0, o1, i1);
+        } else {
+          tris.push(i0, o0, i1, i1, o0, o1);
+        }
+      }
+    }
+    return { verts, tris, boundary, kind: 'disc', radius };
+  }
+
+  function createNotchedBeamMesh(cx, cy, width, height, nx = 22, ny = 7, notchDepth = 0.32) {
+    const x0 = cx - width * 0.5;
+    const y0 = cy - height * 0.5;
+    const verts = [];
+    const idx = (ix, iy) => iy * (nx + 1) + ix;
+    const mid = nx / 2;
+    for (let iy = 0; iy <= ny; iy++) {
+      const ty = iy / ny;
+      for (let ix = 0; ix <= nx; ix++) {
+        const tx = ix / nx;
+        const x = x0 + tx * width;
+        // V-notch carved upward into the bottom edge (iy === ny) at the center
+        const distFromMid = Math.abs(ix - mid);
+        let notchLift = 0;
+        if (distFromMid < 2.0) {
+          const profile = 1 - distFromMid / 2.0; // 1 at center, 0 at ±2 cols
+          notchLift = profile * notchDepth * height * Math.pow(ty, 1.35);
+        }
+        const y = y0 + ty * height - notchLift;
+        verts.push(x, y);
+      }
+    }
+    const tris = [];
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const a = idx(ix, iy), b = idx(ix + 1, iy);
+        const c = idx(ix, iy + 1), d = idx(ix + 1, iy + 1);
+        if ((ix + iy) & 1) {
+          tris.push(a, b, d, a, d, c);
+        } else {
+          tris.push(a, b, c, b, d, c);
+        }
+      }
+    }
+    const boundary = [];
+    for (let ix = 0; ix <= nx; ix++) boundary.push(idx(ix, 0));
+    for (let iy = 1; iy <= ny; iy++) boundary.push(idx(nx, iy));
+    for (let ix = nx - 1; ix >= 0; ix--) boundary.push(idx(ix, ny));
+    for (let iy = ny - 1; iy >= 1; iy--) boundary.push(idx(0, iy));
+    return { verts, tris, boundary, kind: 'beam', width, height, notchVertex: idx(Math.round(mid), ny) };
+  }
+
+  function createContinuumWorld({
+    left = -3.2, right = 3.2, top = -2.2, floor = 2.2,
+    gravity = 0, youngs = 420, poisson = 0.36, density = 1.0,
+    damping = 0.996, substeps = 12, friction = 0.35
+  } = {}) {
+    const bodies = [];
+    let x = new Float64Array(0), y = new Float64Array(0);
+    let px = new Float64Array(0), py = new Float64Array(0);
+    let vx = new Float64Array(0), vy = new Float64Array(0);
+    let invMass = new Float64Array(0);
+    let pinned = new Uint8Array(0);
+    let triIdx = new Int32Array(0);
+    let dmInv = new Float64Array(0); // 4 per tri: [b00, b01, b10, b11]
+    let restArea = new Float64Array(0);
+    let triStress = new Float32Array(0); // 2 per tri: [q, u]
+    let triSyy = new Float32Array(0); // 1 per tri: sigma_yy for exact Love-Weber vertical load
+    let nodeStress = new Float32Array(0); // 2 per node: [q, u] (area-weighted)
+    let nodeWeight = new Float32Array(0);
+    let nodeCount = 0, triCount = 0;
+
+    let E = youngs, nu = poisson;
+    let mu = 0, lam = 0;
+    function updateMaterial(newE = E, newNu = nu) {
+      E = Math.max(25, newE);
+      nu = Math.max(0.05, Math.min(0.46, newNu));
+      mu = E / (2 * (1 + nu));
+      lam = (E * nu) / (1 - nu * nu); // Exact 2D plane-stress Lamé parameter
+    }
+    updateMaterial(E, nu);
+
+    let plateY = top;
+    let plateActive = false;
+    let plateForce = 0;
+    let supports = []; // optional point/pad supports [{x, y, halfWidth}]
+    let indenter = null; // optional top indenter {x, y, radius, active, force}
+    let grab = null; // { bodyIndex, nodeIndex, x, y }
+
+    function addBody(mesh) {
+      const vStart = nodeCount;
+      const vLen = mesh.verts.length / 2;
+      const tStart = triCount;
+      const tLen = mesh.tris.length / 3;
+      const newNodeCount = nodeCount + vLen;
+      const newTriCount = triCount + tLen;
+
+      const growF64 = (arr, n) => { const out = new Float64Array(n); out.set(arr); return out; };
+      const growF32 = (arr, n) => { const out = new Float32Array(n); out.set(arr); return out; };
+      const growI32 = (arr, n) => { const out = new Int32Array(n); out.set(arr); return out; };
+      const growU8 = (arr, n) => { const out = new Uint8Array(n); out.set(arr); return out; };
+
+      x = growF64(x, newNodeCount); y = growF64(y, newNodeCount);
+      px = growF64(px, newNodeCount); py = growF64(py, newNodeCount);
+      vx = growF64(vx, newNodeCount); vy = growF64(vy, newNodeCount);
+      invMass = growF64(invMass, newNodeCount);
+      pinned = growU8(pinned, newNodeCount);
+      triIdx = growI32(triIdx, newTriCount * 3);
+      dmInv = growF64(dmInv, newTriCount * 4);
+      restArea = growF64(restArea, newTriCount);
+      triStress = growF32(triStress, newTriCount * 2);
+      triSyy = growF32(triSyy, newTriCount);
+      nodeStress = growF32(nodeStress, newNodeCount * 2);
+      nodeWeight = growF32(nodeWeight, newNodeCount);
+
+      for (let i = 0; i < vLen; i++) {
+        x[vStart + i] = px[vStart + i] = mesh.verts[i * 2];
+        y[vStart + i] = py[vStart + i] = mesh.verts[i * 2 + 1];
+      }
+
+      const massAcc = new Float64Array(vLen);
+      for (let t = 0; t < tLen; t++) {
+        let i0 = mesh.tris[t * 3];
+        let i1 = mesh.tris[t * 3 + 1];
+        let i2 = mesh.tris[t * 3 + 2];
+        let d00 = mesh.verts[i1 * 2] - mesh.verts[i0 * 2];
+        let d10 = mesh.verts[i1 * 2 + 1] - mesh.verts[i0 * 2 + 1];
+        let d01 = mesh.verts[i2 * 2] - mesh.verts[i0 * 2];
+        let d11 = mesh.verts[i2 * 2 + 1] - mesh.verts[i0 * 2 + 1];
+        let det = d00 * d11 - d01 * d10;
+        if (det < 0) {
+          const tmp = i1; i1 = i2; i2 = tmp;
+          d00 = mesh.verts[i1 * 2] - mesh.verts[i0 * 2];
+          d10 = mesh.verts[i1 * 2 + 1] - mesh.verts[i0 * 2 + 1];
+          d01 = mesh.verts[i2 * 2] - mesh.verts[i0 * 2];
+          d11 = mesh.verts[i2 * 2 + 1] - mesh.verts[i0 * 2 + 1];
+          det = d00 * d11 - d01 * d10;
+        }
+        const area = Math.max(1e-6, 0.5 * det);
+        const triG = tStart + t;
+        triIdx[triG * 3] = vStart + i0;
+        triIdx[triG * 3 + 1] = vStart + i1;
+        triIdx[triG * 3 + 2] = vStart + i2;
+        restArea[triG] = area;
+        const invDet = 1 / det;
+        dmInv[triG * 4] = d11 * invDet;
+        dmInv[triG * 4 + 1] = -d01 * invDet;
+        dmInv[triG * 4 + 2] = -d10 * invDet;
+        dmInv[triG * 4 + 3] = d00 * invDet;
+        const mShare = (area * density) / 3;
+        massAcc[i0] += mShare;
+        massAcc[i1] += mShare;
+        massAcc[i2] += mShare;
+      }
+
+      for (let i = 0; i < vLen; i++) {
+        invMass[vStart + i] = massAcc[i] > 1e-8 ? 1 / massAcc[i] : 0;
+      }
+
+      const boundary = mesh.boundary.map(i => vStart + i);
+      const body = {
+        id: bodies.length,
+        kind: mesh.kind || 'mesh',
+        vStart, vCount: vLen,
+        tStart, tCount: tLen,
+        boundary,
+        radius: mesh.radius || 0,
+        notchVertex: mesh.notchVertex != null ? vStart + mesh.notchVertex : -1,
+        minX: 0, maxX: 0, minY: 0, maxY: 0
+      };
+      bodies.push(body);
+      nodeCount = newNodeCount;
+      triCount = newTriCount;
+      return body;
+    }
+
+    function solveTriangles(invDtSq) {
+      const alphaS = 1 / (2 * mu * invDtSq);
+      const alphaV = 1 / (lam * invDtSq);
+      for (let t = 0; t < triCount; t++) {
+        const i0 = triIdx[t * 3], i1 = triIdx[t * 3 + 1], i2 = triIdx[t * 3 + 2];
+        const w0 = invMass[i0], w1 = invMass[i1], w2 = invMass[i2];
+        if (w0 + w1 + w2 === 0) continue;
+
+        const b00 = dmInv[t * 4], b01 = dmInv[t * 4 + 1];
+        const b10 = dmInv[t * 4 + 2], b11 = dmInv[t * 4 + 3];
+        const area = restArea[t];
+
+        // 1. Exact 2D Corotated stretch/shear constraint: C_S = ||F - R||_F (vanishes at F = R)
+        let d00 = x[i1] - x[i0], d10 = y[i1] - y[i0];
+        let d01 = x[i2] - x[i0], d11 = y[i2] - y[i0];
+        let f00 = d00 * b00 + d01 * b10;
+        let f01 = d00 * b01 + d01 * b11;
+        let f10 = d10 * b00 + d11 * b10;
+        let f11 = d10 * b01 + d11 * b11;
+
+        const tr = f00 + f11;
+        const sk = f10 - f01;
+        const rLen = Math.hypot(tr, sk);
+        const rc = rLen > 1e-8 ? tr / rLen : 1;
+        const rs = rLen > 1e-8 ? sk / rLen : 0;
+        // R = [[rc, -rs], [rs, rc]]
+        const e00 = f00 - rc, e01 = f01 + rs, e10 = f10 - rs, e11 = f11 - rc;
+        const cS = Math.sqrt(e00 * e00 + e01 * e01 + e10 * e10 + e11 * e11);
+        if (cS > 1e-8) {
+          const invC = 1 / cS;
+          const g00 = e00 * invC, g01 = e01 * invC, g10 = e10 * invC, g11 = e11 * invC;
+          const g1x = g00 * b00 + g01 * b01, g1y = g10 * b00 + g11 * b01;
+          const g2x = g00 * b10 + g01 * b11, g2y = g10 * b10 + g11 * b11;
+          const g0x = -(g1x + g2x), g0y = -(g1y + g2y);
+          const wSum = w0 * (g0x * g0x + g0y * g0y) + w1 * (g1x * g1x + g1y * g1y) + w2 * (g2x * g2x + g2y * g2y);
+          const dl = -cS / (wSum + alphaS / area);
+          x[i0] += w0 * dl * g0x; y[i0] += w0 * dl * g0y;
+          x[i1] += w1 * dl * g1x; y[i1] += w1 * dl * g1y;
+          x[i2] += w2 * dl * g2x; y[i2] += w2 * dl * g2y;
+        }
+
+        // 2. Volumetric trace constraint: C_V = tr(R^T F) - 2 (vanishes at F = R)
+        d00 = x[i1] - x[i0]; d10 = y[i1] - y[i0];
+        d01 = x[i2] - x[i0]; d11 = y[i2] - y[i0];
+        f00 = d00 * b00 + d01 * b10;
+        f01 = d00 * b01 + d01 * b11;
+        f10 = d10 * b00 + d11 * b10;
+        f11 = d10 * b01 + d11 * b11;
+
+        const tr2 = f00 + f11, sk2 = f10 - f01;
+        const rLen2 = Math.hypot(tr2, sk2);
+        const rc2 = rLen2 > 1e-8 ? tr2 / rLen2 : 1;
+        const rs2 = rLen2 > 1e-8 ? sk2 / rLen2 : 0;
+        const cV = rLen2 - 2; // exact tr(R^T F) - 2
+        if (Math.abs(cV) > 1e-8) {
+          // grad_F (tr(R^T F)) = R = [[rc2, -rs2], [rs2, rc2]]
+          const g1x = rc2 * b00 - rs2 * b01, g1y = rs2 * b00 + rc2 * b01;
+          const g2x = rc2 * b10 - rs2 * b11, g2y = rs2 * b10 + rc2 * b11;
+          const g0x = -(g1x + g2x), g0y = -(g1y + g2y);
+          const wSum = w0 * (g0x * g0x + g0y * g0y) + w1 * (g1x * g1x + g1y * g1y) + w2 * (g2x * g2x + g2y * g2y);
+          const dl = -cV / (wSum + alphaV / area);
+          x[i0] += w0 * dl * g0x; y[i0] += w0 * dl * g0y;
+          x[i1] += w1 * dl * g1x; y[i1] += w1 * dl * g1y;
+          x[i2] += w2 * dl * g2x; y[i2] += w2 * dl * g2y;
+        }
+      }
+    }
+
+    function updateBounds() {
+      for (let b = 0; b < bodies.length; b++) {
+        const body = bodies[b];
+        let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+        const bnd = body.boundary;
+        for (let k = 0; k < bnd.length; k++) {
+          const i = bnd[k];
+          const xi = x[i], yi = y[i];
+          if (xi < minX) minX = xi;
+          if (xi > maxX) maxX = xi;
+          if (yi < minY) minY = yi;
+          if (yi > maxY) maxY = yi;
+        }
+        body.minX = minX; body.maxX = maxX;
+        body.minY = minY; body.maxY = maxY;
+      }
+    }
+
+    function pointInLoop(px0, py0, bnd) {
+      let inside = false;
+      for (let i = 0, j = bnd.length - 1; i < bnd.length; j = i++) {
+        const xi = x[bnd[i]], yi = y[bnd[i]];
+        const xj = x[bnd[j]], yj = y[bnd[j]];
+        const intersect = ((yi > py0) !== (yj > py0)) &&
+          (px0 < ((xj - xi) * (py0 - yi)) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function resolveBodyPair(a, b) {
+      const bndA = a.boundary, bndB = b.boundary;
+      const skin = 0.025;
+      for (let k = 0; k < bndA.length; k++) {
+        const vi = bndA[k];
+        const vx0 = x[vi], vy0 = y[vi];
+        if (vx0 < b.minX - skin || vx0 > b.maxX + skin || vy0 < b.minY - skin || vy0 > b.maxY + skin) continue;
+        const inside = pointInLoop(vx0, vy0, bndB);
+
+        // Find closest boundary edge on B
+        let bestDistSq = 1e9, bestE0 = -1, bestE1 = -1, bestT = 0, bestCx = 0, bestCy = 0;
+        const nB = bndB.length;
+        for (let m = 0; m < nB; m++) {
+          const e0 = bndB[m], e1 = bndB[(m + 1) % nB];
+          const ex = x[e1] - x[e0], ey = y[e1] - y[e0];
+          const lenSq = ex * ex + ey * ey;
+          let t = lenSq > 1e-12 ? ((vx0 - x[e0]) * ex + (vy0 - y[e0]) * ey) / lenSq : 0;
+          if (t < 0) t = 0; else if (t > 1) t = 1;
+          const cx = x[e0] + t * ex, cy = y[e0] + t * ey;
+          const dx = vx0 - cx, dy = vy0 - cy;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq; bestE0 = e0; bestE1 = e1; bestT = t; bestCx = cx; bestCy = cy;
+          }
+        }
+        if (bestE0 < 0) continue;
+        if (!inside && bestDistSq >= skin * skin) continue;
+
+        const dist = Math.sqrt(bestDistSq);
+        let nx, ny, pen;
+        if (inside) {
+          if (dist < 1e-12) continue;
+          nx = (bestCx - vx0) / dist;
+          ny = (bestCy - vy0) / dist;
+          pen = dist + skin;
+        } else {
+          if (dist < 1e-12) continue;
+          nx = (vx0 - bestCx) / dist;
+          ny = (vy0 - bestCy) / dist;
+          pen = skin - dist;
+        }
+        const wv = invMass[vi];
+        const w0 = invMass[bestE0], w1 = invMass[bestE1];
+        const b0 = 1 - bestT, b1 = bestT;
+        const wEdge = w0 * b0 * b0 + w1 * b1 * b1;
+        const wSum = wv + wEdge;
+        if (wSum <= 0) continue;
+
+        const corr = pen / wSum;
+        x[vi] += wv * corr * nx;
+        y[vi] += wv * corr * ny;
+        x[bestE0] -= w0 * b0 * corr * nx;
+        y[bestE0] -= w0 * b0 * corr * ny;
+        x[bestE1] -= w1 * b1 * corr * nx;
+        y[bestE1] -= w1 * b1 * corr * ny;
+
+        // Tangential Coulomb friction via relative substep displacement
+        const tx = -ny, ty = nx;
+        const rvx = (x[vi] - px[vi]) - (b0 * (x[bestE0] - px[bestE0]) + b1 * (x[bestE1] - px[bestE1]));
+        const rvy = (y[vi] - py[vi]) - (b0 * (y[bestE0] - py[bestE0]) + b1 * (y[bestE1] - py[bestE1]));
+        const vt = rvx * tx + rvy * ty;
+        const maxSlip = pen * friction;
+        const slip = Math.max(-maxSlip, Math.min(maxSlip, vt));
+        const tCorr = slip / wSum;
+        x[vi] -= wv * tCorr * tx;
+        y[vi] -= wv * tCorr * ty;
+        x[bestE0] += w0 * b0 * tCorr * tx;
+        y[bestE0] += w0 * b0 * tCorr * ty;
+        x[bestE1] += w1 * b1 * tCorr * tx;
+        y[bestE1] += w1 * b1 * tCorr * ty;
+      }
+    }
+
+    function solveContacts(subDt) {
+      let stepPlateImpulse = 0;
+      let stepIndenterImpulse = 0;
+      const invSubDtSq = 1 / (subDt * subDt);
+      for (let i = 0; i < nodeCount; i++) {
+        if (invMass[i] === 0) continue;
+        const mass = 1 / invMass[i];
+        // Floor
+        if (y[i] > floor) {
+          const pen = y[i] - floor;
+          y[i] = floor;
+          const dx = x[i] - px[i];
+          const maxDx = pen * friction;
+          x[i] -= Math.max(-maxDx, Math.min(maxDx, dx));
+        }
+        // Walls
+        if (x[i] < left) {
+          const pen = left - x[i];
+          x[i] = left;
+          const dy = y[i] - py[i];
+          y[i] -= Math.max(-pen * friction, Math.min(pen * friction, dy));
+        } else if (x[i] > right) {
+          const pen = x[i] - right;
+          x[i] = right;
+          const dy = y[i] - py[i];
+          y[i] -= Math.max(-pen * friction, Math.min(pen * friction, dy));
+        }
+        // Top press plate
+        if (plateActive && y[i] < plateY) {
+          const pen = plateY - y[i];
+          y[i] = plateY;
+          stepPlateImpulse += pen * mass * invSubDtSq;
+          const dx = x[i] - px[i];
+          const maxDx = pen * friction;
+          x[i] -= Math.max(-maxDx, Math.min(maxDx, dx));
+        }
+        // Optional point/pad supports (for 3-point bending beam)
+        for (let s = 0; s < supports.length; s++) {
+          const sup = supports[s];
+          if (Math.abs(x[i] - sup.x) <= sup.halfWidth && y[i] > sup.y && py[i] <= sup.y + 0.35) {
+            const pen = y[i] - sup.y;
+            y[i] = sup.y;
+            const dx = x[i] - px[i];
+            x[i] -= Math.max(-pen * friction, Math.min(pen * friction, dx));
+          }
+        }
+        // Optional cylindrical top indenter (for 3-point bending)
+        if (indenter && indenter.active) {
+          const dx = x[i] - indenter.x, dy = y[i] - indenter.y;
+          const dSq = dx * dx + dy * dy;
+          const r = indenter.radius;
+          if (dSq < r * r && dSq > 1e-12) {
+            const d = Math.sqrt(dSq);
+            const pen = r - d;
+            const nx = dx / d, ny = dy / d;
+            x[i] += nx * pen;
+            y[i] += ny * pen;
+            if (ny > 0) stepIndenterImpulse += pen * ny * mass * invSubDtSq;
+          }
+        }
+      }
+
+      if (bodies.length > 1) {
+        updateBounds();
+        for (let a = 0; a < bodies.length; a++) {
+          for (let b = a + 1; b < bodies.length; b++) {
+            const ba = bodies[a], bb = bodies[b];
+            if (ba.maxX < bb.minX || ba.minX > bb.maxX || ba.maxY < bb.minY || ba.minY > bb.maxY) continue;
+            resolveBodyPair(ba, bb);
+            resolveBodyPair(bb, ba);
+          }
+        }
+      }
+
+      return { stepPlateImpulse, stepIndenterImpulse };
+    }
+
+    function computeElementStress() {
+      nodeStress.fill(0);
+      nodeWeight.fill(0);
+      for (let t = 0; t < triCount; t++) {
+        const i0 = triIdx[t * 3], i1 = triIdx[t * 3 + 1], i2 = triIdx[t * 3 + 2];
+        const b00 = dmInv[t * 4], b01 = dmInv[t * 4 + 1];
+        const b10 = dmInv[t * 4 + 2], b11 = dmInv[t * 4 + 3];
+        const d00 = x[i1] - x[i0], d10 = y[i1] - y[i0];
+        const d01 = x[i2] - x[i0], d11 = y[i2] - y[i0];
+        const f00 = d00 * b00 + d01 * b10;
+        const f01 = d00 * b01 + d01 * b11;
+        const f10 = d10 * b00 + d11 * b10;
+        const f11 = d10 * b01 + d11 * b11;
+        // Exact 2D polar decomposition F = R * S -> corotated strain eps = S - I
+        const tr = f00 + f11, sk = f10 - f01;
+        const rLen = Math.hypot(tr, sk);
+        const rc = rLen > 1e-8 ? tr / rLen : 1;
+        const rs = rLen > 1e-8 ? sk / rLen : 0;
+        // S = R^T * F (symmetric)
+        const s00 = rc * f00 + rs * f10 - 1;
+        const s01 = rc * f01 + rs * f11;
+        const s11 = -rs * f01 + rc * f11 - 1;
+        const trE = s00 + s11;
+        // Corotated plane-stress Hooke's law in local frame: sigL = 2*mu*eps + lam*tr(eps)*I
+        const lxx = 2 * mu * s00 + lam * trE;
+        const lyy = 2 * mu * s11 + lam * trE;
+        const lxy = 2 * mu * s01;
+        // Rotate deviatoric stress (lxx - lyy, 2*lxy) into world frame by 2*theta:
+        // cos(2theta) = rc^2 - rs^2, sin(2theta) = 2*rc*rs
+        const c2 = rc * rc - rs * rs, s2 = 2 * rc * rs;
+        const ql = lxx - lyy, ul = 2 * lxy;
+        const q = c2 * ql - s2 * ul;
+        const u = s2 * ql + c2 * ul;
+        const meanSig = 0.5 * (lxx + lyy);
+        triSyy[t] = meanSig - 0.5 * q;
+        triStress[t * 2] = q;
+        triStress[t * 2 + 1] = u;
+
+        const w = restArea[t];
+        nodeStress[i0 * 2] += q * w; nodeStress[i0 * 2 + 1] += u * w; nodeWeight[i0] += w;
+        nodeStress[i1 * 2] += q * w; nodeStress[i1 * 2 + 1] += u * w; nodeWeight[i1] += w;
+        nodeStress[i2 * 2] += q * w; nodeStress[i2 * 2 + 1] += u * w; nodeWeight[i2] += w;
+      }
+      for (let i = 0; i < nodeCount; i++) {
+        const w = nodeWeight[i];
+        if (w > 1e-12) {
+          nodeStress[i * 2] /= w;
+          nodeStress[i * 2 + 1] /= w;
+        }
+      }
+    }
+
+    function step(dt = 1 / 60) {
+      const subDt = dt / substeps;
+      const invSubDt = 1 / subDt;
+      const invSubDtSq = invSubDt * invSubDt;
+      const subDamp = Math.pow(damping, 1 / substeps);
+      let plateAcc = 0;
+      let indenterAcc = 0;
+
+      for (let s = 0; s < substeps; s++) {
+        for (let i = 0; i < nodeCount; i++) {
+          px[i] = x[i];
+          py[i] = y[i];
+          if (invMass[i] === 0) continue;
+          vy[i] += gravity * subDt;
+          vx[i] *= subDamp;
+          vy[i] *= subDamp;
+          x[i] += vx[i] * subDt;
+          y[i] += vy[i] * subDt;
+        }
+        if (grab && grab.nodeIndex >= 0 && invMass[grab.nodeIndex] > 0) {
+          const gi = grab.nodeIndex;
+          x[gi] += (grab.x - x[gi]) * 0.35;
+          y[gi] += (grab.y - y[gi]) * 0.35;
+        }
+        solveTriangles(invSubDtSq);
+        const { stepPlateImpulse, stepIndenterImpulse } = solveContacts(subDt);
+        plateAcc += stepPlateImpulse;
+        indenterAcc += stepIndenterImpulse;
+        for (let i = 0; i < nodeCount; i++) {
+          if (invMass[i] === 0) { vx[i] = vy[i] = 0; continue; }
+          vx[i] = (x[i] - px[i]) * invSubDt;
+          vy[i] = (y[i] - py[i]) * invSubDt;
+        }
+      }
+      computeElementStress();
+      // Exact Love-Weber static vertical clamping force: F = (1 / height) * integral(-sigma_yy dA)
+      if (bodies.length > 0 && plateActive) {
+        let sumNegSyyA = 0;
+        const b0 = bodies[0];
+        const h = b0.radius > 0 ? Math.max(0.2, b0.maxY - b0.minY || 2 * b0.radius) : 1;
+        for (let t = b0.tStart; t < b0.tStart + b0.tCount; t++) {
+          sumNegSyyA += -triSyy[t] * restArea[t];
+        }
+        plateForce = Math.max(0, sumNegSyyA / h);
+      } else {
+        plateForce = 0;
+      }
+      if (indenter) indenter.force = (indenter.force || 0) * 0.65 + (indenterAcc / substeps) * 0.35;
+    }
+
+    function setPlate(yPos, active = true) { plateY = yPos; plateActive = active; }
+    function setSupports(list) { supports = list || []; }
+    function setIndenter(cfg) { indenter = cfg; }
+    function setGravity(g) { gravity = g; }
+    function setGrab(gx, gy) {
+      let best = -1, bestD = 0.45 * 0.45;
+      for (let i = 0; i < nodeCount; i++) {
+        if (invMass[i] === 0) continue;
+        const d = (x[i] - gx) ** 2 + (y[i] - gy) ** 2;
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      grab = best >= 0 ? { nodeIndex: best, x: gx, y: gy } : null;
+      return grab != null;
+    }
+    function moveGrab(gx, gy) { if (grab) { grab.x = gx; grab.y = gy; } }
+    function releaseGrab() { grab = null; }
+
+    function bodyCenterStress(body) {
+      // Center node is vStart for disc meshes
+      const i = body.vStart;
+      const q = nodeStress[i * 2], u = nodeStress[i * 2 + 1];
+      return { q, u, mag: Math.hypot(q, u) };
+    }
+
+    return {
+      addBody, step, computeElementStress, updateMaterial,
+      setPlate, setSupports, setIndenter, setGravity,
+      setGrab, moveGrab, releaseGrab, bodyCenterStress,
+      get x() { return x; }, get y() { return y; },
+      get triIdx() { return triIdx; }, get triStress() { return triStress; },
+      get nodeStress() { return nodeStress; }, get bodies() { return bodies; },
+      get nodeCount() { return nodeCount; }, get triCount() { return triCount; },
+      get dofCount() { return nodeCount * 2; },
+      get plateY() { return plateY; }, get plateActive() { return plateActive; },
+      get plateForce() { return plateForce; }, get indenter() { return indenter; },
+      get supports() { return supports; }, get substeps() { return substeps; },
+      get youngs() { return E; }, get poisson() { return nu; },
+      get bounds() { return { left, right, top, floor }; }
+    };
+  }
+
+  const continuum = { createDiscMesh, createNotchedBeamMesh, createContinuumWorld };
+  if (typeof module === 'object') module.exports = continuum;
+  else root.forceContinuum = continuum;
+})(globalThis);
