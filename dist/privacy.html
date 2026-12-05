@@ -33,7 +33,7 @@
       <p>When telemetry is enabled on <code>play.jkool.dev</code>, your browser sends small first-party JSON batches to <code>/api/telemetry</code> containing only:</p>
       <ul>
         <li><strong>Ephemeral tab ID:</strong> A random UUID stored only in <code>sessionStorage</code> so events within one tab visit can be grouped into a run. It is erased automatically when you close the tab and is never linked across visits.</li>
-        <li><strong>Gameplay events:</strong> Level ID, attempt counter, action type (<code>lift</code>, <code>place</code>, <code>undo</code>, <code>pinned_tap</code>), move count, score, medal tier, collapse reason, and elapsed round duration.</li>
+        <li><strong>Gameplay &amp; UX signals:</strong> Level ID, attempt counter, action type (<code>lift</code>, <code>place</code>, <code>undo</code>, <code>dial_turn</code>, <code>rack_drag</code>, <code>rage_restart</code>), time to first move, score, medal tier, collapse reason, elapsed round duration, and (on medal/record runs) the anonymous stone coordinates <code>[x, y, r]</code> used to render the World Record Ghost Silhouette.</li>
         <li><strong>Technical context:</strong> Broad viewport class (<code>mobile</code> or <code>desktop</code>), rounded screen bucket, whether WebGL2 is active, and the deployed build SHA.</li>
       </ul>
       <h3>What is never collected</h3>

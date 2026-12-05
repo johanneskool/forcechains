@@ -56,7 +56,8 @@ export async function onRequestGet(context) {
 
     const perSession = new Map();
     for (const row of res.results || []) {
-      const cfg = LEVEL_BOUNDS[row.level];
+      const isDaily = /^daily-\d{4}-\d{2}-\d{2}$/.test(row.level);
+      const cfg = LEVEL_BOUNDS[row.level] || (isDaily ? { type: 'height', min: 0.4, max: 16, minMoves: 1 } : null);
       if (!cfg) continue;
       if ((row.moves ?? 0) < cfg.minMoves) continue;
       const val = Number(row.score);
@@ -77,7 +78,9 @@ export async function onRequestGet(context) {
 
     const levels = {};
     for (const [id, entries] of grouped.entries()) {
-      const cfg = LEVEL_BOUNDS[id];
+      const isDaily = /^daily-\d{4}-\d{2}-\d{2}$/.test(id);
+      const cfg = LEVEL_BOUNDS[id] || (isDaily ? { type: 'height', min: 0.4, max: 16, minMoves: 1 } : null);
+      if (!cfg) continue;
       const lowerIsBetter = cfg.type === 'rescue';
       entries.sort((a, b) => a.val - b.val);
       const vals = entries.map(e => e.val);

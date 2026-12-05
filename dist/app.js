@@ -127,7 +127,54 @@ let puzzleMedals = {};
 let puzzleRecords = {};
 let globalRecords = {};
 let showWrGhost = false;
+let friendGhost = null;
 const stackRackSlots = [];
+let stackFirstMoveSent = false;
+let lastDialDetent = 90;
+let dailyStreak = { count: 0, lastDay: '' };
+try {
+  const s = JSON.parse(localStorage.getItem('force-chains-daily-streak') || 'null');
+  if (s && typeof s.count === 'number') dailyStreak = s;
+} catch { /* optional */ }
+function recordDailyWin(dateLabel) {
+  if (!dateLabel || dailyStreak.lastDay === dateLabel) return;
+  const prev = dailyStreak.lastDay ? Date.parse(dailyStreak.lastDay + 'T00:00:00Z') : 0;
+  const cur = Date.parse(dateLabel + 'T00:00:00Z');
+  const consecutive = prev && (cur - prev) === 86400000;
+  dailyStreak = { count: consecutive ? dailyStreak.count + 1 : 1, lastDay: dateLabel };
+  try { localStorage.setItem('force-chains-daily-streak', JSON.stringify(dailyStreak)); } catch { /* optional */ }
+}
+function parseFriendGhostHash() {
+  try {
+    if (!location.hash.startsWith('#ghost=')) return null;
+    const raw = location.hash.slice(7);
+    const json = atob(raw.replace(/-/g, '+').replace(/_/g, '/'));
+    const parsed = JSON.parse(json);
+    if (!parsed || !Array.isArray(parsed.s) || parsed.s.length < 3) return null;
+    return { score: Number(parsed.v) || 0, level: String(parsed.l || ''), silhouette: parsed.s };
+  } catch { return null; }
+}
+function encodeFriendGhost(level, score, sil) {
+  if (!sil?.length) return '';
+  const payload = JSON.stringify({ l: level.id, v: Number(score.toFixed(2)), s: sil });
+  return btoa(payload).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function buildShareArtifact(level, tier, score, moves) {
+  const emojis = ['', '🥉', '🥈', '🥇'];
+  const pipBar = [1, 2, 3].map(t => (tier >= t ? emojis[t] : '▫️')).join('');
+  const scoreStr = level.goal.type === 'height' ? `+${Number(score).toFixed(1)} discs`
+    : level.goal.type === 'excavate' ? `${Math.round(score)} carved (0 drops)`
+    : `${Math.round(moves)} moves`;
+  const url = new URL(isPuzzlesHost ? PUZZLES_ORIGIN + '/' : location.href);
+  url.searchParams.delete('stack');
+  if (level.id !== 'vault') url.searchParams.set('level', level.id);
+  else url.searchParams.delete('level');
+  const sil = captureArchSilhouette();
+  const hash = encodeFriendGhost(level, score, sil);
+  if (hash) url.hash = 'ghost=' + hash;
+  return `Force Chains · ${level.title}\n${pipBar} ${puzzleCatalog.MEDAL_NAMES[tier]} (${scoreStr})\nBeat my arch: ${url.toString()}`;
+}
+if (stackGame) friendGhost = parseFriendGhostHash();
 function captureArchSilhouette() {
   if (!experiment?.disks?.length) return null;
   const out = [];
@@ -403,6 +450,7 @@ function undoStackMove() {
   stackRound.cleared = snap.cleared;
   stackRound.targetRescued = snap.targetRescued;
   stackRound.collapsed = false;
+  stage.classList.remove('is-collapsed');
   syncHandUi();
   if (!currentPuzzle || currentPuzzle.goal.type === 'height') {
     const delta = Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter);
@@ -548,15 +596,18 @@ function showStackAction(kind) {
   const compact = innerWidth <= 500;
   const nextLabel = hasNext ? (compact ? 'Next →' : `Next: ${next.title} →`) : '';
   if (kind === 'collapse') {
+    stage.classList.add('is-collapsed');
+    // Spatial consistency: Undo & Restart stay permanently in the lower-right dock and light up in place!
+    // Only show a compact plaque if the player already banked a medal and can advance.
     const banked = Math.max(stackRound?.medal || 0, currentPuzzle ? levelMedal(currentPuzzle.id) : 0);
-    const items = [];
-    if (banked > 0) items.push(makeMedalBadge(banked));
-    if (stackUndoHistory.length) items.push(makeBtn('Undo', 'action-primary', () => undoStackMove()));
-    items.push(makeBtn('Try again', stackUndoHistory.length ? 'action-secondary' : 'action-primary', () => reset()));
-    if (banked > 0 && hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
-    items.push(makeBtn('Levels', 'action-secondary', () => levelsMenu?.showPopover?.()));
-    stackAction.replaceChildren(...items);
+    if (banked > 0 && hasNext) {
+      stackAction.replaceChildren(makeMedalBadge(banked), makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
+    } else {
+      stackAction.hidden = true;
+      stackAction.replaceChildren();
+    }
   } else if (kind === 'medal') {
+    stage.classList.remove('is-collapsed');
     const tier = stackRound?.medal || 1;
     const nextTarget = puzzleCatalog?.nextMedalTarget(currentPuzzle, tier);
     const items = [makeMedalBadge(tier)];
@@ -592,10 +643,24 @@ function showStackAction(kind) {
     if (gr?.wrSilhouette?.length) {
       items.push(makeBtn(showWrGhost ? 'Hide WR Ghost' : 'WR Ghost', 'action-secondary', () => {
         showWrGhost = !showWrGhost;
+        telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'wr_ghost', meta: { wrGhost: showWrGhost } });
         showStackAction('medal');
         requestFrame();
       }));
     }
+    const shareBtn = makeBtn('Challenge', 'action-secondary', () => {
+      const scoreVal = currentPuzzle.goal.type === 'height'
+        ? Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter)
+        : stackRound.removed;
+      const text = buildShareArtifact(currentPuzzle, tier, scoreVal, stackRound.removed + stackRound.placed);
+      navigator.clipboard?.writeText(text).then(() => {
+        shareBtn.textContent = 'Copied ✓';
+        setTimeout(() => { shareBtn.textContent = 'Challenge'; }, 1800);
+      }).catch(() => {
+        stackHelp.textContent = 'Challenge link ready in address bar.';
+      });
+    });
+    items.push(shareBtn);
     if (hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
     if (currentPuzzle?.goal.type === 'rescue') {
       if (nextTarget) items.push(makeBtn(`Retry for ${nextTarget.name}`, 'action-secondary', () => reset()));
@@ -682,6 +747,29 @@ function renderLevelsTree() {
     return svg;
   };
   const rootCleared = levelMedal('vault') >= 1;
+  const itemsToRender = [];
+  if (typeof forceDailyPuzzles !== 'undefined') {
+    const daily = forceDailyPuzzles.getDailyPuzzle();
+    const dm = levelMedal(daily.id);
+    const active = currentPuzzle?.id === daily.id;
+    const dBtn = document.createElement('button');
+    dBtn.type = 'button';
+    dBtn.className = 'level-node daily-node' + (active ? ' active' : '') + (dm ? ` cleared medal-${dm}` : '');
+    const key = puzzleCatalog.MEDAL_KEYS[dm];
+    const name = puzzleCatalog.MEDAL_NAMES[dm];
+    const streakTxt = dailyStreak.count > 0 ? ` · ${dailyStreak.count}d streak` : '';
+    const dGr = globalRecords[daily.id];
+    const dWr = dGr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(daily, dGr.worldBest)}</span>` : '';
+    const badge = dm ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>` : '<span class="daily-pill">24H</span>';
+    dBtn.innerHTML = `<span class="node-num">★</span>` +
+      `<span class="node-meta"><span class="node-name">${daily.title} (${daily.dateLabel}${streakTxt})</span><span class="node-goal">${puzzleGoalTag(daily)}${dWr}</span></span>` +
+      `<span class="node-badge">${badge}</span>`;
+    dBtn.onclick = () => selectPuzzle(daily.id);
+    const dailyRow = document.createElement('div');
+    dailyRow.className = 'tree-row-center';
+    dailyRow.append(dBtn);
+    itemsToRender.push(dailyRow);
+  }
   const rootRow = document.createElement('div');
   rootRow.className = 'tree-row-center';
   rootRow.append(makeNode('vault'));
@@ -705,7 +793,7 @@ function renderLevelsTree() {
   const capRow = document.createElement('div');
   capRow.className = 'tree-row-center';
   capRow.append(makeNode('cathedral'));
-  levelsTree.replaceChildren(rootRow, c1, branches, c2, capRow);
+  levelsTree.replaceChildren(...itemsToRender, rootRow, c1, branches, c2, capRow);
 }
 
 function selectPuzzle(id) {
@@ -772,6 +860,7 @@ function awardPuzzleMedal(tier) {
     puzzleMedals[currentPuzzle.id] = tier;
     savePuzzleProgress();
   }
+  if (currentPuzzle.isDaily && currentPuzzle.dateLabel) recordDailyWin(currentPuzzle.dateLabel);
   stackMedalSweep = { tier, start: performance.now() };
   const scoreVal = currentPuzzle.goal.type === 'height'
     ? Number(Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter).toFixed(2))
@@ -1165,12 +1254,17 @@ function workerUpdated(result) {
 }
 
 function resetStackRound() {
+  stage.classList.remove('is-collapsed');
+  if (stackRound && stackRoundStartedAt && performance.now() - stackRoundStartedAt < 3000) {
+    telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'rage_restart', meta: { rageRestart: true } });
+  }
   if (currentPuzzle && stackLiftedThisRun.size) {
     stackPrevLiftedByLevel.set(currentPuzzle.id, new Set(stackLiftedThisRun));
   }
   stackLiftedThisRun = new Set();
   stackPrevLiftedIds = currentPuzzle ? (stackPrevLiftedByLevel.get(currentPuzzle.id) || new Set()) : new Set();
   stackRound = undefined;
+  stackFirstMoveSent = false;
   stackRoundStartedAt = performance.now();
   const lvlId = currentPuzzle?.id || 'vault';
   const attempt = (puzzleAttemptCount.get(lvlId) || 0) + 1;
@@ -2484,12 +2578,13 @@ function paintBoard(now, holdProgress) {
   if (pathsEnabled) drawPaths(now);
   if (keystoneEnabled) drawKeystones(now);
   if (stackGame && stackRound) {
-    // Optional frosted-glass World Record silhouette overlay (toggled via WR Ghost or G key).
-    const wrSil = showWrGhost && currentPuzzle ? globalRecords[currentPuzzle.id]?.wrSilhouette : null;
+    // Optional frosted-glass World Record OR Friend Challenge silhouette overlay!
+    const activeFriend = friendGhost && (!friendGhost.level || friendGhost.level === currentPuzzle?.id) ? friendGhost : null;
+    const wrSil = activeFriend?.silhouette || (showWrGhost && currentPuzzle ? globalRecords[currentPuzzle.id]?.wrSilhouette : null);
     if (wrSil?.length) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(184, 228, 245, 0.34)';
-      ctx.fillStyle = 'rgba(184, 228, 245, 0.06)';
+      ctx.strokeStyle = activeFriend ? 'rgba(255, 214, 122, 0.42)' : 'rgba(184, 228, 245, 0.34)';
+      ctx.fillStyle = activeFriend ? 'rgba(255, 214, 122, 0.06)' : 'rgba(184, 228, 245, 0.06)';
       ctx.lineWidth = Math.max(.022, 1.1 * ratio / scale);
       for (const [gx, gy, gr] of wrSil) {
         ctx.beginPath();
@@ -2991,11 +3086,16 @@ function removeDiscs(disks, lift = 0) {
         if (disk.isTarget) stackRound.targetRescued = true;
       }
     }
+    const ttfmMeta = !stackFirstMoveSent && stackRoundStartedAt
+      ? { ttfmMs: Math.round(performance.now() - stackRoundStartedAt) }
+      : undefined;
+    stackFirstMoveSent = true;
     telemetry?.track('move', {
       level: currentPuzzle?.id || 'vault',
       attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
       action: 'lift',
-      moves: (stackRound?.removed || 0) + (stackRound?.placed || 0)
+      moves: (stackRound?.removed || 0) + (stackRound?.placed || 0),
+      ...(ttfmMeta ? { meta: ttfmMeta } : {})
     });
     syncHandUi();
     updateStackGoalUi();
@@ -3124,6 +3224,7 @@ board.addEventListener('pointerdown', event => {
       gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
         slop: dragSlop, moved: false, startDisk: null, lifted: true, aiming: true, pointerType: event.pointerType };
       audio?.lift(panAt(point.x), Boolean(stackHand[0]?.heavy));
+      telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'rack_drag', meta: { rackDrags: 1 } });
       board.setPointerCapture(event.pointerId);
       requestFrame();
       return;
@@ -3769,6 +3870,10 @@ if (stackGame) {
       if (next !== Number(filterAngle.value)) {
         filterAngle.value = String(next);
         filterAngle.dispatchEvent(new Event('input', { bubbles: true }));
+        if (Math.abs(next - lastDialDetent) >= 10) {
+          lastDialDetent = next;
+          audio?.detent?.(30 + next * .5);
+        }
       }
     });
     const endDial = () => {
@@ -3779,6 +3884,7 @@ if (stackGame) {
         filterAngle.dispatchEvent(new Event('input', { bubbles: true }));
         audio?.detent?.(50);
       }
+      if (dialDrag) telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'dial_turn', meta: { dialTurns: 1 } });
       dialDrag = null;
     };
     polarizerDial.addEventListener('pointerup', endDial);

@@ -3,7 +3,9 @@
  * Usage: TELEMETRY_READ_TOKEN=<token> node scripts/telemetry-report.mjs
  */
 const token = process.env.TELEMETRY_READ_TOKEN;
-const endpoint = process.env.TELEMETRY_URL || 'https://play.jkool.dev/api/telemetry';
+const insights = process.argv.includes('--insights');
+const baseUrl = process.env.TELEMETRY_URL || 'https://play.jkool.dev/api/telemetry';
+const endpoint = insights ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}view=insights` : baseUrl;
 if (!token) {
   console.error('Set TELEMETRY_READ_TOKEN in your environment to query live telemetry.');
   process.exit(1);
@@ -26,6 +28,13 @@ console.table(data.levels.map(r => ({
   Bronze: r.bronze,
   Silver: r.silver,
   Gold: r.gold,
+  Records: r.records ?? 0,
   Collapses: r.collapses,
   Undos: r.undos
 })));
+if (insights) {
+  if (data.builds?.length) { console.log('\nBuilds:'); console.table(data.builds); }
+  if (data.viewports?.length) { console.log('\nViewports:'); console.table(data.viewports); }
+  if (data.collapseReasons?.length) { console.log('\nTop Collapse Reasons:'); console.table(data.collapseReasons.slice(0, 12)); }
+  if (data.anomalies?.length) { console.log('\nDetected Anomalies:'); console.table(data.anomalies); }
+}

@@ -5,6 +5,7 @@ const vm = require('node:vm');
 
 const scope = vm.createContext({
   forceModel: require('../dist/physics-geometry.js'),
+  forceDailyPuzzles: require('../dist/daily-puzzles.js'),
   forcePuzzles: require('../dist/puzzles.js')
 });
 for (const name of ['circle-solver', 'circle-experiment']) {
@@ -100,4 +101,24 @@ test('stackPlacementY allows bare floor placement and open side-pocket placement
   const overhang = [{ radius: r, position: { x: chamber.left + r + .2, y: 3.0 } }];
   const pocketY = stackPlacementY(overhang, chamber.left + r + .2, 6.5, r, 10.87, -2.2);
   assert.equal(pocketY, 6.5, 'open space beneath an overhang should allow direct placement');
+});
+
+test('daily arch catalog provides 30 deterministic settled puzzles', () => {
+  const { DAILY_SPECS, getDailyPuzzle } = scope.forceDailyPuzzles;
+  assert.equal(DAILY_SPECS.length, 30);
+  // Spot-check 3 distinct UTC dates (height, excavate, rescue)
+  for (const key of ['daily-2026-12-05', 'daily-2026-12-06', 'daily-2026-12-07']) {
+    const lv = getDailyPuzzle(key);
+    assert.equal(lv.id, key);
+    assert.equal(lv.isDaily, true);
+    const exp = create({
+      trayTop: lv.layout.top,
+      bulkRight: lv.layout.right,
+      target: 36,
+      stackGame: true,
+      puzzleId: lv.id
+    });
+    assert.equal(exp.isMoving(), false, `${key}: daily arch must settle to rest`);
+    assert.ok(exp.disks.length >= 13, `${key}: expected >=13 settled discs, got ${exp.disks.length}`);
+  }
 });

@@ -2,7 +2,7 @@
  * Strictly allowlists known gameplay fields; never reads or stores IP, User-Agent, or cookies.
  */
 const ALLOWED_TYPES = new Set([
-  'session_start', 'level_start', 'move', 'medal', 'record', 'collapse', 'restart', 'level_switch'
+  'session_start', 'level_start', 'move', 'medal', 'record', 'collapse', 'restart', 'level_switch', 'signal'
 ]);
 
 const SCHEMA_SQL = `
@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS telemetry_events (
   viewport TEXT,
   gpu INTEGER,
   build TEXT,
-  silhouette TEXT
+  silhouette TEXT,
+  meta TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type);
 CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at);
@@ -33,8 +34,24 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.exec(SCHEMA_SQL);
-  try { await db.exec('ALTER TABLE telemetry_events ADD COLUMN silhouette TEXT;'); } catch { /* already exists */ }
+  try { await db.exec('ALTER TABLE telemetry_events ADD COLUMN silhouette TEXT;'); } catch { /* exists */ }
+  try { await db.exec('ALTER TABLE telemetry_events ADD COLUMN meta TEXT;'); } catch { /* exists */ }
   schemaReady = true;
+}
+
+function cleanMeta(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  const keys = ['ttfmMs', 'fatalDiskId', 'wasKeystone', 'undoSaved', 'rageRestart', 'returnBucket', 'dialTurns', 'rackDrags', 'wrGhost', 'pocketPlace'];
+  for (const k of keys) {
+    if (!(k in v)) continue;
+    const val = v[k];
+    if (typeof val === 'boolean') out[k] = val;
+    else if (typeof val === 'number' && Number.isFinite(val)) out[k] = Math.round(val);
+    else if (typeof val === 'string') out[k] = val.slice(0, 24);
+  }
+  const s = JSON.stringify(out);
+  return s.length > 2 && s.length <= 400 ? s : null;
 }
 
 function cleanSilhouette(v) {
@@ -93,7 +110,8 @@ export async function onRequestPost(context) {
       viewport: ev.viewport === 'mobile' || ev.viewport === 'desktop' ? ev.viewport : null,
       gpu: typeof ev.gpu === 'boolean' ? (ev.gpu ? 1 : 0) : null,
       build: cleanStr(ev.build, 24),
-      silhouette: (ev.type === 'medal' || ev.type === 'record') ? cleanSilhouette(ev.silhouette) : null
+      silhouette: (ev.type === 'medal' || ev.type === 'record') ? cleanSilhouette(ev.silhouette) : null,
+      meta: cleanMeta(ev.meta)
     });
   }
   if (!rows.length) return new Response(null, { status: 204 });
@@ -103,12 +121,12 @@ export async function onRequestPost(context) {
       await ensureSchema(env.TELEMETRY_DB);
       const stmt = env.TELEMETRY_DB.prepare(
         `INSERT INTO telemetry_events
-          (sid, type, level, attempt, action, tier, reason, score, moves, dropped, duration_ms, viewport, gpu, build, silhouette)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`
+          (sid, type, level, attempt, action, tier, reason, score, moves, dropped, duration_ms, viewport, gpu, build, silhouette, meta)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
       );
       await env.TELEMETRY_DB.batch(rows.map(r => stmt.bind(
         r.sid, r.type, r.level, r.attempt, r.action, r.tier, r.reason,
-        r.score, r.moves, r.dropped, r.duration_ms, r.viewport, r.gpu, r.build, r.silhouette
+        r.score, r.moves, r.dropped, r.duration_ms, r.viewport, r.gpu, r.build, r.silhouette, r.meta
       )));
     } catch {
       // Never fail the player's request on telemetry storage hiccups.
@@ -142,6 +160,7 @@ export async function onRequestGet(context) {
     });
   }
   await ensureSchema(env.TELEMETRY_DB);
+  const url = new URL(request.url);
   const byLevel = await env.TELEMETRY_DB.prepare(`
     SELECT
       level,
@@ -151,13 +170,67 @@ export async function onRequestGet(context) {
       SUM(CASE WHEN type = 'medal' AND tier = 1 THEN 1 ELSE 0 END) AS bronze,
       SUM(CASE WHEN type = 'medal' AND tier = 2 THEN 1 ELSE 0 END) AS silver,
       SUM(CASE WHEN type = 'medal' AND tier = 3 THEN 1 ELSE 0 END) AS gold,
+      SUM(CASE WHEN type = 'record' THEN 1 ELSE 0 END) AS records,
       SUM(CASE WHEN type = 'move' AND action = 'undo' THEN 1 ELSE 0 END) AS undos
     FROM telemetry_events
     WHERE level IS NOT NULL
     GROUP BY level
     ORDER BY starts DESC
   `).all();
-  return new Response(JSON.stringify({ generatedAt: new Date().toISOString(), levels: byLevel.results }), {
+
+  if (url.searchParams.get('view') !== 'insights') {
+    return new Response(JSON.stringify({ generatedAt: new Date().toISOString(), levels: byLevel.results }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
+
+  const byBuild = await env.TELEMETRY_DB.prepare(`
+    SELECT
+      build,
+      COUNT(DISTINCT sid) AS sessions,
+      SUM(CASE WHEN type = 'medal' THEN 1 ELSE 0 END) AS medals,
+      SUM(CASE WHEN type = 'collapse' THEN 1 ELSE 0 END) AS collapses,
+      SUM(CASE WHEN type = 'signal' AND action = 'dial_turn' THEN 1 ELSE 0 END) AS dial_turns,
+      SUM(CASE WHEN type = 'signal' AND action = 'rack_drag' THEN 1 ELSE 0 END) AS rack_drags,
+      SUM(CASE WHEN type = 'signal' AND action = 'rage_restart' THEN 1 ELSE 0 END) AS rage_restarts
+    FROM telemetry_events
+    WHERE build IS NOT NULL
+    GROUP BY build
+    ORDER BY MAX(id) DESC
+    LIMIT 10
+  `).all();
+
+  const collapseReasons = await env.TELEMETRY_DB.prepare(`
+    SELECT level, reason, COUNT(*) AS count
+    FROM telemetry_events
+    WHERE type = 'collapse' AND level IS NOT NULL
+    GROUP BY level, reason
+    ORDER BY count DESC
+    LIMIT 30
+  `).all();
+
+  const viewports = await env.TELEMETRY_DB.prepare(`
+    SELECT viewport, COUNT(DISTINCT sid) AS sessions
+    FROM telemetry_events
+    WHERE type = 'session_start' AND viewport IS NOT NULL
+    GROUP BY viewport
+  `).all();
+
+  const anomalies = [];
+  for (const lv of byLevel.results || []) {
+    if (lv.starts >= 5 && lv.bronze === 0) anomalies.push({ level: lv.level, flag: 'ZERO_BRONZE', starts: lv.starts });
+    if (lv.starts >= 8 && lv.gold === 0) anomalies.push({ level: lv.level, flag: 'ZERO_GOLD', starts: lv.starts });
+    if (lv.starts >= 5 && lv.collapses / lv.starts > 1.5) anomalies.push({ level: lv.level, flag: 'HIGH_COLLAPSE_RATE', ratio: Number((lv.collapses / lv.starts).toFixed(2)) });
+  }
+
+  return new Response(JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    levels: byLevel.results,
+    builds: byBuild.results,
+    collapseReasons: collapseReasons.results,
+    viewports: viewports.results,
+    anomalies
+  }), {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
   });
 }

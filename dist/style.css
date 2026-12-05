@@ -490,9 +490,15 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   color: #d7e2da;
 }
 .stack-game #undo-button:disabled { opacity: .34; }
-.stack-game:has(#stack-action:not([hidden])) :is(#undo-button, #reset, #polarizer-dial) {
-  opacity: 0;
-  pointer-events: none;
+/* Spatial consistency: Undo & Restart stay anchored in place and gently illuminate on collapse (never teleport!). */
+.stack-game.is-collapsed #undo-button:not(:disabled) {
+  border-color: #e6ba64;
+  color: #fff3d2;
+  box-shadow: inset 0 1px 0 #ffe6a833, 0 0 18px #d6a95255;
+}
+.stack-game.is-collapsed #reset {
+  border-color: #f0c975;
+  box-shadow: inset 0 1px 0 #ffe6a844, 0 0 16px #d6a95244;
 }
 /* Physical drag-to-turn machined brass polarizer dial mounted on the lower-left bench */
 .polarizer-dial {
@@ -612,32 +618,53 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   inset: calc(max(.3rem, env(safe-area-inset-top)) + 3.15rem) auto auto max(.7rem, env(safe-area-inset-left));
 }
 
-/* Lower-sill hot-path action bar (Try again / Next level) molded into the bottom architectural sill. */
+/* Lower-sill engraved bench plaque (dark brushed anodized steel, zero bright cartoon pills). */
 .stack-action {
   position: absolute;
-  bottom: max(.85rem, env(safe-area-inset-bottom));
+  bottom: max(.75rem, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: .4rem;
+  gap: .36rem;
   width: max-content;
-  max-width: calc(100vw - 1.2rem);
-  padding: .4rem .5rem;
-  background: #121714ee;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid #7f6c47aa;
-  border-radius: .95rem;
-  box-shadow: 0 10px 28px #00000088;
+  max-width: calc(100vw - 14rem);
+  padding: .34rem .46rem;
+  background: linear-gradient(180deg, #1a211de6 0%, #111613ea 100%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid #6b766988;
+  border-radius: .42rem;
+  box-shadow: inset 0 1px 0 #ffffff14, 0 10px 26px #00000088;
 }
 .stack-action[hidden] { display: none; }
-.stack-action button { min-height: 42px; padding: .42rem .86rem; border-radius: .65rem; font-size: .84rem; white-space: nowrap; }
-.stack-action .action-primary { background: #ffcd73; border-color: #e4b663; color: #241a08; }
-.stack-action .action-win { background: #8be8ad; border-color: #6fd193; color: #0e2418; }
-.stack-action .action-secondary { background: #232922; border-color: #4f574b; color: var(--fg); }
+.stack-action button {
+  min-height: 38px;
+  padding: .34rem .76rem;
+  border-radius: .32rem;
+  font-size: .8rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+.stack-action .action-primary {
+  background: linear-gradient(180deg, #3a2e19 0%, #241c0e 100%);
+  border-color: #c59b52aa;
+  color: #ffebc0;
+}
+.stack-action .action-win {
+  background: linear-gradient(180deg, #1d3328 0%, #13231b 100%);
+  border-color: #6cc994aa;
+  color: #cdf7df;
+}
+.stack-action .action-secondary {
+  background: linear-gradient(180deg, #212823 0%, #151a17 100%);
+  border-color: #54605688;
+  color: #d6ddd5;
+}
+.stack-action button:hover { filter: brightness(1.12); }
 
 /* Visual 3-branch 10-Level Tree Popover */
 #levels-menu {
@@ -814,6 +841,9 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
 }
 .mini-hist i.me { background: #ffd264; box-shadow: 0 0 4px #ffd264; }
 .node-wr { color: #9dd4e8; font-weight: 600; }
+.level-node.daily-node { max-width: 24rem; border-color: #c59b52aa; background: linear-gradient(180deg, #272216 0%, #1a1813 100%); }
+.level-node.daily-node .node-num { background: #4c3b19; color: #ffe29a; }
+.daily-pill { padding: .1rem .4rem; border-radius: 999px; background: #3b3019; border: 1px solid #c59b5288; color: #ffe29a; font-size: .68rem; font-weight: 700; letter-spacing: .04em; }
 #stack-stats.medal-1 { border-color: var(--medal-bronze); box-shadow: 0 0 16px #d98a5444; }
 #stack-stats.medal-2 { border-color: var(--medal-silver); box-shadow: 0 0 16px #d4dfe644; }
 #stack-stats.medal-3 { border-color: var(--medal-gold); box-shadow: 0 0 20px #ffd26455; }

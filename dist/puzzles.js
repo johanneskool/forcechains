@@ -240,7 +240,12 @@
   }
 
   const byId = Object.fromEntries(levels.map(l => [l.id, l]));
-  function getLevel(id) { return byId[id] || levels[0]; }
+  function getLevel(id) {
+    if ((id === 'daily' || /^daily-\d{4}-\d{2}-\d{2}$/.test(id || '')) && root.forceDailyPuzzles) {
+      return root.forceDailyPuzzles.getDailyPuzzle(id === 'daily' ? undefined : id);
+    }
+    return byId[id] || levels[0];
+  }
 
   const api = { levels, byId, getLevel, medalFor, nextMedalTarget, MEDAL_NAMES, MEDAL_KEYS };
   if (typeof module === 'object') module.exports = api;

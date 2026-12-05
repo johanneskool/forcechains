@@ -44,6 +44,7 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          READ_TOKEN: ${{ secrets.TELEMETRY_READ_TOKEN }}
         run: |
           set -e
           api() {
@@ -114,6 +115,12 @@ jobs:
             '
           else
             echo "D1 provisioning skipped (token may not have D1:Edit)."
+          fi
+          if [ -n "$READ_TOKEN" ]; then
+            api PATCH "/accounts/${CF_ACCOUNT}/pages/projects/forcechains" "{\"deployment_configs\":{\"production\":{\"env_vars\":{\"TELEMETRY_READ_TOKEN\":{\"type\":\"secret_text\",\"value\":\"${READ_TOKEN}\"}}}}}" | node -e '
+              const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
+              console.log("Read token:", r.success ? "synced" : (r.errors||[]).map(e=>e.message).join("; "));
+            '
           fi
           echo "::endgroup::"
       - name: Deploy dist/ to Cloudflare Pages
