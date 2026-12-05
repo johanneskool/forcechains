@@ -934,7 +934,7 @@ function resize(fresh = false) {
   const fit = Math.min(usableWidth / (occupiedRight - chamber.left),
     Math.max(1, newHeight - floorInset - fallSpace - stackHudSpace) / (chamber.floor - occupiedTop));
   preferredCssScale ??= fit / ratio;
-  scaleX = scale = Math.min(preferredCssScale * ratio, fit);
+  scaleX = scale = wideArchView ? fit : Math.min(preferredCssScale * ratio, fit);
   const sideInset = wideArchView
     ? Math.max(leftMargin, (newWidth - (archLayout.right - chamber.left) * scaleX) / 2)
     : showingArchDemo
