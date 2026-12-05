@@ -56,25 +56,25 @@ jobs:
                 -H "Authorization: Bearer ${CF_TOKEN}"
             fi
           }
-          echo "::group::Attach custom domain puzzles.forcechains.jkool.dev"
-          api POST "/accounts/${CF_ACCOUNT}/pages/projects/forcechains/domains" '{"name":"puzzles.forcechains.jkool.dev"}' | node -e '
+          echo "::group::Attach custom domain play.jkool.dev"
+          api POST "/accounts/${CF_ACCOUNT}/pages/projects/forcechains/domains" '{"name":"play.jkool.dev"}' | node -e '
             const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
             console.log("Pages domain:", r.success ? "attached" : (r.errors||[]).map(e=>e.message).join("; "));
           '
           echo "::endgroup::"
 
-          echo "::group::Ensure DNS CNAME for puzzles.forcechains.jkool.dev"
+          echo "::group::Ensure DNS CNAME for play.jkool.dev"
           ZONE_ID=$(api GET "/zones?name=jkool.dev" | node -e '
             const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
             console.log(r.result?.[0]?.id || "");
           ')
           if [ -n "$ZONE_ID" ]; then
-            EXISTING=$(api GET "/zones/${ZONE_ID}/dns_records?type=CNAME&name=puzzles.forcechains.jkool.dev" | node -e '
+            EXISTING=$(api GET "/zones/${ZONE_ID}/dns_records?type=CNAME&name=play.jkool.dev" | node -e '
               const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
               console.log(r.result?.[0]?.id || "");
             ')
             if [ -z "$EXISTING" ]; then
-              api POST "/zones/${ZONE_ID}/dns_records" '{"type":"CNAME","name":"puzzles.forcechains","content":"forcechains.pages.dev","proxied":true}' | node -e '
+              api POST "/zones/${ZONE_ID}/dns_records" '{"type":"CNAME","name":"play","content":"forcechains.pages.dev","proxied":true}' | node -e '
                 const r = JSON.parse(require("fs").readFileSync(0,"utf8"));
                 console.log("DNS CNAME:", r.success ? "created" : (r.errors||[]).map(e=>e.message).join("; "));
               '

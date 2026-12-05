@@ -2,7 +2,7 @@
 const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
 const query = new URLSearchParams(location.search);
 const SANDBOX_ORIGIN = 'https://forcechains.jkool.dev';
-const PUZZLES_ORIGIN = 'https://puzzles.forcechains.jkool.dev';
+const PUZZLES_ORIGIN = 'https://play.jkool.dev';
 const isPuzzlesHost = /^(puzzles|play|game)\./i.test(location.hostname);
 const isProdSandboxHost = /^forcechains\.jkool\.dev$/i.test(location.hostname);
 const stackGame = isPuzzlesHost || query.get('stack') === '1';
