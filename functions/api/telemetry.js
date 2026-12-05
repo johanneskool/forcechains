@@ -2,7 +2,7 @@
  * Strictly allowlists known gameplay fields; never reads or stores IP, User-Agent, or cookies.
  */
 const ALLOWED_TYPES = new Set([
-  'session_start', 'level_start', 'move', 'medal', 'collapse', 'restart', 'level_switch'
+  'session_start', 'level_start', 'move', 'medal', 'record', 'collapse', 'restart', 'level_switch'
 ]);
 
 const SCHEMA_SQL = `

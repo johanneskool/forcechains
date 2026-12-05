@@ -781,6 +781,39 @@ details p { margin: .55rem 0 0; font-size: .84rem; color: var(--muted); line-hei
   font-weight: 700;
   white-space: nowrap;
 }
+.stack-action .action-community {
+  display: inline-flex;
+  align-items: center;
+  gap: .42rem;
+  padding: .22rem .58rem;
+  border-radius: 999px;
+  background: #172326;
+  border: 1px solid #6fa6ba77;
+  color: #c8eaf7;
+  font-size: .75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.stack-action .action-community.is-wr {
+  background: linear-gradient(180deg, #213740 0%, #15252b 100%);
+  border-color: #b8e4f5;
+  color: #eefaff;
+  box-shadow: 0 0 14px #b8e4f544;
+}
+.mini-hist {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+.mini-hist i {
+  display: block;
+  width: 3px;
+  border-radius: 1px;
+  background: #8cc2d666;
+}
+.mini-hist i.me { background: #ffd264; box-shadow: 0 0 4px #ffd264; }
+.node-wr { color: #9dd4e8; font-weight: 600; }
 #stack-stats.medal-1 { border-color: var(--medal-bronze); box-shadow: 0 0 16px #d98a5444; }
 #stack-stats.medal-2 { border-color: var(--medal-silver); box-shadow: 0 0 16px #d4dfe644; }
 #stack-stats.medal-3 { border-color: var(--medal-gold); box-shadow: 0 0 20px #ffd26455; }

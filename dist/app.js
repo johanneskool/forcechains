@@ -125,6 +125,41 @@ let stackPinnedFlash = null, stackMedalSweep = null;
 let stackCelebrateTimer = null;
 let puzzleMedals = {};
 let puzzleRecords = {};
+let globalRecords = {};
+function loadGlobalRecords() {
+  if (!stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
+  fetch('/api/records', { cache: 'default' })
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if (!data?.levels) return;
+      globalRecords = data.levels;
+      renderLevelsTree();
+      requestFrame();
+    })
+    .catch(() => { /* Optional community benchmarks. */ });
+}
+function formatGlobalScore(lv, val) {
+  if (lv.goal.type === 'height') return `+${Number(val).toFixed(1)}`;
+  if (lv.goal.type === 'excavate') return `${Math.round(val)}`;
+  return `${Math.round(val)}m`;
+}
+function checkWorldRecord(level, score) {
+  if (!level || !Number.isFinite(score)) return false;
+  const g = globalRecords[level.id];
+  const lower = level.goal.type === 'rescue';
+  const prev = g?.worldBest;
+  const isNew = prev === undefined ? (g?.clears > 0) : (lower ? score < prev - 0.01 : score > prev + (level.goal.type === 'height' ? 0.04 : 0));
+  if (isNew) {
+    globalRecords[level.id] = {
+      ...(g || { type: level.goal.type, clears: 1 }),
+      worldBest: Number(score.toFixed(level.goal.type === 'height' ? 2 : 0))
+    };
+    stackMedalSweep = { tier: 4, start: performance.now() };
+    renderLevelsTree();
+    requestFrame();
+  }
+  return isNew;
+}
 try {
   const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}');
   if (savedMedals && typeof savedMedals === 'object') puzzleMedals = savedMedals;
@@ -507,6 +542,35 @@ function showStackAction(kind) {
     const tier = stackRound?.medal || 1;
     const nextTarget = puzzleCatalog?.nextMedalTarget(currentPuzzle, tier);
     const items = [makeMedalBadge(tier)];
+    const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
+    if (gr && gr.worldBest !== undefined) {
+      const scoreVal = currentPuzzle.goal.type === 'height'
+        ? Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter)
+        : stackRound.removed;
+      const lower = currentPuzzle.goal.type === 'rescue';
+      const beatWr = lower ? scoreVal <= gr.worldBest : scoreVal >= gr.worldBest - (currentPuzzle.goal.type === 'height' ? 0.03 : 0);
+      const beatP90 = gr.p90 !== undefined && (lower ? scoreVal <= gr.p90 : scoreVal >= gr.p90);
+      const beatP50 = gr.p50 !== undefined && (lower ? scoreVal <= gr.p50 : scoreVal >= gr.p50);
+      const tag = document.createElement('span');
+      tag.className = 'action-community' + (beatWr ? ' is-wr' : '');
+      const label = beatWr ? '★ WORLD RECORD'
+        : (gr.clears >= 5 && beatP90) ? `Top 10% · WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`
+        : (gr.clears >= 5 && beatP50) ? `Top 50% · WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`
+        : `WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
+      if (gr.histogram?.counts?.length) {
+        const maxC = Math.max(1, ...gr.histogram.counts);
+        const bars = gr.histogram.counts.map((c, idx) => {
+          const h = Math.max(18, Math.round((c / maxC) * 100));
+          const span = Math.max(0.2, gr.histogram.max - gr.histogram.min);
+          const myBucket = Math.max(0, Math.min(gr.histogram.counts.length - 1, Math.floor(((scoreVal - gr.histogram.min) / span) * gr.histogram.counts.length)));
+          return `<i class="${idx === myBucket ? 'me' : ''}" style="height:${h}%"></i>`;
+        }).join('');
+        tag.innerHTML = `<span class="mini-hist" aria-hidden="true">${bars}</span><span>${label}</span>`;
+      } else {
+        tag.textContent = label;
+      }
+      items.push(tag);
+    }
     if (hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
     if (currentPuzzle?.goal.type === 'rescue') {
       if (nextTarget) items.push(makeBtn(`Retry for ${nextTarget.name}`, 'action-secondary', () => reset()));
@@ -549,8 +613,10 @@ function renderLevelsTree() {
     const badge = m
       ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>`
       : (active ? '<span style="color:#ffcd73">●</span>' : '');
+    const gr = globalRecords[id];
+    const wrTag = gr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(lv, gr.worldBest)}</span>` : '';
     btn.innerHTML = `<span class="node-num">${lv.num}</span>` +
-      `<span class="node-meta"><span class="node-name">${lv.title}</span><span class="node-goal">${puzzleGoalTag(lv)}</span></span>` +
+      `<span class="node-meta"><span class="node-name">${lv.title}</span><span class="node-goal">${puzzleGoalTag(lv)}${wrTag}</span></span>` +
       `<span class="node-badge">${badge}</span>`;
     btn.onclick = () => selectPuzzle(id);
     return btn;
@@ -823,7 +889,17 @@ function updateStackRound() {
       if (tier > stackRound.medal) {
         awardPuzzleMedal(tier);
       } else if (isNewRec && stackRound.medal >= 3) {
-        stackHelp.textContent = `New record! ${stackRound.removed} carved with zero drops.`;
+        const isWr = checkWorldRecord(currentPuzzle, stackRound.removed);
+        telemetry?.track('record', {
+          level: id,
+          attempt: puzzleAttemptCount.get(id) || 1,
+          score: stackRound.removed,
+          moves: stackRound.removed,
+          durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+        });
+        stackHelp.textContent = isWr
+          ? `★ New World Record! ${stackRound.removed} carved with zero drops!`
+          : `New record! ${stackRound.removed} carved with zero drops.`;
         audio?.chime?.(3);
         flashStackStats(3);
         requestFrame();
@@ -851,8 +927,20 @@ function updateStackRound() {
       if (tier > stackRound.medal) {
         awardPuzzleMedal(tier);
       } else {
-        stackHelp.textContent = isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
-        audio?.chime?.(isRecord);
+        const isWr = isRecord && stackRound.medal >= 3 && checkWorldRecord(currentPuzzle, delta);
+        if (isRecord && stackRound.medal >= 1) {
+          telemetry?.track('record', {
+            level: id,
+            attempt: puzzleAttemptCount.get(id) || 1,
+            score: Number(delta.toFixed(2)),
+            moves: stackRound.removed + stackRound.placed,
+            durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+          });
+        }
+        stackHelp.textContent = isWr
+          ? `★ New World Record! +${delta.toFixed(1)} discs`
+          : isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
+        audio?.chime?.(isRecord ? 3 : 1);
         flashStackStats(0);
         requestFrame();
       }
@@ -2387,7 +2475,42 @@ function paintBoard(now, holdProgress) {
       ctx.moveTo(chamber.left, baseY);
       ctx.lineTo(chamber.left + 9 * css, baseY);
       ctx.stroke();
-      // Diegetic high-water brass vernier pointer on the left rail showing current best height!
+      // Diegetic Platinum World Record hairline + etched Zachtronics community density ticks on the glass!
+      const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
+      if (gr?.worldBest > 0) {
+        const wrY = stackRound.start - gr.worldBest * stackRound.diameter;
+        if (wrY > trayTop + .35 && wrY < chamber.floor - .3) {
+          ctx.strokeStyle = 'rgba(184, 228, 245, 0.42)';
+          ctx.lineWidth = Math.max(.018, 1.1 * css);
+          ctx.setLineDash([2.5 * css, 4.5 * css]);
+          ctx.beginPath();
+          ctx.moveTo(chamber.left, wrY);
+          ctx.lineTo(right, wrY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(196, 234, 248, 0.78)';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(`WR +${gr.worldBest.toFixed(1)}`, chamber.left + .16, wrY - .05);
+          ctx.textBaseline = 'middle';
+        }
+        if (gr.histogram?.counts?.length) {
+          const { min: hMin, max: hMax, counts } = gr.histogram;
+          const maxC = Math.max(1, ...counts);
+          const span = Math.max(.2, hMax - hMin);
+          ctx.fillStyle = 'rgba(184, 228, 245, 0.24)';
+          for (let b = 0; b < counts.length; b++) {
+            if (!counts[b]) continue;
+            const v0 = hMin + (b / counts.length) * span;
+            const v1 = hMin + ((b + 1) / counts.length) * span;
+            const y0 = stackRound.start - v1 * stackRound.diameter;
+            const y1 = stackRound.start - v0 * stackRound.diameter;
+            if (y1 < trayTop || y0 > chamber.floor) continue;
+            const barW = (.12 + (counts[b] / maxC) * .52);
+            ctx.fillRect(right - barW - .03, Math.max(trayTop, y0) + .02, barW, Math.max(.04, Math.min(chamber.floor, y1) - Math.max(trayTop, y0) - .04));
+          }
+        }
+      }
       if (stackRound.best < stackRound.start - .05) {
         const bestY = stackRound.best;
         ctx.strokeStyle = 'rgba(242, 206, 128, 0.36)';
@@ -2669,7 +2792,7 @@ function paintBoard(now, holdProgress) {
       const bandY = chamber.floor - p * span;
       const bandH = Math.max(1.2, span * .22);
       const alpha = Math.sin(p * Math.PI) * .34;
-      const rgb = stackMedalSweep.tier >= 3 ? '255, 210, 100' : stackMedalSweep.tier === 2 ? '212, 223, 230' : '217, 138, 84';
+      const rgb = stackMedalSweep.tier >= 4 ? '184, 228, 245' : stackMedalSweep.tier >= 3 ? '255, 210, 100' : stackMedalSweep.tier === 2 ? '212, 223, 230' : '217, 138, 84';
       ctx.save();
       ctx.beginPath();
       ctx.rect(chamber.left, trayTop, right - chamber.left, span);
@@ -3567,6 +3690,7 @@ if (stackGame) {
     viewport: isCompactScreen() ? 'mobile' : 'desktop',
     gpu: gpuScene
   });
+  loadGlobalRecords();
 }
 if (waterfall) {
   document.title = 'Force Chains · Waterfall';
