@@ -141,9 +141,18 @@ export async function onRequestPost(context) {
   if (contentLength > 12288) {
     return new Response(null, { status: 413 });
   }
+  let rawText;
+  try {
+    rawText = await request.text();
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  if (rawText.length > 12288) {
+    return new Response(null, { status: 413 });
+  }
   let payload;
   try {
-    payload = await request.json();
+    payload = JSON.parse(rawText);
   } catch {
     return new Response(null, { status: 400 });
   }

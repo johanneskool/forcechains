@@ -104,11 +104,28 @@ async function auditLive() {
       const res = await fetch(`https://${appHost}/`, { method: 'HEAD' });
       const csp = res.headers.get('content-security-policy') || '';
       const nosniff = res.headers.get('x-content-type-options') || '';
+      const hsts = res.headers.get('strict-transport-security') || '';
       const ok = csp.includes("default-src 'none'") && nosniff.toLowerCase() === 'nosniff';
       record('live:headers', appHost, ok ? 'PASS' : 'FAIL', ok ? 'CSP + nosniff present' : `CSP="${csp.slice(0, 40)}" nosniff="${nosniff}"`);
+      record('live:hsts', appHost, hsts ? 'PASS' : 'WARN', hsts || 'No Strict-Transport-Security header (enable HSTS in Cloudflare SSL/TLS)');
     } catch (err) {
       record('live:headers', appHost, 'FAIL', err.message);
     }
+  }
+
+  // Honest check on mail.jkool.dev login exposure (should be gated by Cloudflare Access)
+  try {
+    const mailRes = await fetch('https://mail.jkool.dev/', { redirect: 'manual' });
+    const loc = mailRes.headers.get('location') || '';
+    if (loc.includes('cloudflareaccess.com')) {
+      record('live:access', 'mail.jkool.dev', 'PASS', 'Gated by Cloudflare Access');
+    } else if (mailRes.status >= 300 && mailRes.status < 400 && loc.includes('/login')) {
+      record('live:access', 'mail.jkool.dev', 'WARN', `Public login exposed (HTTP ${mailRes.status} -> ${loc}); put behind Cloudflare Access`);
+    } else {
+      record('live:access', 'mail.jkool.dev', 'WARN', `HTTP ${mailRes.status} (location="${loc}")`);
+    }
+  } catch (err) {
+    record('live:access', 'mail.jkool.dev', 'FAIL', err.message);
   }
 
   // Verify /api/telemetry auth & cross-origin rejection

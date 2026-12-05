@@ -209,10 +209,24 @@ function parseFriendGhostHash() {
   try {
     if (!location.hash.startsWith('#ghost=')) return null;
     const raw = location.hash.slice(7);
+    if (!raw || raw.length > 4096) return null;
     const json = atob(raw.replace(/-/g, '+').replace(/_/g, '/'));
+    if (json.length > 3072) return null;
     const parsed = JSON.parse(json);
-    if (!parsed || !Array.isArray(parsed.s) || parsed.s.length < 3) return null;
-    return { score: Number(parsed.v) || 0, level: String(parsed.l || ''), silhouette: parsed.s };
+    if (!parsed || !Array.isArray(parsed.s) || parsed.s.length < 3 || parsed.s.length > 48) return null;
+    const silhouette = [];
+    for (const item of parsed.s) {
+      if (!Array.isArray(item) || item.length < 3) return null;
+      const x = Number(item[0]), y = Number(item[1]), r = Number(item[2]);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r <= 0 || r > 2.5) return null;
+      silhouette.push([x, y, r]);
+    }
+    const score = Number(parsed.v);
+    return {
+      score: Number.isFinite(score) ? score : 0,
+      level: typeof parsed.l === 'string' ? parsed.l.slice(0, 24) : '',
+      silhouette
+    };
   } catch { return null; }
 }
 function encodeFriendGhost(level, score, sil) {

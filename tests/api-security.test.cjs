@@ -78,6 +78,13 @@ test('POST /api/telemetry rejects oversized payloads (413) and malformed JSON (4
   });
   assert.equal(bigRes.status, 413);
 
+  // Oversized body WITHOUT content-length header (chunked transfer bypass check)
+  const chunkedBigRes = await onRequestPost({
+    request: makePostRequest('{"events":[],"pad":"' + 'a'.repeat(13000) + '"}', okHeaders),
+    env: { TELEMETRY_DB: makeMockDb() }
+  });
+  assert.equal(chunkedBigRes.status, 413);
+
   const badJsonRes = await onRequestPost({
     request: makePostRequest('{not json', okHeaders),
     env: { TELEMETRY_DB: makeMockDb() }
