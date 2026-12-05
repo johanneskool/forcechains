@@ -212,3 +212,30 @@ test('security headers invariant: dist/_headers preserves strict CSP and hardeni
     assert.ok(headersText.includes(required), `Missing required security header directive in dist/_headers: ${required}`);
   }
 });
+
+test('structural guard: every functions/api/*.js route enforces boundary invariants', () => {
+  const files = fs.readdirSync(FUNCTIONS_API).filter(f => f.endsWith('.js'));
+  assert.ok(files.length > 0, 'Expected at least one API route in functions/api/');
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(FUNCTIONS_API, f), 'utf8');
+    if (/export\s+(?:async\s+)?function\s+onRequest(?:Post|Put|Patch|Delete)\b/.test(src)) {
+      assert.ok(/origin/i.test(src), `${f} exports a write handler without an Origin check`);
+      assert.ok(/413/.test(src), `${f} exports a write handler without a 413 body-size cap`);
+    }
+    if (/export\s+(?:async\s+)?function\s+onRequestGet\b/.test(src)) {
+      assert.ok(/Cache-Control/.test(src), `${f} exports a GET handler without Cache-Control`);
+    }
+  }
+});
+
+test('structural guard: no dangerous dynamic code execution sinks in dist/*.js', () => {
+  const files = fs.readdirSync(DIST).filter(f => f.endsWith('.js'));
+  const hits = [];
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(DIST, f), 'utf8');
+    if (/\beval\s*\(/.test(src)) hits.push(`${f}: eval()`);
+    if (/\bnew\s+Function\s*\(/.test(src)) hits.push(`${f}: new Function()`);
+    if (/\bdocument\.write\s*\(/.test(src)) hits.push(`${f}: document.write()`);
+  }
+  assert.deepEqual(hits, [], 'Dangerous sinks found in dist/:\n' + hits.join('\n'));
+});

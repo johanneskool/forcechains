@@ -9,6 +9,7 @@ Multiple agents work in this repository. Follow these invariants on every change
 - **Fail closed on private reads.** Endpoints guarded by `TELEMETRY_READ_TOKEN` must return `404` if the secret is unset, `401` on mismatch, and use constant-time comparison.
 - **Cache & bound public reads.** Public `GET` endpoints (`/api/records`) must set `Cache-Control` and bounded SQL `LIMIT`s.
 - **Zero PII.** Never log, store, or transmit IP addresses, User-Agents, cookies, or personal identifiers in `functions/api/*` or `dist/telemetry.js`.
+- **Bound untrusted client inputs.** Any parser reading `location.hash`, `location.search`, `localStorage`, or `postMessage` must enforce explicit length/array bounds and `Number.isFinite` validation, and render user-derived text via `textContent` (never `innerHTML`).
 
 ## 2. Zero-Leak & Strict-CSP Invariants
 - **Strict CSP (`dist/_headers`):** Never weaken `default-src 'none'`, `script-src 'self'`, `style-src 'self'`, `frame-ancestors 'none'`, or `X-Content-Type-Options: nosniff`. Never add inline `style="..."` or inline `<script>` in `dist/`.

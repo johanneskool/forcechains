@@ -118,3 +118,9 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=forcechains --branch=main
+
+      - name: Post-deploy live security audit (fails the run on any FAIL; WARNs are reported only)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          sleep 15
+          node scripts/security-audit.mjs --live
