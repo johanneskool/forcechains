@@ -316,19 +316,35 @@
       slide.start(t, 0, .18);
     }
 
-    function lift(pan = 0) {
+    function lift(pan = 0, heavy = false) {
       if (!active(true)) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(1620, t);
-      osc.frequency.exponentialRampToValueAtTime(2280, t + .046);
+      osc.type = heavy ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(heavy ? 420 : 1620, t);
+      osc.frequency.exponentialRampToValueAtTime(heavy ? 640 : 2280, t + (heavy ? .085 : .046));
       gain.gain.setValueAtTime(.0001, t);
-      gain.gain.linearRampToValueAtTime(.085, t + .0035);
-      gain.gain.exponentialRampToValueAtTime(.0001, t + .052);
+      gain.gain.linearRampToValueAtTime(heavy ? .13 : .085, t + .004);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + (heavy ? .095 : .052));
       osc.connect(gain); route(gain, pan, true);
-      osc.start(t); osc.stop(t + .06);
+      osc.start(t); osc.stop(t + (heavy ? .11 : .06));
+    }
+
+    function boltTap(pan = 0) {
+      if (!active(true)) return;
+      const t = ctx.currentTime;
+      for (const [f, amp, dur] of [[1840, .09, .055], [2910, .06, .035]]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(.0001, t);
+        gain.gain.linearRampToValueAtTime(amp, t + .0015);
+        gain.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        osc.connect(gain); route(gain, pan, false);
+        osc.start(t); osc.stop(t + dur + .01);
+      }
     }
 
     function detent(level = 50) {
@@ -349,7 +365,8 @@
       if (!active(true)) return;
       const t = ctx.currentTime;
       const tier = typeof level === 'number' ? level : (level ? 2 : 1);
-      const notes = tier >= 3 ? [587.33, 739.99, 880, 1174.66, 1318.51]
+      const notes = tier >= 4 ? [587.33, 739.99, 880, 1174.66, 1479.98, 1760]
+        : tier >= 3 ? [587.33, 739.99, 880, 1174.66, 1318.51]
         : tier === 2 ? [659.25, 880, 1318.51]
         : [587.33, 880];
       for (let i = 0; i < notes.length; i++) {
@@ -414,7 +431,7 @@
         if (paused && ctx && rushGain) rushGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
         else if (!paused && enabled && ctx) this.unlock(false);
       },
-      clink, snap, updateFlow, shutter, lift, detent, chime, collapse,
+      clink, snap, updateFlow, shutter, lift, boltTap, detent, chime, collapse,
       get enabled() { return enabled; },
       get unlocked() { return Boolean(ctx && ctx.state === 'running'); }
     };

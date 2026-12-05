@@ -126,6 +126,24 @@ let stackCelebrateTimer = null;
 let puzzleMedals = {};
 let puzzleRecords = {};
 let globalRecords = {};
+let showWrGhost = false;
+const stackRackSlots = [];
+function captureArchSilhouette() {
+  if (!experiment?.disks?.length) return null;
+  const out = [];
+  for (const d of experiment.disks) {
+    if (d.hidden) continue;
+    const p = d.body.getPosition();
+    out.push([Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(d.radius * 100) / 100]);
+  }
+  return out.length >= 3 && out.length <= 48 ? out : null;
+}
+function pickRackSlot(point) {
+  for (const slot of stackRackSlots) {
+    if (Math.hypot(point.x - slot.cx, point.y - slot.cy) <= slot.r * 1.15) return slot.index;
+  }
+  return -1;
+}
 function loadGlobalRecords() {
   if (!stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
   fetch('/api/records', { cache: 'default' })
@@ -571,6 +589,13 @@ function showStackAction(kind) {
       }
       items.push(tag);
     }
+    if (gr?.wrSilhouette?.length) {
+      items.push(makeBtn(showWrGhost ? 'Hide WR Ghost' : 'WR Ghost', 'action-secondary', () => {
+        showWrGhost = !showWrGhost;
+        showStackAction('medal');
+        requestFrame();
+      }));
+    }
     if (hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
     if (currentPuzzle?.goal.type === 'rescue') {
       if (nextTarget) items.push(makeBtn(`Retry for ${nextTarget.name}`, 'action-secondary', () => reset()));
@@ -751,17 +776,19 @@ function awardPuzzleMedal(tier) {
   const scoreVal = currentPuzzle.goal.type === 'height'
     ? Number(Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter).toFixed(2))
     : stackRound.removed;
+  const isWr = checkWorldRecord(currentPuzzle, scoreVal);
   telemetry?.track('medal', {
     level: currentPuzzle.id,
     attempt: puzzleAttemptCount.get(currentPuzzle.id) || 1,
     tier,
     score: scoreVal,
     moves: stackRound.removed + stackRound.placed,
-    durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+    durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
+    silhouette: captureArchSilhouette()
   });
   renderLevelsTree();
   updateStackGoalUi();
-  audio?.chime?.(tier);
+  audio?.chime?.(isWr ? 4 : tier);
   vibrate(tier >= 3 ? 18 : 12);
   flashStackStats(tier);
   const name = puzzleCatalog.MEDAL_NAMES[tier];
@@ -895,12 +922,13 @@ function updateStackRound() {
           attempt: puzzleAttemptCount.get(id) || 1,
           score: stackRound.removed,
           moves: stackRound.removed,
-          durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+          durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
+          silhouette: captureArchSilhouette()
         });
         stackHelp.textContent = isWr
           ? `★ New World Record! ${stackRound.removed} carved with zero drops!`
           : `New record! ${stackRound.removed} carved with zero drops.`;
-        audio?.chime?.(3);
+        audio?.chime?.(isWr ? 4 : 3);
         flashStackStats(3);
         requestFrame();
       }
@@ -934,13 +962,14 @@ function updateStackRound() {
             attempt: puzzleAttemptCount.get(id) || 1,
             score: Number(delta.toFixed(2)),
             moves: stackRound.removed + stackRound.placed,
-            durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
+            durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
+            silhouette: captureArchSilhouette()
           });
         }
         stackHelp.textContent = isWr
           ? `★ New World Record! +${delta.toFixed(1)} discs`
           : isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
-        audio?.chime?.(isRecord ? 3 : 1);
+        audio?.chime?.(isWr ? 4 : isRecord ? 3 : 1);
         flashStackStats(0);
         requestFrame();
       }
@@ -1732,7 +1761,8 @@ function drawChamber(now) {
     ctx.moveTo(bxR - arm, byB); ctx.lineTo(bxR, byB); ctx.lineTo(bxR, byB - arm);
     ctx.stroke();
 
-    // 5. Physical 3-slot stone staging rack bolted beside the right jaw (replaces "IN HAND 0/3" text!).
+    // 5. Physical 3-slot stone staging rack bolted beside the right jaw (directly draggable!).
+    stackRackSlots.length = 0;
     const availRight = worldRight - (rightWall + jawW);
     if (canPlaceInPuzzle() && availRight > 1.85) {
       const rackX = rightWall + jawW + .42;
@@ -1755,6 +1785,7 @@ function drawChamber(now) {
         const cy = rackY + .21 + slotPitch * (s + .5);
         const socketR = .58;
         const item = stackHand[s];
+        if (item) stackRackSlots.push({ index: s, cx, cy, r: socketR });
         // Recessed circular bench socket
         const sg = ctx.createRadialGradient(cx, cy, .05, cx, cy, socketR);
         sg.addColorStop(0, item ? (s === 0 ? 'rgba(130, 198, 174, 0.24)' : 'rgba(92, 130, 118, 0.14)') : 'rgba(8, 12, 10, 0.72)');
@@ -2453,6 +2484,51 @@ function paintBoard(now, holdProgress) {
   if (pathsEnabled) drawPaths(now);
   if (keystoneEnabled) drawKeystones(now);
   if (stackGame && stackRound) {
+    // Optional frosted-glass World Record silhouette overlay (toggled via WR Ghost or G key).
+    const wrSil = showWrGhost && currentPuzzle ? globalRecords[currentPuzzle.id]?.wrSilhouette : null;
+    if (wrSil?.length) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(184, 228, 245, 0.34)';
+      ctx.fillStyle = 'rgba(184, 228, 245, 0.06)';
+      ctx.lineWidth = Math.max(.022, 1.1 * ratio / scale);
+      for (const [gx, gy, gr] of wrSil) {
+        ctx.beginPath();
+        ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Live hover contact caustics: illuminate exact contact points pressing on the hovered stone!
+    if (stackHoverDisk && !stackHoverDisk.hidden && !stackHoverDisk.pinned && !gesture) {
+      const hp = stackHoverDisk.body.getPosition();
+      const hr = stackHoverDisk.radius;
+      const cnt = experiment.loadCounts[stackHoverDisk.slot] || 0;
+      if (cnt > 0) {
+        const base = stackHoverDisk.slot * experiment.maxLoads * 4;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < cnt; k++) {
+          const nx = experiment.diskLoads[base + k * 4];
+          const ny = experiment.diskLoads[base + k * 4 + 1];
+          const fx = experiment.diskLoads[base + k * 4 + 2];
+          const fy = experiment.diskLoads[base + k * 4 + 3];
+          const mag = Math.hypot(fx, fy);
+          if (mag < 2) continue;
+          const cx = hp.x + nx * hr, cy = hp.y + ny * hr;
+          const glowR = Math.min(.38, .14 + mag * .003);
+          const alpha = Math.min(.72, .22 + mag * .005);
+          const cg = ctx.createRadialGradient(cx, cy, .01, cx, cy, glowR);
+          cg.addColorStop(0, `rgba(255, 224, 152, ${alpha.toFixed(3)})`);
+          cg.addColorStop(1, 'rgba(255, 224, 152, 0)');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
     const right = chamberInnerRight();
     const css = ratio / scale;
     ctx.save();
@@ -2940,7 +3016,7 @@ function removeDiscs(disks, lift = 0) {
     notice.hidden = false;
   }
   vibrate(10);
-  audio?.lift(panAt(centerX / disks.length));
+  audio?.lift(panAt(centerX / disks.length), disks.some(d => d.heavy));
   experiment.removeMany(disks);
   stressRevision++;
   opticsDirty = true;
@@ -3036,6 +3112,22 @@ board.addEventListener('pointerdown', event => {
   const point = boardPoint(event);
   if (stackGame) {
     if (!stackRound || stackRound.collapsed || stackPlacing) return;
+    const rackIdx = canPlaceInPuzzle() && stackHand.length ? pickRackSlot(point) : -1;
+    if (rackIdx >= 0 && rackIdx < stackHand.length) {
+      // Grabbed directly out of the physical 3-slot staging rack!
+      if (rackIdx > 0) {
+        const [chosen] = stackHand.splice(rackIdx, 1);
+        stackHand.unshift(chosen);
+      }
+      stackHoverPoint = point;
+      stackHoverDisk = null;
+      gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
+        slop: dragSlop, moved: false, startDisk: null, lifted: true, aiming: true, pointerType: event.pointerType };
+      audio?.lift(panAt(point.x), Boolean(stackHand[0]?.heavy));
+      board.setPointerCapture(event.pointerId);
+      requestFrame();
+      return;
+    }
     const slop = (event.pointerType === 'touch' ? 8 : 0) * ratio / scale;
     const startDisk = pick(point, slop);
     if (startDisk && currentPuzzle?.goal.type === 'excavate' && simulationMoving()) {
@@ -3053,7 +3145,7 @@ board.addEventListener('pointerdown', event => {
       const pos = startDisk.body.getPosition();
       stackPinnedFlash = { x: pos.x, y: pos.y, r: startDisk.radius, start: performance.now() };
       stackHelp.textContent = 'Fixed steel bolt — anchored to the frame.';
-      audio?.detent(95);
+      audio?.boltTap?.(panAt(pos.x));
       vibrate(8);
       requestFrame();
       return;
@@ -3588,7 +3680,13 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (!stackGame) return;
-  if (event.key === 'z' || event.key === 'Z') {
+  if (event.key === 'g' || event.key === 'G') {
+    if (currentPuzzle && globalRecords[currentPuzzle.id]?.wrSilhouette?.length) {
+      event.preventDefault();
+      showWrGhost = !showWrGhost;
+      requestFrame();
+    }
+  } else if (event.key === 'z' || event.key === 'Z') {
     if (stackUndoHistory.length && !stackPlacing) {
       event.preventDefault();
       undoStackMove();

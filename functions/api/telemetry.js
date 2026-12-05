@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS telemetry_events (
   duration_ms INTEGER,
   viewport TEXT,
   gpu INTEGER,
-  build TEXT
+  build TEXT,
+  silhouette TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type);
 CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at);
@@ -32,7 +33,21 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.exec(SCHEMA_SQL);
+  try { await db.exec('ALTER TABLE telemetry_events ADD COLUMN silhouette TEXT;'); } catch { /* already exists */ }
   schemaReady = true;
+}
+
+function cleanSilhouette(v) {
+  if (!Array.isArray(v) || v.length < 3 || v.length > 48) return null;
+  const out = [];
+  for (const item of v) {
+    if (!Array.isArray(item) || item.length < 3) return null;
+    const x = Number(item[0]), y = Number(item[1]), r = Number(item[2]);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r <= 0 || r > 2.5) return null;
+    out.push([Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round(r * 100) / 100]);
+  }
+  const s = JSON.stringify(out);
+  return s.length <= 1400 ? s : null;
 }
 
 function cleanStr(v, max = 32) {
@@ -77,7 +92,8 @@ export async function onRequestPost(context) {
       duration_ms: cleanNum(ev.durationMs, 0, 3600000),
       viewport: ev.viewport === 'mobile' || ev.viewport === 'desktop' ? ev.viewport : null,
       gpu: typeof ev.gpu === 'boolean' ? (ev.gpu ? 1 : 0) : null,
-      build: cleanStr(ev.build, 24)
+      build: cleanStr(ev.build, 24),
+      silhouette: (ev.type === 'medal' || ev.type === 'record') ? cleanSilhouette(ev.silhouette) : null
     });
   }
   if (!rows.length) return new Response(null, { status: 204 });
@@ -87,12 +103,12 @@ export async function onRequestPost(context) {
       await ensureSchema(env.TELEMETRY_DB);
       const stmt = env.TELEMETRY_DB.prepare(
         `INSERT INTO telemetry_events
-          (sid, type, level, attempt, action, tier, reason, score, moves, dropped, duration_ms, viewport, gpu, build)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
+          (sid, type, level, attempt, action, tier, reason, score, moves, dropped, duration_ms, viewport, gpu, build, silhouette)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`
       );
       await env.TELEMETRY_DB.batch(rows.map(r => stmt.bind(
         r.sid, r.type, r.level, r.attempt, r.action, r.tier, r.reason,
-        r.score, r.moves, r.dropped, r.duration_ms, r.viewport, r.gpu, r.build
+        r.score, r.moves, r.dropped, r.duration_ms, r.viewport, r.gpu, r.build, r.silhouette
       )));
     } catch {
       // Never fail the player's request on telemetry storage hiccups.

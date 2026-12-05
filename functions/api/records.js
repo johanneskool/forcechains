@@ -42,49 +42,60 @@ export async function onRequestGet(context) {
     return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels: {} }), { headers });
   }
   try {
-    // Pull each session's single best verified score per level (medal or record events only).
+    // Pull verified medal/record rows; deduplicate per (level, sid) keeping best score + its silhouette.
     const res = await env.TELEMETRY_DB.prepare(`
-      SELECT
-        level,
-        sid,
-        MAX(score) AS max_score,
-        MIN(score) AS min_score,
-        MAX(moves) AS max_moves,
-        MAX(duration_ms) AS max_dur
+      SELECT level, sid, score, moves, duration_ms, silhouette
       FROM telemetry_events
       WHERE type IN ('medal', 'record')
         AND level IS NOT NULL
         AND score IS NOT NULL
         AND (duration_ms IS NULL OR duration_ms >= 800)
-      GROUP BY level, sid
+      ORDER BY id DESC
+      LIMIT 4000
     `).all();
 
-    const grouped = new Map();
+    const perSession = new Map();
     for (const row of res.results || []) {
       const cfg = LEVEL_BOUNDS[row.level];
       if (!cfg) continue;
-      if ((row.max_moves ?? 0) < cfg.minMoves) continue;
-      const val = cfg.type === 'rescue' ? Number(row.min_score) : Number(row.max_score);
+      if ((row.moves ?? 0) < cfg.minMoves) continue;
+      const val = Number(row.score);
       if (!Number.isFinite(val) || val < cfg.min || val > cfg.max) continue;
-      if (!grouped.has(row.level)) grouped.set(row.level, []);
-      grouped.get(row.level).push(val);
+      const key = `${row.level}|${row.sid}`;
+      const prev = perSession.get(key);
+      const lower = cfg.type === 'rescue';
+      if (!prev || (lower ? val < prev.val : val > prev.val) || (val === prev.val && !prev.silhouette && row.silhouette)) {
+        perSession.set(key, { level: row.level, val, silhouette: row.silhouette || prev?.silhouette || null });
+      }
+    }
+
+    const grouped = new Map();
+    for (const entry of perSession.values()) {
+      if (!grouped.has(entry.level)) grouped.set(entry.level, []);
+      grouped.get(entry.level).push(entry);
     }
 
     const levels = {};
-    for (const [id, vals] of grouped.entries()) {
+    for (const [id, entries] of grouped.entries()) {
       const cfg = LEVEL_BOUNDS[id];
       const lowerIsBetter = cfg.type === 'rescue';
-      vals.sort((a, b) => a - b);
-      const worldBest = lowerIsBetter ? vals[0] : vals[vals.length - 1];
+      entries.sort((a, b) => a.val - b.val);
+      const vals = entries.map(e => e.val);
+      const bestEntry = lowerIsBetter ? entries[0] : entries[entries.length - 1];
       const p50 = percentile(vals, 0.5);
       const p90 = percentile(vals, lowerIsBetter ? 0.1 : 0.9);
+      let wrSilhouette = null;
+      if (bestEntry.silhouette) {
+        try { wrSilhouette = JSON.parse(bestEntry.silhouette); } catch { /* ignore */ }
+      }
       levels[id] = {
         type: cfg.type,
         clears: vals.length,
-        worldBest: Number(worldBest.toFixed(cfg.type === 'height' ? 2 : 0)),
+        worldBest: Number(bestEntry.val.toFixed(cfg.type === 'height' ? 2 : 0)),
         p50: Number(p50.toFixed(cfg.type === 'height' ? 2 : 0)),
         p90: Number(p90.toFixed(cfg.type === 'height' ? 2 : 0)),
-        histogram: buildHistogram(vals, lowerIsBetter, 8)
+        histogram: buildHistogram(vals, lowerIsBetter, 8),
+        wrSilhouette
       };
     }
 
