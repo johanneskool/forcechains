@@ -235,16 +235,8 @@ function showStackAction(kind) {
   }
 }
 
-let levelsTreeMode = false;
-
 function renderLevelsTree() {
   if (!stackGame || !puzzleCatalog || !levelsTree) return;
-  if (levelsMenu) levelsMenu.classList.toggle('is-tree', levelsTreeMode);
-  const viewToggle = document.querySelector('#levels-view-toggle');
-  if (viewToggle) {
-    viewToggle.setAttribute('aria-pressed', String(levelsTreeMode));
-    viewToggle.textContent = levelsTreeMode ? 'Simple list' : 'Tree map';
-  }
   if (levelsButton && currentPuzzle) {
     levelsButton.hidden = false;
     const m = levelMedal(currentPuzzle.id);
@@ -307,81 +299,19 @@ function renderLevelsTree() {
   const clearedTotal = clearedCount();
   const rootCleared = clearedTotal > 0;
   const dailyBtn = makeDailyNode(rootCleared);
-  if (!levelsTreeMode) {
-    const listGrid = document.createElement('div');
-    listGrid.className = 'levels-list-grid';
-    const order = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : allLevels.map(l => l.id);
-    for (const id of order) listGrid.append(makeNode(id));
-    if (dailyBtn) {
-      const dailyRow = document.createElement('div');
-      dailyRow.className = 'levels-daily-row' + (clearedTotal === 0 ? ' is-below' : '');
-      dailyRow.append(dailyBtn);
-      if (clearedTotal === 0) levelsTree.replaceChildren(listGrid, dailyRow);
-      else levelsTree.replaceChildren(dailyRow, listGrid);
-    } else {
-      levelsTree.replaceChildren(listGrid);
-    }
-    return;
+  const listGrid = document.createElement('div');
+  listGrid.className = 'levels-list-grid';
+  const order = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : allLevels.map(l => l.id);
+  for (const id of order) listGrid.append(makeNode(id));
+  if (dailyBtn) {
+    const dailyRow = document.createElement('div');
+    dailyRow.className = 'levels-daily-row' + (clearedTotal === 0 ? ' is-below' : '');
+    dailyRow.append(dailyBtn);
+    if (clearedTotal === 0) levelsTree.replaceChildren(listGrid, dailyRow);
+    else levelsTree.replaceChildren(dailyRow, listGrid);
+  } else {
+    levelsTree.replaceChildren(listGrid);
   }
-  const makeBranch = (title, ids) => {
-    const col = document.createElement('div');
-    col.className = 'tree-branch';
-    const h = document.createElement('div');
-    h.className = 'branch-title';
-    h.textContent = title;
-    col.append(h);
-    ids.forEach((id, i) => {
-      if (i > 0) {
-        const stem = document.createElement('div');
-        stem.className = 'tree-connector';
-        stem.setAttribute('aria-hidden', 'true');
-        col.append(stem);
-      }
-      col.append(makeNode(id));
-    });
-    return col;
-  };
-  const makeSvgConnector = (dir, litFlags) => {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 400 26');
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.classList.add('tree-svg');
-    const xs = [50, 150, 250, 350];
-    const paths = dir === 'split'
-      ? xs.map(x => `M 200 0 C 200 14, ${x} 10, ${x} 26`)
-      : xs.map(x => `M ${x} 0 C ${x} 14, 200 10, 200 26`);
-    paths.forEach((d, i) => {
-      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      p.setAttribute('d', d);
-      if (litFlags[i]) p.classList.add('lit');
-      svg.append(p);
-    });
-    return svg;
-  };
-  const rootRow = document.createElement('div');
-  rootRow.className = 'tree-row-center';
-  rootRow.append(makeNode('vault'));
-  if (dailyBtn) rootRow.append(dailyBtn);
-  const c1 = makeSvgConnector('split', [
-    rootCleared || levelMedal('hollow') >= 1,
-    rootCleared || levelMedal('overhang') >= 1,
-    rootCleared || levelMedal('ballast') >= 1,
-    rootCleared || levelMedal('lintel') >= 1
-  ]);
-  const branches = document.createElement('div');
-  branches.className = 'tree-branches';
-  for (const b of TREE_BRANCHES) branches.append(makeBranch(b.title, b.ids));
-  const c2 = makeSvgConnector('merge', [
-    levelMedal('silo') >= 1 || levelMedal('rescue') >= 1,
-    levelMedal('boulders') >= 1,
-    levelMedal('blindspot') >= 1 || levelMedal('squeeze') >= 1,
-    levelMedal('cushion') >= 1 || levelMedal('wedge') >= 1 || levelMedal('roman') >= 1
-  ]);
-  const capRow = document.createElement('div');
-  capRow.className = 'tree-row-center';
-  capRow.append(makeNode('cathedral'));
-  levelsTree.replaceChildren(rootRow, c1, branches, c2, capRow);
 }
 
 function selectPuzzle(id) {

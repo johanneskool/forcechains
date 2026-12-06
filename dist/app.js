@@ -6,10 +6,6 @@ const PUZZLES_ORIGIN = 'https://play.jkool.dev';
 const isPuzzlesHost = /^(puzzles|play|game)\./i.test(location.hostname);
 const isProdSandboxHost = /^forcechains\.jkool\.dev$/i.test(location.hostname);
 const stackGame = isPuzzlesHost || query.get('stack') === '1';
-const solidDisks = stackGame && query.get('solid') === '1';
-const realisticDisks = stackGame && (solidDisks || query.get('realistic') === '1');
-const freePuzzleDrag = stackGame && query.get('free') === '1';
-const progressSuffix = (realisticDisks ? '-realistic' : '') + (freePuzzleDrag ? '-free' : '');
 const buildStampEl = document.querySelector('#build-stamp');
 const buildId = buildStampEl?.textContent?.match(/Build\s*·\s*([0-9a-f]{7}|local dev)/i)?.[1] || 'dev';
 const assetBuildQuery = (document.querySelector('script[src*="app.js"]')?.getAttribute('src')?.match(/\?[^#]+/)?.[0]) || '';
@@ -33,7 +29,7 @@ function formatNextDailyCountdown(now = new Date()) {
   const m = remMin % 60;
   return h > 0 ? `Next in ${h}h ${String(m).padStart(2, '0')}m` : `Next in ${m}m`;
 }
-const telemetry = !progressSuffix && typeof forceTelemetry !== 'undefined'
+const telemetry = typeof forceTelemetry !== 'undefined'
   ? forceTelemetry.createTelemetry({ active: isPuzzlesHost || (stackGame && query.get('telemetry') === '1'), build: buildId })
   : null;
 const puzzleAttemptCount = new Map();
@@ -198,7 +194,7 @@ let stackFirstMoveSent = false;
 let lastDialDetent = 90;
 let dailyStreak = { count: 0, lastDay: '' };
 try {
-  const s = JSON.parse(localStorage.getItem('force-chains-daily-streak' + progressSuffix) || 'null');
+  const s = JSON.parse(localStorage.getItem('force-chains-daily-streak') || 'null');
   if (s && typeof s.count === 'number') dailyStreak = s;
 } catch { /* optional */ }
 function recordDailyWin(dateLabel) {
@@ -207,7 +203,7 @@ function recordDailyWin(dateLabel) {
   const cur = Date.parse(dateLabel + 'T00:00:00Z');
   const consecutive = prev && (cur - prev) === 86400000;
   dailyStreak = { count: consecutive ? dailyStreak.count + 1 : 1, lastDay: dateLabel };
-  try { localStorage.setItem('force-chains-daily-streak' + progressSuffix, JSON.stringify(dailyStreak)); } catch { /* optional */ }
+  try { localStorage.setItem('force-chains-daily-streak', JSON.stringify(dailyStreak)); } catch { /* optional */ }
 }
 function parseFriendGhostHash() {
   try {
@@ -253,9 +249,6 @@ function buildShareArtifact(level, tier, score, moves) {
     : `${Math.round(moves)} moves`;
   const url = new URL(isPuzzlesHost ? PUZZLES_ORIGIN + '/' : location.href);
   url.searchParams.delete('stack');
-  if (solidDisks) url.searchParams.set('solid', '1');
-  else if (realisticDisks) url.searchParams.set('realistic', '1');
-  if (freePuzzleDrag) url.searchParams.set('free', '1');
   if (level.id !== 'vault') url.searchParams.set('level', level.id);
   else url.searchParams.delete('level');
   const sil = captureArchSilhouette();
@@ -281,7 +274,7 @@ function pickRackSlot(point) {
   return -1;
 }
 function loadGlobalRecords() {
-  if (progressSuffix || !stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
+  if (!stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
   fetch('/api/records', { cache: 'default' })
     .then(r => r.ok ? r.json() : null)
     .then(data => {
@@ -326,13 +319,13 @@ function checkWorldRecord(level, score) {
   return isNew;
 }
 try {
-  const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals' + progressSuffix) || '{}');
+  const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}');
   if (savedMedals && typeof savedMedals === 'object') puzzleMedals = savedMedals;
-  const savedCleared = progressSuffix ? [] : JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
+  const savedCleared = JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
   if (Array.isArray(savedCleared)) for (const id of savedCleared) if (!(puzzleMedals[id] >= 1)) puzzleMedals[id] = 1;
-  const savedRecs = JSON.parse(localStorage.getItem('force-chains-puzzle-records' + progressSuffix) || '{}');
+  const savedRecs = JSON.parse(localStorage.getItem('force-chains-puzzle-records') || '{}');
   if (savedRecs && typeof savedRecs === 'object') puzzleRecords = savedRecs;
-  const legacyRec = progressSuffix ? 0 : Number(localStorage.getItem('force-chains-stack-record'));
+  const legacyRec = Number(localStorage.getItem('force-chains-stack-record'));
   if (Number.isFinite(legacyRec) && legacyRec > 0 && !(puzzleRecords.vault > legacyRec)) puzzleRecords.vault = legacyRec;
 } catch { /* Storage is optional. */ }
 const stackInstructions = 'Drag a disc onto the top, or tap to take and tap above to place.';
@@ -490,8 +483,8 @@ function currentPuzzleRecord() {
 
 function savePuzzleProgress() {
   try {
-    localStorage.setItem('force-chains-puzzle-medals' + progressSuffix, JSON.stringify(puzzleMedals));
-    localStorage.setItem('force-chains-puzzle-records' + progressSuffix, JSON.stringify(puzzleRecords));
+    localStorage.setItem('force-chains-puzzle-medals', JSON.stringify(puzzleMedals));
+    localStorage.setItem('force-chains-puzzle-records', JSON.stringify(puzzleRecords));
   } catch { /* Storage is optional. */ }
 }
 
@@ -628,9 +621,9 @@ function canPlaceInPuzzle() {
 
 function updateBoardCursor(overDisk = null) {
   if (!stackGame) return;
-  if (gesture?.lifted || gesture?.aiming || gesture?.mode === 'stack-grip') { board.style.cursor = 'grabbing'; return; }
+  if (gesture?.lifted || gesture?.aiming) { board.style.cursor = 'grabbing'; return; }
   if (overDisk?.pinned) { board.style.cursor = 'not-allowed'; return; }
-  if (!freePuzzleDrag && (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog')) {
+  if (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog') {
     board.style.cursor = overDisk ? 'pointer' : 'default';
     return;
   }
@@ -962,15 +955,10 @@ function resetStackRound() {
   syncUndoButton();
 }
 
-function usesSolidDisks() {
-  return solidDisks && currentPuzzle?.engine !== 'continuum'
-    && typeof forcePhotoelasticSolid !== 'undefined' && typeof forceContinuum !== 'undefined';
-}
-
 function syncOpticalLayer() {
-  gpuScene = Boolean(renderGpuOptics?.drawsScene) && (!usesSolidDisks() || renderGpuOptics.supportsSolidSurface);
+  gpuScene = Boolean(renderGpuOptics?.drawsScene);
   stage.classList.toggle('gpu-scene', gpuScene);
-  opticalLayer.hidden = (!gpuScene && (usesSolidDisks() || !lens)) || !renderGpuOptics;
+  opticalLayer.hidden = (!gpuScene && !lens) || !renderGpuOptics;
 }
 
 function reset(demo = false) {
@@ -1006,8 +994,7 @@ function reset(demo = false) {
   syncOpticalLayer();
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled || stackGame, bidisperse, timeStep: physicsTimeStep,
-    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame,
-    realisticDisks: realisticDisks && currentPuzzle?.engine !== 'continuum', guidedPlacement: !freePuzzleDrag, puzzleId: stackGame ? currentPuzzle?.id : null };
+    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null };
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
     maxLoads: 16, threaded: true, plateLoad: 0, floorClosed: false,
@@ -1203,12 +1190,12 @@ function render(now) {
     gesture.mode = 'removed';
     removeDiscs([selected]);
   }
-  if ((!usesSolidDisks() || gpuScene) && (lens || gpuScene) && renderGpuOptics) drawForces(now);
+  if ((lens || gpuScene) && renderGpuOptics) drawForces(now);
   const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
   const onboardingPulse = Boolean(stackGame && currentPuzzle?.id === 'vault' && stackRound &&
     stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.medal && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches);
   const collapsePulse = Boolean(stackGame && stackCollapseMark && stackRound?.collapsed && !reduceMotion.matches);
-  if (boardDirty || (usesSolidDisks() && opticsDirty) || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep || onboardingPulse || collapsePulse ||
+  if (boardDirty || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep || onboardingPulse || collapsePulse ||
       (lens && !renderGpuOptics && opticsDirty && now - lastOpticsAt >= opticsInterval - 1)) {
     boardDirty = false;
     paintBoard(now, holdProgress);
@@ -1431,7 +1418,7 @@ board.addEventListener('pointerdown', event => {
       audio?.detent(60);
       return;
     }
-    if (!freePuzzleDrag && startDisk && !startDisk.pinned && (!currentPuzzle || currentPuzzle.goal.type === 'height') && stackHand.length >= MAX_STACK_HAND) {
+    if (startDisk && !startDisk.pinned && (!currentPuzzle || currentPuzzle.goal.type === 'height') && stackHand.length >= MAX_STACK_HAND) {
       stackHelp.textContent = `Tray full (${MAX_STACK_HAND}/${MAX_STACK_HAND}) — place a disc before taking another.`;
       audio?.detent(70);
       vibrate(6);
@@ -1453,7 +1440,7 @@ board.addEventListener('pointerdown', event => {
     stackHoverPoint = point;
     stackHoverDisk = startDisk;
     gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
-      slop: startDisk ? (freePuzzleDrag ? 5 : 12) : dragSlop, moved: false, startPoint: point, startDisk, lifted: false, aiming, pointerType: event.pointerType };
+      slop: startDisk ? 12 : dragSlop, moved: false, startPoint: point, startDisk, lifted: false, aiming, pointerType: event.pointerType };
     updateBoardCursor(startDisk);
     board.setPointerCapture(event.pointerId);
     requestFrame();
@@ -1527,20 +1514,6 @@ board.addEventListener('pointermove', event => {
     }
     trackPointer(event);
     if (gesture.mode === 'stack') {
-      if (freePuzzleDrag && gesture.moved && gesture.startDisk && !gesture.startDisk.hidden && !gesture.startDisk.pinned) {
-        if (stackAction && !stackAction.hidden) showStackAction(null);
-        pushStackUndo();
-        gesture.mode = 'stack-grip';
-        stackHoverPoint = stackHoverDisk = null;
-        const disk = gesture.startDisk;
-        experiment.grab(disk, gesture.startPoint);
-        stackMoveSeq.push(['g', disk.id]);
-        stackRound.placed++;
-        trackPointer(event);
-        updateBoardCursor();
-        requestFrame();
-        return;
-      }
       stackHoverPoint = boardPoint(event, gesture.aiming ? 48 : 0);
       // Fluid 1-gesture drag-and-drop (on build/rescue levels only; excavate deletes cleanly on tap release so dragging away cancels).
       if (canPlaceInPuzzle() && gesture.startDisk && !gesture.lifted && gesture.moved && !gesture.startDisk.hidden && !gesture.startDisk.pinned) {
@@ -1601,7 +1574,7 @@ function endPointer(event) {
         const r = stackHand[0].radius;
         const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, point.x));
         if (inStackDropZone(point, r, right) &&
-            forceModel.stackPlacementY(experiment.disks, clampedX, point.y, r, right, trayTop, undefined, undefined, !freePuzzleDrag) !== null) {
+            forceModel.stackPlacementY(experiment.disks, clampedX, point.y, r, right, trayTop) !== null) {
           placeStackDisc({ x: clampedX, y: point.y });
         }
       } else if (gesture.aiming && canPlaceInPuzzle() && stackHand.length) {
@@ -1611,11 +1584,8 @@ function endPointer(event) {
       } else if (!gesture.moved) {
         const slop = (gesture.pointerType === 'touch' ? 8 : 0) * ratio / scale;
         const disk = pick(point, slop);
-        if (disk && !disk.pinned) {
-          if (freePuzzleDrag && currentPuzzle?.goal.type === 'height' && stackHand.length >= MAX_STACK_HAND) {
-            stackHelp.textContent = 'Hand full — place a disc before taking another.';
-          } else removeDiscs([disk]);
-        } else if (!disk && canPlaceInPuzzle() && stackHand.length) {
+        if (disk && !disk.pinned) removeDiscs([disk]);
+        else if (!disk && canPlaceInPuzzle() && stackHand.length) {
           const r = stackHand[0].radius;
           const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, point.x));
           if (inStackDropZone(point, r, right)) placeStackDisc({ x: clampedX, y: point.y });
@@ -2001,10 +1971,6 @@ if (stackGame && fullscreenButton && document.fullscreenEnabled) {
 }
 undoButton?.addEventListener('click', () => undoStackMove());
 levelsClose?.addEventListener('click', () => levelsMenu?.hidePopover?.());
-document.querySelector('#levels-view-toggle')?.addEventListener('click', () => {
-  levelsTreeMode = !levelsTreeMode;
-  renderLevelsTree();
-});
 window.addEventListener('keydown', event => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target?.tagName === 'INPUT') return;
@@ -2075,26 +2041,7 @@ if (stackGame) {
   board.setAttribute('aria-describedby', 'stack-help');
   document.querySelector('#stack-stats').hidden = false;
   stackHelp.hidden = false;
-  const diskToggle = document.querySelector('#realistic-disks');
-  diskToggle.setAttribute('aria-pressed', String(realisticDisks));
-  diskToggle.addEventListener('click', () => {
-    const url = new URL(location.href);
-    if (realisticDisks) {
-      url.searchParams.delete('solid');
-      url.searchParams.delete('realistic');
-    } else url.searchParams.set('realistic', '1');
-    location.assign(url);
-  });
-  const placementToggle = document.querySelector('#guided-placement');
-  placementToggle.setAttribute('aria-pressed', String(!freePuzzleDrag));
-  placementToggle.addEventListener('click', () => {
-    const url = new URL(location.href);
-    if (freePuzzleDrag) url.searchParams.delete('free');
-    else url.searchParams.set('free', '1');
-    location.assign(url);
-  });
   const telemetryToggle = document.querySelector('#telemetry-toggle');
-  if (progressSuffix) telemetryToggle.disabled = true;
   const telemetryBanner = document.querySelector('#telemetry-banner');
   const telemetryOptout = document.querySelector('#telemetry-optout');
   const telemetryOk = document.querySelector('#telemetry-ok');
@@ -2176,17 +2123,8 @@ if (waterfall) {
 }
 setPushMode(true);
 reset();
-if (solidDisks || document.documentElement.classList.contains('pm-root')) {
-  const scripts = solidDisks ? ['continuum-fem.js', 'photoelastic-solid.js'] : ['photoelastic-solid.js'];
-  Promise.all(scripts.map(loadScript))
-    .then(() => {
-      if (solidDisks) {
-        syncOpticalLayer();
-        opticsDirty = true;
-        requestFrame();
-      }
-    })
-    .catch(() => { /* Keep the compliant-disc preview available. */ });
+if (document.documentElement.classList.contains('pm-root')) {
+  loadScript('photoelastic-solid.js').catch(() => {});
 }
 new ResizeObserver(() => resize()).observe(board);
 

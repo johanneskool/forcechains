@@ -6,7 +6,7 @@
     var isStack = q.get('stack') === '1' || q.has('level') || h === 'play.jkool.dev' || h.startsWith('puzzles.');
     if (isStack) {
       document.documentElement.classList.add('boot-stack');
-      if (q.get('material') === '1' || q.get('solid') === '1') {
+      if (q.get('material') === '1') {
         document.documentElement.classList.add('pm-root', 'ui-photoelastic');
       }
     }
