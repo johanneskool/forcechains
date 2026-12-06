@@ -265,3 +265,15 @@ test('experimental contacts compress by material and release the load when the f
   assert.ok(contactInset(.55, true) > polycarbonate);
   assert.ok(contactInset(3.8, true) < polycarbonate);
 });
+
+test('a disc already falling below an open floor gate is not popped upward through the abutment', () => {
+  const solver = scope.forceCircleSolver.createCircleSolver({
+    capacity: 16, left: .67, right: 11.33, top: -2, floor: 9.55, radius: .72, fixedSide: true
+  });
+  solver.releaseFloor(3.5, 8.0);
+  // Disc center has already passed below floor=9.55 and drifted slightly left of gateLeft=3.5.
+  const id = solver.add(3.42, 9.72, .72, 1, false);
+  solver.vy[id] = 1.5;
+  for (let tick = 0; tick < 20; tick++) solver.step();
+  assert.ok(!solver.present[id] || solver.y[id] > 9.72, 'falling disc must continue downward, never pop up through the floor');
+});

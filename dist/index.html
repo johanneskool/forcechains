@@ -81,11 +81,14 @@
       <aside id="levels-menu" data-pm-sheet popover aria-label="Puzzle levels">
         <div class="levels-header">
           <div>
-            <h2>Puzzle Tree</h2>
-            <p class="levels-sub" id="levels-progress">0 of 13 cleared · 0 of 39 medals</p>
+            <h2>Puzzles</h2>
+            <p class="levels-sub" id="levels-progress">0 of 16 cleared · 0 of 48 medals</p>
             <div class="medal-bar" aria-hidden="true"><div class="medal-bar-fill" id="levels-medal-fill"></div></div>
           </div>
-          <button id="levels-close" data-pm-role="plate" type="button" class="levels-close" aria-label="Close levels">Done</button>
+          <div class="levels-header-actions">
+            <button id="levels-view-toggle" data-pm-role="plate" type="button" class="levels-view-toggle" aria-pressed="false">Tree map</button>
+            <button id="levels-close" data-pm-role="plate" type="button" class="levels-close" aria-label="Close levels">Done</button>
+          </div>
         </div>
         <div id="levels-tree" class="levels-tree"></div>
       </aside>
@@ -161,11 +164,11 @@
         <label for="tempo">Speed <output id="tempo-value" for="tempo">1×</output></label>
         <input id="tempo" type="range" min="0.25" max="2" step="0.25" value="1">
       </div>
-      <div class="controls-row stack-only">
+      <div class="controls-row stack-only" hidden>
         <button id="realistic-disks" data-pm-role="latch" type="button" aria-pressed="false" aria-describedby="realistic-disks-help">Realistic disks (experimental)</button>
         <span class="row-label" id="realistic-disks-help">Restarts the puzzle. Experimental scores are saved separately.</span>
       </div>
-      <div class="controls-row stack-only">
+      <div class="controls-row stack-only" hidden>
         <button id="guided-placement" data-pm-role="latch" type="button" aria-pressed="true" aria-describedby="guided-placement-help">Guided placement</button>
         <span class="row-label" id="guided-placement-help">Turn off to grip and move discs freely. Switching restarts the puzzle and uses separate scores.</span>
       </div>

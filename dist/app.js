@@ -154,10 +154,17 @@ let continuumSession = null;
 let stackPrevLiftedIds = new Set();
 let stackStrainedIds = new Set();
 let maxArchTension = 0, maxStrainedX = 6, lastTensionAt = -Infinity;
-const WORDLESS_LEVELS = new Set(['vault', 'hollow', 'rescue']);
+const ONBOARDING_PROMPTS = {
+  vault: 'Bright discs hold the arch. Drag a dark disc to the top — reach the Bronze line.',
+  hollow: 'Tap dark discs to remove 4 without dropping any. Bright discs hold the arch.',
+  rescue: 'Free the gold disc: remove discs above it until its glow fades, then pull it.'
+};
 function idlePromptFor(level) {
   if (!level) return stackInstructions;
-  return WORDLESS_LEVELS.has(level.id) ? '' : (level.prompt || stackInstructions);
+  if (level.id === 'vault' && stackRound && stackRound.placed > 0 && !stackRound.medal) {
+    return 'Keep stacking dark discs until you pass the Bronze line.';
+  }
+  return ONBOARDING_PROMPTS[level.id] || level.prompt || stackInstructions;
 }
 function refreshStructuralTension(now) {
   if (!stackGame || !experiment || stackRound?.collapsed || typeof forceKeystone === 'undefined') {
@@ -467,16 +474,16 @@ function puzzleDisplayNum(level) {
 function puzzleGoalTag(level) {
   if (!level) return '';
   const g = level.goal;
-  if (level.id === 'roman') return 'Remove 4–6 supports';
-  if (level.id === 'lintel') return 'Widen span without crack';
-  if (level.id === 'wedge') return 'Extend the cantilever';
-  if (level.id === 'blindspot') return 'Rotate dial · carve 4–8';
+  if (level.id === 'roman') return 'Remove 4 supports · load crown';
+  if (level.id === 'lintel') return 'Widen span without cracking';
+  if (level.id === 'wedge') return 'Extend the overhang';
+  if (level.id === 'blindspot') return 'Rotate dial · remove 4–8';
   if (level.id === 'cushion') return 'Cushion & stack high';
-  if (g.type === 'height') return `Stack +${g.gold.toFixed(1)} stones`;
-  if (g.type === 'excavate') return `Remove ${g.bronze}–${g.gold} stones`;
-  if (g.type === 'unclog') return `Unclog in ${g.gold}–${g.bronze} pulls`;
+  if (g.type === 'height') return `Stack +${g.gold.toFixed(1)} high`;
+  if (g.type === 'excavate') return `Remove ${g.bronze}–${g.gold} discs`;
+  if (g.type === 'unclog') return `Flush in ${g.gold}–${g.bronze} pulls`;
   if (g.type === 'span') return 'Widen clear span';
-  return 'Free the gold stone';
+  return 'Free the gold disc';
 }
 
 function currentPuzzleRecord() {
@@ -847,7 +854,6 @@ function resetStackRound() {
         stackHelp.textContent = info.reason === 'hogging_tension'
           ? 'Top fiber snapped in hogging tension! Undo to balance the counterweights.'
           : 'V-notch snapped in tension! Undo and drop brass counterweights on the ends.';
-        resetButton.textContent = 'Play again';
         showStackAction('collapse');
         telemetry?.track('collapse', {
           level: currentPuzzle.id,
@@ -1048,6 +1054,9 @@ function reset(demo = false) {
   floorButton.textContent = 'Open floor';
   const wantLinear = Boolean(stackGame && currentPuzzle?.layout?.linearPolarizer);
   circularOptics = !wantLinear;
+  opticsPlaneButton?.setAttribute('aria-pressed', String(!circularOptics));
+  opticsCircularButton?.setAttribute('aria-pressed', String(circularOptics));
+  stage.classList.toggle('need-polarizer', wantLinear);
   filterAngle.value = wantLinear ? (currentPuzzle.layout.initialPolarizerDeg ?? 0) : (waterfall ? 84 : 90);
   filterAngle.dispatchEvent(new Event('input'));
   updateFilters();
@@ -1245,7 +1254,7 @@ function removeDiscs(disks, lift = 0) {
           stackHand.shift();
           if (stackRound) stackRound.discarded = (stackRound.discarded || 0) + 1;
         }
-        stackHand.push({ radius: disk.radius, density: disk.density || 1, heavy: Boolean(disk.heavy) });
+        stackHand.push({ radius: disk.radius, density: disk.density || 1, heavy: Boolean(disk.heavy), soft: Boolean(disk.soft) });
       }
       if (stackRound) {
         stackRound.removed++;
@@ -1274,7 +1283,9 @@ function removeDiscs(disks, lift = 0) {
     } else if (currentPuzzle?.goal.type === 'rescue' && stackRound?.targetRescued) {
       stackHelp.textContent = 'Target extracted — waiting for arch to settle…';
     } else if (!stackRound?.medal) {
-      stackHelp.textContent = idlePromptFor(currentPuzzle);
+      stackHelp.textContent = currentPuzzle?.id === 'vault' && stackHand.length && !gesture?.aiming
+        ? 'Now tap or drag above the arch to place it.'
+        : idlePromptFor(currentPuzzle);
     }
   } else if (!experiment.floorClosed) {
     archPulled += disks.length;
@@ -1414,7 +1425,7 @@ board.addEventListener('pointerdown', event => {
       return;
     }
     if (!freePuzzleDrag && startDisk && !startDisk.pinned && (!currentPuzzle || currentPuzzle.goal.type === 'height') && stackHand.length >= MAX_STACK_HAND) {
-      stackHelp.textContent = `Hand full (${MAX_STACK_HAND}/${MAX_STACK_HAND}) — place a stone before taking another.`;
+      stackHelp.textContent = `Tray full (${MAX_STACK_HAND}/${MAX_STACK_HAND}) — place a disc before taking another.`;
       audio?.detent(70);
       vibrate(6);
       return;
@@ -1971,6 +1982,10 @@ if (stackGame && fullscreenButton && document.fullscreenEnabled) {
 }
 undoButton?.addEventListener('click', () => undoStackMove());
 levelsClose?.addEventListener('click', () => levelsMenu?.hidePopover?.());
+document.querySelector('#levels-view-toggle')?.addEventListener('click', () => {
+  levelsTreeMode = !levelsTreeMode;
+  renderLevelsTree();
+});
 window.addEventListener('keydown', event => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target?.tagName === 'INPUT') return;
@@ -1999,7 +2014,8 @@ window.addEventListener('keydown', event => {
       requestFrame();
     }
   } else if (event.key === 'z' || event.key === 'Z') {
-    if (stackUndoHistory.length && !stackPlacing) {
+    const canUndo = continuumSession ? continuumSession.undoCount > 0 : stackUndoHistory.length > 0;
+    if (canUndo && !stackPlacing) {
       event.preventDefault();
       undoStackMove();
     }
@@ -2066,7 +2082,7 @@ if (stackGame) {
   const syncTelemetryUi = () => {
     if (!telemetry) return;
     if (telemetryToggle) telemetryToggle.setAttribute('aria-pressed', String(!telemetry.isOptedOut()));
-    if (telemetryBanner) telemetryBanner.hidden = !telemetry.shouldShowBanner();
+    if (telemetryBanner) telemetryBanner.hidden = !telemetry.shouldShowBanner() || clearedCount() === 0;
   };
   telemetryToggle?.addEventListener('click', () => {
     if (!telemetry) return;

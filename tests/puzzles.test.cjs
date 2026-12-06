@@ -152,3 +152,36 @@ test('free placement uses the release height and rejects an occupied pocket', ()
   const guided = stackPlacementY([disk], 4, 3, .6, 11, -2);
   assert.ok(guided > 5 && guided < 6);
 });
+
+test('restoreStack on tripod does not duplicate pinned steel bolts and preserves disk IDs in contacts', () => {
+  const tripod = scope.forcePuzzles.getLevel('tripod');
+  const exp = create({
+    trayTop: tripod.layout.top,
+    bulkRight: tripod.layout.right,
+    target: 32,
+    stackGame: true,
+    puzzleId: tripod.id
+  });
+  const snap = exp.disks.map(d => {
+    const p = d.body.getPosition();
+    return {
+      id: d.id, x: p.x, y: p.y, r: d.radius, angle: d.angle || 0,
+      density: d.density || 1, pinned: Boolean(d.pinned), heavy: Boolean(d.heavy), isTarget: Boolean(d.isTarget)
+    };
+  });
+  const beforeTotal = exp.disks.length;
+  const beforePins = exp.disks.filter(d => d.pinned).length;
+  assert.equal(beforePins, 3);
+  const dyn = exp.disks.find(d => !d.pinned);
+  exp.remove(dyn);
+  exp.restoreStack(snap);
+  assert.equal(exp.disks.filter(d => d.pinned).length, 3, 'Undo must not duplicate pinned steel bolts');
+  assert.equal(exp.disks.length, beforeTotal, 'Undo must restore exact total disc count');
+  const validIds = new Set(exp.disks.map(d => d.id));
+  for (let k = 0; k < exp.contacts.size; k++) {
+    assert.ok(validIds.has(exp.contacts.columns.i[k]), 'contact i ID must match restored disk ID');
+    if (exp.contacts.columns.j[k] >= 0) {
+      assert.ok(validIds.has(exp.contacts.columns.j[k]), 'contact j ID must match restored disk ID');
+    }
+  }
+});

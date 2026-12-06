@@ -410,7 +410,7 @@
         } else if (w === -5) {
           const sep = farWallGap(i, rI);
           if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
-        } else if (closed || ((x[i] < gateLeft || x[i] > gateRight) && (x[i] < gate2Left || x[i] > gate2Right))) {
+        } else if (closed || (y[i] <= floor && (x[i] < gateLeft || x[i] > gateRight) && (x[i] < gate2Left || x[i] > gate2Right))) {
           const sep = floor - y[i] - rI;
           if (sep < skin) contactWall(i, -4, 0, 1, sep);
         }
@@ -532,7 +532,7 @@
                 if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -5; } else verletValid = false;
                 if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
               }
-              if (closed || ((xI < gateLeft || xI > gateRight) && (xI < gate2Left || xI > gate2Right))) {
+              if (closed || (yI <= floor && (xI < gateLeft || xI > gateRight) && (xI < gate2Left || xI > gate2Right))) {
                 sep = floor - yI - rI;
                 if (sep < verletSkin) {
                   if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -4; } else verletValid = false;
@@ -571,7 +571,7 @@
           if (sep < skin) contactWall(i, -1, plateAxis, plateNormalY, sep);
           sep = farWallGap(i, rI);
           if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
-          if (closed || ((xI < gateLeft || xI > gateRight) && (xI < gate2Left || xI > gate2Right))) {
+          if (closed || (yI <= floor && (xI < gateLeft || xI > gateRight) && (xI < gate2Left || xI > gate2Right))) {
             sep = floor - yI - rI;
             if (sep < skin) contactWall(i, -4, 0, 1, sep);
           }
@@ -767,7 +767,7 @@
         else if (j === -1) sep = plateGap(i, radii[i]);
         else if (j === -5) sep = farWallGap(i, radii[i]);
         else {
-          if (!closed && ((x[i] >= gateLeft && x[i] <= gateRight) || (x[i] >= gate2Left && x[i] <= gate2Right))) continue;
+          if (!closed && (y[i] > floor || (x[i] >= gateLeft && x[i] <= gateRight) || (x[i] >= gate2Left && x[i] <= gate2Right))) continue;
           sep = floor - y[i] - radii[i];
         }
         const elasticDepth = compliantContacts ? Math.min(indentLimit[i], normal[k] / dt * compliance[i]) : 0;

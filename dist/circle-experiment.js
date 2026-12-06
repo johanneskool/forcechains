@@ -423,17 +423,26 @@
       },
       restoreStack(savedDisks) {
         if (!stackGame || !Array.isArray(savedDisks)) return false;
-        removeMany([...disks]);
+        for (const disk of [...disks]) {
+          if (disks[disk.slot] !== disk) continue;
+          solver.remove(disk.index);
+          detach(disk);
+        }
         puzzleTargetId = -1;
         for (const s of savedDisks) {
           const d = add(s.x, s.y, s.r, s.density || 1, Boolean(s.pinned));
           if (d) {
-            if (Number.isInteger(s.id)) d.id = s.id;
+            if (Number.isInteger(s.id)) {
+              d.id = s.id;
+              idOf[d.index] = s.id;
+              if (s.id >= nextId) nextId = s.id + 1;
+            }
             solver.angle[d.index] = s.angle || 0;
             if (s.isTarget) { d.isTarget = true; puzzleTargetId = d.id; }
           }
         }
         for (let k = 0; k < 40; k++) solver.step();
+        solver.takeAudioEvents();
         refreshLoads();
         return true;
       },

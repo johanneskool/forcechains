@@ -543,6 +543,10 @@ function drawChamber(now) {
             dg.addColorStop(0, '#fff0b8');
             dg.addColorStop(.45, '#d4a348');
             dg.addColorStop(1, '#5c4114');
+          } else if (item.soft) {
+            dg.addColorStop(0, '#dcf8f2');
+            dg.addColorStop(.52, '#6cb0a6');
+            dg.addColorStop(1, '#2b524d');
           } else {
             dg.addColorStop(0, '#c8e4de');
             dg.addColorStop(.52, '#5c7c77');
@@ -552,7 +556,7 @@ function drawChamber(now) {
           ctx.beginPath();
           ctx.arc(cx, cy, sr, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = item.heavy ? '#f7d382' : 'rgba(206, 232, 224, 0.65)';
+          ctx.strokeStyle = item.heavy ? '#f7d382' : item.soft ? '#a8ebe0' : 'rgba(206, 232, 224, 0.65)';
           ctx.lineWidth = Math.max(.024, 1.2 * css);
           ctx.stroke();
         }
@@ -1344,14 +1348,16 @@ function paintBoard(now, holdProgress) {
           }
         }
       }
-      if (stackRound.best < stackRound.start - .05) {
+      if (stackRound.best < stackRound.start - .02) {
         const bestY = stackRound.best;
-        ctx.strokeStyle = 'rgba(242, 206, 128, 0.36)';
-        ctx.lineWidth = Math.max(.018, 1 * css);
+        ctx.strokeStyle = 'rgba(255, 219, 145, 0.52)';
+        ctx.lineWidth = Math.max(.02, 1.1 * css);
+        ctx.setLineDash([5 * css, 4 * css]);
         ctx.beginPath();
         ctx.moveTo(chamber.left, bestY);
         ctx.lineTo(right, bestY);
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.fillStyle = '#f2ce80';
         ctx.beginPath();
         ctx.moveTo(chamber.left, bestY);
@@ -1359,6 +1365,22 @@ function paintBoard(now, holdProgress) {
         ctx.lineTo(chamber.left - .26, bestY + .14);
         ctx.closePath();
         ctx.fill();
+        const bestDelta = (stackRound.start - bestY) / stackRound.diameter;
+        const nextM = currentPuzzle?.goal.type === 'height' ? puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal) : null;
+        const goalVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
+        const goalY = stackRound.start - goalVal * stackRound.diameter;
+        ctx.font = `600 ${Math.max(.24, 11 * css)}px system-ui`;
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = '#ffdb91cc';
+        if (Math.abs(bestY - goalY) < .58) {
+          ctx.textAlign = 'left';
+          ctx.fillText(`+${bestDelta.toFixed(1)}`, chamber.left + .16, bestY - .06);
+        } else {
+          ctx.textAlign = 'right';
+          ctx.fillText(`+${bestDelta.toFixed(1)}`, right - .14, bestY - .06);
+        }
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
       }
       ctx.fillStyle = 'rgba(148, 182, 174, 0.54)';
       ctx.fillText('0', chamber.left + 13 * css, baseY);
@@ -1414,26 +1436,6 @@ function paintBoard(now, holdProgress) {
         );
       }
     }
-    ctx.restore();
-  }
-  if (stackRound && stackRound.best < stackRound.start) {
-    const right = chamberInnerRight();
-    ctx.save();
-    ctx.strokeStyle = '#ffdb91a8';
-    ctx.lineWidth = ratio / scale;
-    ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
-    ctx.beginPath();
-    ctx.moveTo(chamber.left, stackRound.best);
-    ctx.lineTo(right, stackRound.best);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    const bestDelta = (stackRound.start - stackRound.best) / stackRound.diameter;
-    const fontPx = Math.max(.24, 11 * ratio / scale);
-    ctx.font = `600 ${fontPx}px system-ui`;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = '#ffdb91cc';
-    ctx.fillText(`+${bestDelta.toFixed(1)}`, right - .14, stackRound.best - .06);
     ctx.restore();
   }
   if (stackGame && stackRound && !stackRound.collapsed && !stackPlacing) {
@@ -1512,42 +1514,60 @@ function paintBoard(now, holdProgress) {
         // Saddle stability cue: count supporting contacts at (clampedX, landingY)
         let supports = 0;
         const onFloor = landingY + r >= chamber.floor - .12;
-        if (onFloor) {
-          const inGate1 = archGate && clampedX > archGate[0] && clampedX < archGate[1];
-          const inGate2 = archGate2 && clampedX > archGate2[0] && clampedX < archGate2[1];
-          const noFloor = !archGate && currentPuzzle?.layout && (currentPuzzle.id === 'tripod' || currentPuzzle.id === 'squeeze');
-          if (!inGate1 && !inGate2 && !noFloor) supports += 2;
-        }
+        const inGate1 = archGate && clampedX > archGate[0] && clampedX < archGate[1];
+        const inGate2 = archGate2 && clampedX > archGate2[0] && clampedX < archGate2[1];
+        const noFloor = !archGate && currentPuzzle?.layout && (currentPuzzle.id === 'tripod' || currentPuzzle.id === 'squeeze');
+        const overOpenChute = onFloor && (inGate1 || inGate2 || noFloor);
+        if (onFloor && !overOpenChute) supports += 2;
         for (const d of experiment.disks) {
           if (d.hidden) continue;
           const dp = d.body.getPosition();
           if (dp.y <= landingY) continue;
           if (Math.hypot(dp.x - clampedX, dp.y - landingY) <= r + d.radius + .16) supports++;
         }
-        // Soft cast shadow on the landing saddle beneath the held stone + subtle caustic stability glow.
-        const shadowDist = Math.max(0, landingY - previewY);
-        const shadowR = r * (0.95 + Math.min(0.45, shadowDist * 0.08));
-        const shadowAlpha = Math.max(0.14, 0.36 - shadowDist * 0.03);
-        const sg = ctx.createRadialGradient(clampedX, landingY + r * .18, r * .1, clampedX, landingY + r * .18, shadowR);
-        sg.addColorStop(0, `rgba(4, 7, 6, ${shadowAlpha.toFixed(3)})`);
-        sg.addColorStop(1, 'rgba(4, 7, 6, 0)');
-        ctx.fillStyle = sg;
-        ctx.beginPath();
-        ctx.ellipse(clampedX, landingY + r * .18, shadowR, shadowR * .48, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const fallsThrough = overOpenChute && supports === 0;
+        if (fallsThrough) {
+          // Honest drop-through warning into the open chute (never draw a fake floor shadow on thin air!).
+          ctx.strokeStyle = 'rgba(255, 118, 96, 0.58)';
+          ctx.lineWidth = Math.max(.026, 1.4 * ratio / scale);
+          ctx.setLineDash([4 * ratio / scale, 4 * ratio / scale]);
+          ctx.beginPath();
+          ctx.moveTo(clampedX, previewY + r);
+          ctx.lineTo(clampedX, chamber.floor + .75);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          // Soft cast shadow on the landing saddle beneath the held stone + subtle caustic stability glow.
+          const shadowDist = Math.max(0, landingY - previewY);
+          const shadowR = r * (0.95 + Math.min(0.45, shadowDist * 0.08));
+          const shadowAlpha = Math.max(0.14, 0.36 - shadowDist * 0.03);
+          const sg = ctx.createRadialGradient(clampedX, landingY + r * .18, r * .1, clampedX, landingY + r * .18, shadowR);
+          sg.addColorStop(0, `rgba(4, 7, 6, ${shadowAlpha.toFixed(3)})`);
+          sg.addColorStop(1, 'rgba(4, 7, 6, 0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.ellipse(clampedX, landingY + r * .18, shadowR, shadowR * .48, 0, 0, Math.PI * 2);
+          ctx.fill();
 
-        const causticRgb = item.heavy ? '245, 199, 107'
+          const causticRgb = item.heavy ? '245, 199, 107'
+            : supports >= 2 ? '140, 238, 180'
+            : supports === 1 ? '255, 190, 92'
+            : '232, 140, 106';
+          // Subtle focused caustic halo at the landing saddle (zero flat dashed circle!)
+          const cg = ctx.createRadialGradient(clampedX, landingY, r * .25, clampedX, landingY, r * 1.35);
+          cg.addColorStop(0, `rgba(${causticRgb}, 0.22)`);
+          cg.addColorStop(1, `rgba(${causticRgb}, 0)`);
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(clampedX, landingY, r * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const causticRgb = fallsThrough ? '255, 118, 96'
+          : item.heavy ? '245, 199, 107'
+          : item.soft ? '148, 236, 224'
           : supports >= 2 ? '140, 238, 180'
           : supports === 1 ? '255, 190, 92'
           : '232, 140, 106';
-        // Subtle focused caustic halo at the landing saddle (zero flat dashed circle!)
-        const cg = ctx.createRadialGradient(clampedX, landingY, r * .25, clampedX, landingY, r * 1.35);
-        cg.addColorStop(0, `rgba(${causticRgb}, 0.22)`);
-        cg.addColorStop(1, `rgba(${causticRgb}, 0)`);
-        ctx.fillStyle = cg;
-        ctx.beginPath();
-        ctx.arc(clampedX, landingY, r * 1.35, 0, Math.PI * 2);
-        ctx.fill();
 
         // Translucent shaded glass/brass stone preview at the release position.
         const pg = ctx.createRadialGradient(clampedX - r * .3, previewY - r * .3, r * .08, clampedX, previewY, r);
@@ -1579,9 +1599,9 @@ function paintBoard(now, holdProgress) {
       ctx.restore();
     }
   }
-  if (stackGame && !gpuScene && currentPuzzle?.id === 'vault' && stackRound &&
+  if (stackGame && currentPuzzle?.id === 'vault' && stackRound &&
       stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches) {
-    // Diegetic Level 1 onboarding cue: gentle breathing highlight on the safest unloaded top stone.
+    // Diegetic Level 1 onboarding cue (works on both WebGL2 and 2D): breathing ring on the safest dark disc + gentle upward arc.
     let bestDisk = null, bestScore = Infinity;
     for (const d of experiment.disks) {
       if (d.hidden || d.pinned) continue;
@@ -1593,12 +1613,34 @@ function paintBoard(now, holdProgress) {
     if (bestDisk) {
       const p = bestDisk.body.getPosition();
       const pulse = .5 + .5 * Math.sin(now / 420);
+      const css = ratio / scale;
       ctx.save();
-      ctx.strokeStyle = `rgba(176, 232, 206, ${(0.18 + 0.24 * pulse).toFixed(3)})`;
-      ctx.lineWidth = Math.max(.036, 1.8 * ratio / scale);
+      ctx.strokeStyle = `rgba(176, 232, 206, ${(0.28 + 0.30 * pulse).toFixed(3)})`;
+      ctx.lineWidth = Math.max(.036, 1.8 * css);
       ctx.beginPath();
       ctx.arc(p.x, p.y, bestDisk.radius + .05 + pulse * .09, 0, Math.PI * 2);
       ctx.stroke();
+      // Subtle upward dotted guide arrow toward the Bronze target line so first-time players see the drag motion instantly.
+      const goalY = stackRound.start - currentPuzzle.goal.bronze * stackRound.diameter;
+      const tipY = Math.max(trayTop + .9, goalY + .25);
+      const midX = (chamber.left + chamberInnerRight()) * .5;
+      const targetX = p.x + (midX - p.x) * .45;
+      if (p.y - bestDisk.radius - tipY > .55) {
+        const alpha = (0.28 + 0.24 * pulse).toFixed(3);
+        ctx.strokeStyle = `rgba(176, 232, 206, ${alpha})`;
+        ctx.lineWidth = Math.max(.028, 1.5 * css);
+        ctx.setLineDash([5 * css, 5 * css]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - bestDisk.radius - .14);
+        ctx.quadraticCurveTo(p.x, (p.y + tipY) * .5, targetX, tipY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(targetX - .20, tipY + .24);
+        ctx.lineTo(targetX, tipY);
+        ctx.lineTo(targetX + .20, tipY + .24);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
