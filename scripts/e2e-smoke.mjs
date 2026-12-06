@@ -288,7 +288,20 @@ async function runScenario(cdp, baseUrl, spec) {
 }
 
 const SCENARIOS = [
-  { name: 'Sandbox (200 discs)', path: '/?discs=200', waitMs: 650, minBrightPct: 1.0 },
+  {
+    name: 'Sandbox (200 discs)',
+    path: '/?discs=200',
+    waitMs: 650,
+    minBrightPct: 1.0,
+    interact: async ({ evalJs }) => {
+      const labelVisible = await evalJs(`(() => {
+        const el = document.querySelector('#menu-button .btn-label');
+        return Boolean(el && getComputedStyle(el).display !== 'none');
+      })()`);
+      return { labelVisible };
+    },
+    check: (_p, r) => Boolean(r?.labelVisible)
+  },
   { name: 'L1 Vault (desktop)', path: '/?stack=1&level=vault', waitMs: 650, minBrightPct: 0.5,
     check: p => p.bootStack && p.stackGame },
   { name: 'L1 Vault (mobile 390x844)', path: '/?stack=1&level=vault', width: 390, height: 844, waitMs: 650, minBrightPct: 0.5,

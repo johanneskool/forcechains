@@ -16,6 +16,14 @@ function loadTelemetry() {
   return telemetryModPromise;
 }
 
+let recordsModPromise = null;
+function loadRecords() {
+  if (!recordsModPromise) {
+    recordsModPromise = import(pathToFileURL(path.join(FUNCTIONS_API, 'records.js')).href);
+  }
+  return recordsModPromise;
+}
+
 function makeMockDb() {
   const inserted = [];
   return {
@@ -238,4 +246,65 @@ test('structural guard: no dangerous dynamic code execution sinks in dist/*.js',
     if (/\bdocument\.write\s*\(/.test(src)) hits.push(`${f}: document.write()`);
   }
   assert.deepEqual(hits, [], 'Dangerous sinks found in dist/:\n' + hits.join('\n'));
+});
+
+test('records API scores daily-* rescue/excavate/height accurately and rejects forged WR & troll silhouettes', async () => {
+  const { onRequestGet } = await loadRecords();
+  const { DAILY_SPECS, getDailyPuzzle } = require('../dist/daily-puzzles.js');
+  // Pick a real rescue daily date and verify parity with DAILY_SPECS
+  let rescueKey = null;
+  for (let d = 1; d <= 10; d++) {
+    const key = `daily-2026-12-${String(d).padStart(2, '0')}`;
+    if (getDailyPuzzle(key).goal.type === 'rescue') { rescueKey = key; break; }
+  }
+  assert.ok(rescueKey, 'Expected a rescue Daily Arch in Dec 1–10');
+  assert.equal(DAILY_SPECS.length, 30);
+
+  const validArch = JSON.stringify([[3.0, 9.0, 0.72], [4.5, 9.0, 0.72], [3.75, 7.7, 0.72]]);
+  const trollOverlap = JSON.stringify([[5.0, 5.0, 0.7], [5.05, 5.05, 0.7], [5.1, 5.1, 0.7]]);
+  const trollOob = JSON.stringify([[99.0, 5.0, 0.7], [4.5, 9.0, 0.7], [3.75, 7.7, 0.7]]);
+
+  const mockRows = [
+    // Rescue daily: lower is better (2 moves beats 5 moves!)
+    { level: rescueKey, sid: 'sess_aaaa1111', score: 5, moves: 5, duration_ms: 4000, silhouette: validArch },
+    { level: rescueKey, sid: 'sess_bbbb2222', score: 2, moves: 2, duration_ms: 3500, silhouette: validArch },
+    // Hollow excavate: forged score=15 in 1 move must be dropped; overlapping troll silhouette must be stripped
+    { level: 'hollow', sid: 'sess_cheat111', score: 15, moves: 1, duration_ms: 5000, silhouette: trollOverlap },
+    { level: 'hollow', sid: 'sess_troll222', score: 6, moves: 6, duration_ms: 5000, silhouette: trollOob },
+    { level: 'hollow', sid: 'sess_legit333', score: 5, moves: 5, duration_ms: 5000, silhouette: validArch }
+  ];
+  const db = {
+    prepare() {
+      return { async all() { return { results: mockRows }; } };
+    }
+  };
+  const res = await onRequestGet({ env: { TELEMETRY_DB: db } });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.levels[rescueKey].type, 'rescue');
+  assert.equal(body.levels[rescueKey].worldBest, 2, 'rescue Daily Arch must rank lower-is-better');
+  assert.equal(body.levels.hollow.worldBest, 6, 'forged 15-in-1-move excavate score must be rejected');
+  assert.equal(body.levels.hollow.wrSilhouette, null, 'out-of-bounds troll silhouette must be stripped');
+});
+
+test('POST /api/telemetry strips overlapping or out-of-bounds troll silhouettes before D1 write', async () => {
+  const { onRequestPost } = await loadTelemetry();
+  const db = makeMockDb();
+  const trollOverlap = [[5.0, 5.0, 0.7], [5.05, 5.05, 0.7], [5.1, 5.1, 0.7]];
+  const req = makePostRequest({
+    events: [{
+      sid: 'sess_troll999',
+      type: 'medal',
+      level: 'vault',
+      score: 1.4,
+      moves: 3,
+      durationMs: 4000,
+      silhouette: trollOverlap
+    }]
+  }, { origin: 'https://play.jkool.dev', 'sec-fetch-site': 'same-origin' });
+  const res = await onRequestPost({ request: req, env: { TELEMETRY_DB: db } });
+  assert.equal(res.status, 204);
+  assert.equal(db.inserted.length, 1);
+  // silhouette is the 14th bind arg (index 13)
+  assert.equal(db.inserted[0][13], null, 'overlapping troll silhouette must be stripped to null');
 });

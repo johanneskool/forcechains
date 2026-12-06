@@ -20,6 +20,52 @@ const LEVEL_BOUNDS = {
   cathedral: { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 }
 };
 
+const DAILY_BOUNDS_BY_TYPE = {
+  height:   { type: 'height',   min: 0.4, max: 5.0, minMoves: 1 },
+  excavate: { type: 'excavate', min: 1,   max: 16,  minMoves: 1 },
+  rescue:   { type: 'rescue',   min: 1,   max: 20,  minMoves: 1 }
+};
+// Matches the 30-day rotating Daily Arch catalog in dist/daily-puzzles.js (height, excavate, rescue cycle).
+const DAILY_CYCLE = ['height', 'excavate', 'rescue'];
+
+function resolveLevelBounds(id) {
+  if (LEVEL_BOUNDS[id]) return LEVEL_BOUNDS[id];
+  const m = /^daily-(\d{4})-(\d{2})-(\d{2})$/.exec(id || '');
+  if (!m) return null;
+  const days = Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+  const idx = ((days % 30) + 30) % 30;
+  return DAILY_BOUNDS_BY_TYPE[DAILY_CYCLE[idx % DAILY_CYCLE.length]];
+}
+
+function isPlausibleSilhouette(raw) {
+  if (!Array.isArray(raw) || raw.length < 3 || raw.length > 48) return false;
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!Array.isArray(item) || item.length < 3) return false;
+    const x = Number(item[0]), y = Number(item[1]), r = Number(item[2]);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r)) return false;
+    if (x < 0 || x > 18 || y < -3.5 || y > 14.5 || r < 0.25 || r > 1.4) return false;
+    for (let j = 0; j < i; j++) {
+      const o = raw[j];
+      const dx = x - Number(o[0]), dy = y - Number(o[1]);
+      const minSep = 0.45 * (r + Number(o[2]));
+      if (dx * dx + dy * dy < minSep * minSep) return false;
+    }
+  }
+  return true;
+}
+
+function isPlausibleScore(cfg, val, moves, durationMs) {
+  if (!Number.isFinite(val) || val < cfg.min || val > cfg.max) return false;
+  const m = Number(moves ?? 0);
+  if (!Number.isFinite(m) || m < cfg.minMoves) return false;
+  if (durationMs !== null && durationMs !== undefined && Number(durationMs) < 800) return false;
+  // Physical plausibility: you cannot excavate more discs than moves + 2, nor clear rescue/unclog in < 1 move.
+  if (cfg.type === 'excavate' && val > m + 2) return false;
+  if ((cfg.type === 'rescue' || cfg.type === 'unclog') && m > 0 && val > m + 2) return false;
+  return true;
+}
+
 function percentile(sorted, p) {
   if (!sorted.length) return null;
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
@@ -62,17 +108,22 @@ export async function onRequestGet(context) {
 
     const perSession = new Map();
     for (const row of res.results || []) {
-      const isDaily = /^daily-\d{4}-\d{2}-\d{2}$/.test(row.level);
-      const cfg = LEVEL_BOUNDS[row.level] || (isDaily ? { type: 'height', min: 0.4, max: 16, minMoves: 1 } : null);
+      const cfg = resolveLevelBounds(row.level);
       if (!cfg) continue;
-      if ((row.moves ?? 0) < cfg.minMoves) continue;
       const val = Number(row.score);
-      if (!Number.isFinite(val) || val < cfg.min || val > cfg.max) continue;
+      if (!isPlausibleScore(cfg, val, row.moves, row.duration_ms)) continue;
+      let validSil = null;
+      if (row.silhouette) {
+        try {
+          const parsed = JSON.parse(row.silhouette);
+          if (isPlausibleSilhouette(parsed)) validSil = row.silhouette;
+        } catch { /* ignore malformed silhouette */ }
+      }
       const key = `${row.level}|${row.sid}`;
       const prev = perSession.get(key);
       const lower = cfg.type === 'rescue' || cfg.type === 'unclog';
-      if (!prev || (lower ? val < prev.val : val > prev.val) || (val === prev.val && !prev.silhouette && row.silhouette)) {
-        perSession.set(key, { level: row.level, val, silhouette: row.silhouette || prev?.silhouette || null });
+      if (!prev || (lower ? val < prev.val : val > prev.val) || (val === prev.val && !prev.silhouette && validSil)) {
+        perSession.set(key, { level: row.level, val, silhouette: validSil || prev?.silhouette || null });
       }
     }
 
@@ -84,8 +135,7 @@ export async function onRequestGet(context) {
 
     const levels = {};
     for (const [id, entries] of grouped.entries()) {
-      const isDaily = /^daily-\d{4}-\d{2}-\d{2}$/.test(id);
-      const cfg = LEVEL_BOUNDS[id] || (isDaily ? { type: 'height', min: 0.4, max: 16, minMoves: 1 } : null);
+      const cfg = resolveLevelBounds(id);
       if (!cfg) continue;
       const lowerIsBetter = cfg.type === 'rescue' || cfg.type === 'unclog';
       entries.sort((a, b) => a.val - b.val);

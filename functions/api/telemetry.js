@@ -112,10 +112,18 @@ function cleanMeta(v) {
 function cleanSilhouette(v) {
   if (!Array.isArray(v) || v.length < 3 || v.length > 48) return null;
   const out = [];
-  for (const item of v) {
+  for (let i = 0; i < v.length; i++) {
+    const item = v[i];
     if (!Array.isArray(item) || item.length < 3) return null;
     const x = Number(item[0]), y = Number(item[1]), r = Number(item[2]);
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r <= 0 || r > 2.5) return null;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r)) return null;
+    if (x < 0 || x > 18 || y < -3.5 || y > 14.5 || r < 0.25 || r > 1.4) return null;
+    // Reject physically impossible overlapping disc clouds (anti-troll WR Ghost guard).
+    for (let j = 0; j < out.length; j++) {
+      const dx = x - out[j][0], dy = y - out[j][1];
+      const minSep = 0.45 * (r + out[j][2]);
+      if (dx * dx + dy * dy < minSep * minSep) return null;
+    }
     out.push([Math.round(x * 100) / 100, Math.round(y * 100) / 100, Math.round(r * 100) / 100]);
   }
   const s = JSON.stringify(out);
