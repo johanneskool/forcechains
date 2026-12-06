@@ -881,8 +881,10 @@ function drawForces(now) {
       }
     }
     sceneOptions.onboardingId = onboardingId;
+    sceneOptions.solidSurface = usesSolidDisks() && gpuScene && lens ? drawSolidDisks(true) : null;
+    const solidPending = Boolean(sceneOptions.solidSurface && opticsDirty);
     if (renderGpuOptics(ctx, experiment, filters, scaleX, scale, offsetX, offsetY, resolution, gpuScene ? sceneOptions : null)) {
-      opticsDirty = Boolean(renderGpuOptics.pending) || Boolean(sceneOptions.strainedIds?.size);
+      opticsDirty = solidPending || Boolean(renderGpuOptics.pending) || Boolean(sceneOptions.strainedIds?.size);
       return;
     }
     disableGpuOptics();
@@ -1026,11 +1028,26 @@ function drawKeystones(now) {
 
 const solidMaterialModels = new Map();
 const solidDiskTiles = new WeakMap();
-let nextSolidDisk = 0;
-function drawSolidDisks() {
-  const size = 42, extent = 1.065;
+let nextSolidDisk = 0, solidSurfaceAtlas;
+function drawSolidDisks(opticalOnly = false) {
+  const size = 64, extent = 1.065;
+  if (opticalOnly && !solidSurfaceAtlas) {
+    const canvas = document.createElement('canvas');
+    const drawing = canvas.getContext('2d');
+    solidSurfaceAtlas = { canvas, drawing, columns: 8, extent, revision: 0 };
+  }
+  const atlas = opticalOnly ? solidSurfaceAtlas : null;
   const angle = Number(filterAngle.value) * Math.PI / 180;
   const { disks, loadCounts, diskLoads, maxLoads } = experiment;
+  if (atlas) {
+    const rows = Math.max(1, Math.ceil(disks.length / atlas.columns));
+    if (atlas.rows !== rows) {
+      atlas.rows = rows;
+      atlas.canvas.width = size * atlas.columns;
+      atlas.canvas.height = size * rows;
+    } else atlas.drawing.clearRect(0, 0, atlas.canvas.width, atlas.canvas.height);
+    atlas.revision++;
+  }
   let updated = 0, pending = false;
   const started = performance.now();
   const first = nextSolidDisk % Math.max(1, disks.length);
@@ -1039,8 +1056,8 @@ function drawSolidDisks() {
     const disk = disks[index];
     if (disk.hidden) continue;
     const { x, y } = disk.body.getPosition(), radius = disk.radius;
-    if (disk.pinned) {
-      drawDisk(disk, x, y);
+    if (disk.pinned || (opticalOnly && disk.heavy)) {
+      if (!opticalOnly) drawDisk(disk, x, y);
       continue;
     }
     const material = disk.soft ? 'silicone' : disk.heavy ? 'brass' : 'polycarbonate';
@@ -1051,7 +1068,8 @@ function drawSolidDisks() {
     for (let k = 0; tile && !changed && k < count * 4; k++) {
       if (Math.abs(tile.loads[k] - diskLoads[start + k]) > .12) changed = true;
     }
-    const stale = changed || tile.angle !== angle || tile.circular !== circularOptics || tile.lens !== lens;
+    const stale = changed || tile.angle !== angle || tile.circular !== circularOptics || tile.lens !== lens
+      || tile.opticalOnly !== opticalOnly;
     if (stale && updated && performance.now() - started > 5) {
       pending = true;
     } else if (stale) {
@@ -1073,16 +1091,21 @@ function drawSolidDisks() {
       }
       const tint = disk.isTarget ? [112, 82, 25] : disk.heavy ? [120, 84, 34] : disk.soft ? [48, 79, 76] : [21, 41, 38];
       forcePhotoelasticSolid.paint(tile.image, solid, tile.response, {
-        angle, circular: circularOptics, extentX: extent, extentY: extent, tilt: .2, tint, light: lens && !disk.heavy
+        angle, circular: circularOptics, extentX: extent, extentY: extent, tilt: opticalOnly ? 0 : .2,
+        tint, light: lens && !disk.heavy, opticalOnly
       });
       tile.drawing.putImageData(tile.image, 0, 0);
       tile.angle = angle;
       tile.circular = circularOptics;
       tile.lens = lens;
+      tile.opticalOnly = opticalOnly;
       updated++;
       nextSolidDisk = index + 1;
     }
-    if (tile) {
+    if (opticalOnly) {
+      if (tile?.opticalOnly) atlas.drawing.drawImage(tile.canvas,
+        (disk.slot % atlas.columns) * size, Math.floor(disk.slot / atlas.columns) * size);
+    } else if (tile && !tile.opticalOnly) {
       const width = 2 * radius * extent;
       ctx.drawImage(tile.canvas, x - width / 2, y - width / 2, width, width);
     } else {
@@ -1092,6 +1115,7 @@ function drawSolidDisks() {
   // Propagate the rendering budget even when the underlying puzzle is at rest.
   opticsDirty = pending;
   if (pending) requestFrame(true);
+  return atlas;
 }
 
 function paintBoard(now, holdProgress) {
@@ -1100,7 +1124,7 @@ function paintBoard(now, holdProgress) {
   ctx.setTransform(scaleX, 0, 0, scale, offsetX, offsetY);
   drawChamber(now);
   const solid = usesSolidDisks();
-  if (solid) drawSolidDisks();
+  if (solid && !gpuScene) drawSolidDisks();
   else if (!gpuScene) for (const disk of experiment.disks) {
     if (disk.hidden) continue;
     const { x, y } = disk.body.getPosition();
@@ -1430,7 +1454,7 @@ function paintBoard(now, holdProgress) {
       const inZone = stackHoverPoint.x >= chamber.left - r && stackHoverPoint.x <= right + r &&
         stackHoverPoint.y >= trayTop - r * .45 && stackHoverPoint.y <= chamber.floor;
       const previewY = inZone ? forceModel.stackPlacementY(
-        experiment.disks, clampedX, stackHoverPoint.y, r, right, trayTop
+        experiment.disks, clampedX, stackHoverPoint.y, r, right, trayTop, undefined, undefined, !freePuzzleDrag
       ) : null;
       ctx.save();
       if (previewY !== null) {

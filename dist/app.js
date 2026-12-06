@@ -8,7 +8,8 @@ const isProdSandboxHost = /^forcechains\.jkool\.dev$/i.test(location.hostname);
 const stackGame = isPuzzlesHost || query.get('stack') === '1';
 const solidDisks = stackGame && query.get('solid') === '1';
 const realisticDisks = stackGame && (solidDisks || query.get('realistic') === '1');
-const progressSuffix = realisticDisks ? '-realistic' : '';
+const freePuzzleDrag = stackGame && query.get('free') === '1';
+const progressSuffix = (realisticDisks ? '-realistic' : '') + (freePuzzleDrag ? '-free' : '');
 const buildStampEl = document.querySelector('#build-stamp');
 const buildId = buildStampEl?.textContent?.match(/Build\s*·\s*([0-9a-f]{7}|local dev)/i)?.[1] || 'dev';
 const assetBuildQuery = (document.querySelector('script[src*="app.js"]')?.getAttribute('src')?.match(/\?[^#]+/)?.[0]) || '';
@@ -32,7 +33,7 @@ function formatNextDailyCountdown(now = new Date()) {
   const m = remMin % 60;
   return h > 0 ? `Next in ${h}h ${String(m).padStart(2, '0')}m` : `Next in ${m}m`;
 }
-const telemetry = !realisticDisks && typeof forceTelemetry !== 'undefined'
+const telemetry = !progressSuffix && typeof forceTelemetry !== 'undefined'
   ? forceTelemetry.createTelemetry({ active: isPuzzlesHost || (stackGame && query.get('telemetry') === '1'), build: buildId })
   : null;
 const puzzleAttemptCount = new Map();
@@ -254,6 +255,7 @@ function buildShareArtifact(level, tier, score, moves) {
   url.searchParams.delete('stack');
   if (solidDisks) url.searchParams.set('solid', '1');
   else if (realisticDisks) url.searchParams.set('realistic', '1');
+  if (freePuzzleDrag) url.searchParams.set('free', '1');
   if (level.id !== 'vault') url.searchParams.set('level', level.id);
   else url.searchParams.delete('level');
   const sil = captureArchSilhouette();
@@ -279,7 +281,7 @@ function pickRackSlot(point) {
   return -1;
 }
 function loadGlobalRecords() {
-  if (realisticDisks || !stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
+  if (progressSuffix || !stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
   fetch('/api/records', { cache: 'default' })
     .then(r => r.ok ? r.json() : null)
     .then(data => {
@@ -320,11 +322,11 @@ function checkWorldRecord(level, score) {
 try {
   const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals' + progressSuffix) || '{}');
   if (savedMedals && typeof savedMedals === 'object') puzzleMedals = savedMedals;
-  const savedCleared = realisticDisks ? [] : JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
+  const savedCleared = progressSuffix ? [] : JSON.parse(localStorage.getItem('force-chains-puzzles-cleared') || '[]');
   if (Array.isArray(savedCleared)) for (const id of savedCleared) if (!(puzzleMedals[id] >= 1)) puzzleMedals[id] = 1;
   const savedRecs = JSON.parse(localStorage.getItem('force-chains-puzzle-records' + progressSuffix) || '{}');
   if (savedRecs && typeof savedRecs === 'object') puzzleRecords = savedRecs;
-  const legacyRec = realisticDisks ? 0 : Number(localStorage.getItem('force-chains-stack-record'));
+  const legacyRec = progressSuffix ? 0 : Number(localStorage.getItem('force-chains-stack-record'));
   if (Number.isFinite(legacyRec) && legacyRec > 0 && !(puzzleRecords.vault > legacyRec)) puzzleRecords.vault = legacyRec;
 } catch { /* Storage is optional. */ }
 const stackInstructions = 'Drag a disc onto the top, or tap to take and tap above to place.';
@@ -621,9 +623,9 @@ function canPlaceInPuzzle() {
 
 function updateBoardCursor(overDisk = null) {
   if (!stackGame) return;
-  if (gesture?.lifted || gesture?.aiming) { board.style.cursor = 'grabbing'; return; }
+  if (gesture?.lifted || gesture?.aiming || gesture?.mode === 'stack-grip') { board.style.cursor = 'grabbing'; return; }
   if (overDisk?.pinned) { board.style.cursor = 'not-allowed'; return; }
-  if (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog') {
+  if (!freePuzzleDrag && (currentPuzzle?.goal.type === 'excavate' || currentPuzzle?.goal.type === 'unclog')) {
     board.style.cursor = overDisk ? 'pointer' : 'default';
     return;
   }
@@ -954,9 +956,9 @@ function usesSolidDisks() {
 }
 
 function syncOpticalLayer() {
-  gpuScene = !usesSolidDisks() && Boolean(renderGpuOptics?.drawsScene);
+  gpuScene = Boolean(renderGpuOptics?.drawsScene) && (!usesSolidDisks() || renderGpuOptics.supportsSolidSurface);
   stage.classList.toggle('gpu-scene', gpuScene);
-  opticalLayer.hidden = usesSolidDisks() || (!lens && !gpuScene) || !renderGpuOptics;
+  opticalLayer.hidden = (!gpuScene && (usesSolidDisks() || !lens)) || !renderGpuOptics;
 }
 
 function reset(demo = false) {
@@ -993,7 +995,7 @@ function reset(demo = false) {
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled || stackGame, bidisperse, timeStep: physicsTimeStep,
     topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame,
-    realisticDisks: realisticDisks && currentPuzzle?.engine !== 'continuum', puzzleId: stackGame ? currentPuzzle?.id : null };
+    realisticDisks: realisticDisks && currentPuzzle?.engine !== 'continuum', guidedPlacement: !freePuzzleDrag, puzzleId: stackGame ? currentPuzzle?.id : null };
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
     maxLoads: 16, threaded: true, plateLoad: 0, floorClosed: false,
@@ -1186,7 +1188,7 @@ function render(now) {
     gesture.mode = 'removed';
     removeDiscs([selected]);
   }
-  if (!usesSolidDisks() && (lens || gpuScene) && renderGpuOptics) drawForces(now);
+  if ((!usesSolidDisks() || gpuScene) && (lens || gpuScene) && renderGpuOptics) drawForces(now);
   const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
   const onboardingPulse = Boolean(stackGame && currentPuzzle?.id === 'vault' && stackRound &&
     stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches);
@@ -1411,7 +1413,7 @@ board.addEventListener('pointerdown', event => {
       audio?.detent(60);
       return;
     }
-    if (startDisk && !startDisk.pinned && (!currentPuzzle || currentPuzzle.goal.type === 'height') && stackHand.length >= MAX_STACK_HAND) {
+    if (!freePuzzleDrag && startDisk && !startDisk.pinned && (!currentPuzzle || currentPuzzle.goal.type === 'height') && stackHand.length >= MAX_STACK_HAND) {
       stackHelp.textContent = `Hand full (${MAX_STACK_HAND}/${MAX_STACK_HAND}) — place a stone before taking another.`;
       audio?.detent(70);
       vibrate(6);
@@ -1430,7 +1432,7 @@ board.addEventListener('pointerdown', event => {
     stackHoverPoint = point;
     stackHoverDisk = startDisk;
     gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
-      slop: startDisk ? 12 : dragSlop, moved: false, startDisk, lifted: false, aiming, pointerType: event.pointerType };
+      slop: startDisk ? (freePuzzleDrag ? 5 : 12) : dragSlop, moved: false, startPoint: point, startDisk, lifted: false, aiming, pointerType: event.pointerType };
     updateBoardCursor(startDisk);
     board.setPointerCapture(event.pointerId);
     requestFrame();
@@ -1474,7 +1476,7 @@ function trackPointer(event) {
     const faceOffset = pusherAxis === 'y' ? pistonHalfWidth : -pistonHalfWidth;
     experiment.setPlateTarget?.(boardPoint(event)[pusherAxis] + gesture.grabOffset + faceOffset);
     framesLeft = Math.max(framesLeft, 420);
-  } else if (gesture.mode === 'push' && gesture.moved) {
+  } else if (gesture.mode === 'stack-grip' || (gesture.mode === 'push' && gesture.moved)) {
     dismissHint();
     if (!experiment.push && selected) {
       experiment.grab(selected, gesture.startPoint);
@@ -1504,6 +1506,19 @@ board.addEventListener('pointermove', event => {
     }
     trackPointer(event);
     if (gesture.mode === 'stack') {
+      if (freePuzzleDrag && gesture.moved && gesture.startDisk && !gesture.startDisk.hidden && !gesture.startDisk.pinned) {
+        pushStackUndo();
+        gesture.mode = 'stack-grip';
+        stackHoverPoint = stackHoverDisk = null;
+        const disk = gesture.startDisk;
+        experiment.grab(disk, gesture.startPoint);
+        stackMoveSeq.push(['g', disk.id]);
+        stackRound.placed++;
+        trackPointer(event);
+        updateBoardCursor();
+        requestFrame();
+        return;
+      }
       stackHoverPoint = boardPoint(event, gesture.aiming ? 48 : 0);
       // Fluid 1-gesture drag-and-drop (on build/rescue levels only; excavate deletes cleanly on tap release so dragging away cancels).
       if (canPlaceInPuzzle() && gesture.startDisk && !gesture.lifted && gesture.moved && !gesture.startDisk.hidden && !gesture.startDisk.pinned) {
@@ -1564,7 +1579,7 @@ function endPointer(event) {
         const r = stackHand[0].radius;
         const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, point.x));
         if (inStackDropZone(point, r, right) &&
-            forceModel.stackPlacementY(experiment.disks, clampedX, point.y, r, right, trayTop) !== null) {
+            forceModel.stackPlacementY(experiment.disks, clampedX, point.y, r, right, trayTop, undefined, undefined, !freePuzzleDrag) !== null) {
           placeStackDisc({ x: clampedX, y: point.y });
         }
       } else if (gesture.aiming && canPlaceInPuzzle() && stackHand.length) {
@@ -1574,8 +1589,11 @@ function endPointer(event) {
       } else if (!gesture.moved) {
         const slop = (gesture.pointerType === 'touch' ? 8 : 0) * ratio / scale;
         const disk = pick(point, slop);
-        if (disk && !disk.pinned) removeDiscs([disk]);
-        else if (!disk && canPlaceInPuzzle() && stackHand.length) {
+        if (disk && !disk.pinned) {
+          if (freePuzzleDrag && currentPuzzle?.goal.type === 'height' && stackHand.length >= MAX_STACK_HAND) {
+            stackHelp.textContent = 'Hand full — place a disc before taking another.';
+          } else removeDiscs([disk]);
+        } else if (!disk && canPlaceInPuzzle() && stackHand.length) {
           const r = stackHand[0].radius;
           const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, point.x));
           if (inStackDropZone(point, r, right)) placeStackDisc({ x: clampedX, y: point.y });
@@ -1611,7 +1629,7 @@ function endPointer(event) {
   if (gesture.mode === 'pressure' && directVise) {
     experiment.lockVise?.();
   }
-  if (gesture.mode === 'push' && experiment.push) {
+  if ((gesture.mode === 'push' || gesture.mode === 'stack-grip') && experiment.push) {
     experiment.releaseGrip(performance.timeOrigin + event.timeStamp);
     framesLeft = Math.max(framesLeft, 420);
   }
@@ -2026,8 +2044,16 @@ if (stackGame) {
     } else url.searchParams.set('realistic', '1');
     location.assign(url);
   });
+  const placementToggle = document.querySelector('#guided-placement');
+  placementToggle.setAttribute('aria-pressed', String(!freePuzzleDrag));
+  placementToggle.addEventListener('click', () => {
+    const url = new URL(location.href);
+    if (freePuzzleDrag) url.searchParams.delete('free');
+    else url.searchParams.set('free', '1');
+    location.assign(url);
+  });
   const telemetryToggle = document.querySelector('#telemetry-toggle');
-  if (realisticDisks) telemetryToggle.disabled = true;
+  if (progressSuffix) telemetryToggle.disabled = true;
   const telemetryBanner = document.querySelector('#telemetry-banner');
   const telemetryOptout = document.querySelector('#telemetry-optout');
   const telemetryOk = document.querySelector('#telemetry-ok');

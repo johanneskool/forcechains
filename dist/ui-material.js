@@ -16,7 +16,10 @@
   let press = null, scheduled = 0;
 
   function clearPress() {
-    press?.control.style.removeProperty('--material-flex-shape');
+    if (press) {
+      press.control.style.removeProperty('--material-flex-shape');
+      press.control.classList.remove('material-cap-loaded');
+    }
     press = null;
     surface.remove();
   }
@@ -54,18 +57,40 @@
       return (100 * u / surface.width).toFixed(2) + '% ' + (100 * v / surface.height).toFixed(2) + '%';
     });
     control.style.setProperty('--material-flex-shape', 'polygon(' + contour.join(', ') + ')');
+    control.classList.add('material-cap-loaded');
     ctx.putImageData(frame, 0, 0);
+    // The rim is part of the projected mesh, so its highlights travel with the cap.
+    const rim = ctx.createLinearGradient(0, 0, 0, surface.height);
+    rim.addColorStop(0, 'rgba(217, 242, 228, .8)');
+    rim.addColorStop(.55, 'rgba(130, 176, 152, .48)');
+    rim.addColorStop(1, 'rgba(23, 40, 35, .9)');
+    ctx.beginPath();
+    for (const [i, id] of solid.boundary.entries()) {
+      const [u, v] = coordinates[id];
+      if (i) ctx.lineTo(u, v);
+      else ctx.moveTo(u, v);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
   }
 
   function showStress(now) {
     scheduled = 0;
     if (!press) return;
-    const { control, x, y, down, released } = press;
+    const { control, down, released } = press;
     if (surface.parentNode !== control || !control.getClientRects().length || lessMotion.matches || forcedColors.matches) {
       clearPress();
       return;
     }
     const age = Math.max(0, now - down);
+    const follow = 1 - Math.exp(-Math.max(1, now - press.lastFrame) / 24);
+    press.fx += (press.x - press.fx) * follow;
+    press.fy += (press.y - press.fy) * follow;
+    press.lastFrame = now;
+    const x = press.fx, y = press.fy;
+    const following = Math.abs(x - press.x) + Math.abs(y - press.y) > .003;
     // Obtain a brief press even for a keyboard activation or a very quick tap.
     const decay = released === null ? 1 : Math.max(0, 1 - (now - released) / 140);
     if (!decay) {
@@ -76,7 +101,7 @@
     const dial = control.dataset.materialContact === 'dial';
     if (!dial && typeof forcePhotoelasticSolid !== 'undefined' && typeof forceContinuum !== 'undefined') {
       paintSolidButton(control, x, y, amplitude);
-      if (released !== null || age < 55) schedulePaint();
+      if (released !== null || age < 55 || following) schedulePaint();
       return;
     }
     const patchLeft = x - .09, patchRight = x + .09;
@@ -116,7 +141,7 @@
       }
     }
     ctx.putImageData(frame, 0, 0);
-    if (released !== null || age < 55) schedulePaint();
+    if (released !== null || age < 55 || following) schedulePaint();
   }
 
   function schedulePaint() {
@@ -132,7 +157,9 @@
     if (lessMotion.matches || forcedColors.matches) return;
     if (press) clearPress();
     const clamp = n => Math.max(.12, Math.min(.88, n));
-    press = { control, x: clamp(x), y: clamp(y), pointer, down: performance.now(), released };
+    const now = performance.now();
+    const fx = clamp(x), fy = clamp(y);
+    press = { control, x: fx, y: fy, fx, fy, pointer, down: now, lastFrame: now, released };
     control.prepend(surface);
     schedulePaint();
   }

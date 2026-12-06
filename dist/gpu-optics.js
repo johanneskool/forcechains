@@ -220,6 +220,8 @@ ${color}
       .replace('uniform highp sampler2D loadTexture;', `uniform highp sampler2D loadTexture;
         uniform highp sampler2D stressTexture;
         uniform sampler2D backdropTexture;
+        uniform sampler2D solidSurfaceTexture;
+        uniform vec3 solidSurfaceLayout;
         uniform vec4 camera;
         uniform vec2 sceneSize;
         uniform vec4 bounds;
@@ -229,6 +231,13 @@ ${color}
 ${atlasSample}
         ${color.replace('texture2D(', 'texture(')}
         vec3 light = lens ? sqrt(max(vec3(0.), intensity)) : vec3(0.);
+        if (lens && solidSurfaceLayout.z > 0. && matId != 2 && matId != 3) {
+          int cols = int(solidSurfaceLayout.x);
+          vec2 cell = vec2(float(slot % cols), float(slot / cols));
+          vec2 local = (point / solidSurfaceLayout.z + 1.) * .5;
+          vec4 solidLight = texture(solidSurfaceTexture, (cell + local) / solidSurfaceLayout.xy);
+          light = mix(light, pow(max(vec3(0.), solidLight.rgb), vec3(1.36)), solidLight.a);
+        }
         float radius = length(point);
         float stressCoverage = clamp((.98 - radius) * discInfo.x + .5, 0., 1.);
         if (scene) {
@@ -390,11 +399,17 @@ ${atlasSample}
     if (directReady) {
       bindSpectrum(direct);
       gl.uniform1i(gl.getUniformLocation(direct, 'backdropTexture'), 3);
+      gl.uniform1i(gl.getUniformLocation(direct, 'solidSurfaceTexture'), 4);
     }
+    // A complete fallback binding keeps the shared shader valid without a solid surface.
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, lutTexture);
+    gl.activeTexture(gl.TEXTURE0);
     bindSpectrum(display);
     gl.uniform1i(gl.getUniformLocation(display, 'loadTexture'), 0);
     gl.uniform1i(gl.getUniformLocation(display, 'stressTexture'), 1);
     gl.uniform1i(gl.getUniformLocation(display, 'backdropTexture'), 3);
+    gl.uniform1i(gl.getUniformLocation(display, 'solidSurfaceTexture'), 4);
     function sceneUniforms(p, includeFilters = false) {
       const names = includeFilters ? ['camera', 'sceneSize', 'bounds', 'filters'] : ['camera', 'sceneSize', 'bounds'];
       return names.map(name => gl.getUniformLocation(p, name));
@@ -413,6 +428,8 @@ ${atlasSample}
         shimmerTime: gl.getUniformLocation(direct, 'shimmerTime'),
         geometry: sceneUniforms(direct)
       } : null,
+      solidDisplay: gl.getUniformLocation(display, 'solidSurfaceLayout'),
+      solidDirect: directReady ? gl.getUniformLocation(direct, 'solidSurfaceLayout') : null,
       showScene: gl.getUniformLocation(display, 'scene'),
       showLens: gl.getUniformLocation(display, 'lens'),
       deformField: gl.getUniformLocation(field, 'deformDiscs'),
@@ -567,6 +584,27 @@ ${atlasSample}
     const deformationUniform = atlasMode ? atlas.deformDisplay : atlas?.direct ? atlas.deformDirect : uniform.deformDiscs;
     gl.uniform1i(deformationUniform, Number(Boolean(experiment.realisticDisks)));
     if (atlasMode || atlas?.direct) {
+      const solid = scene?.solidSurface;
+      const solidUniform = atlasMode ? atlas.solidDisplay : atlas.solidDirect;
+      if (solid && solid.canvas.height) {
+        gl.activeTexture(gl.TEXTURE4);
+        if (!atlas.solidTexture) {
+          atlas.solidTexture = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, atlas.solidTexture);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        }
+        if (atlas.solidRevision !== solid.revision) {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, solid.canvas);
+          atlas.solidRevision = solid.revision;
+        }
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform3f(solidUniform, solid.columns, solid.rows, solid.extent);
+      } else {
+        gl.uniform3f(solidUniform, 1, 1, 0);
+      }
       const controls = atlasMode ? { scene: atlas.showScene, lens: atlas.showLens, shimmerTime: atlas.shimmerTime, geometry: atlas.scene?.displayUniforms }
         : atlas.directUniforms;
       gl.uniform1i(controls.scene, Number(sceneActive));
@@ -659,6 +697,7 @@ ${atlasSample}
       gl.deleteProgram(atlas.field);
       gl.deleteProgram(atlas.display);
       if (atlas.direct) gl.deleteProgram(atlas.direct);
+      if (atlas.solidTexture) gl.deleteTexture(atlas.solidTexture);
       if (atlas.scene) {
         gl.deleteProgram(atlas.scene.program);
         gl.deleteProgram(atlas.scene.blit);
@@ -875,6 +914,7 @@ ${atlasSample}
   render.renderContinuum = renderContinuum;
   render.takeGpuTimes = takeGpuTimes;
   render.hasStressAtlas = Boolean(atlas);
+  render.supportsSolidSurface = Boolean(atlas?.scene);
   render.hasDirectScene = Boolean(atlas?.direct && atlas.scene);
   render.drawsScene = Boolean(atlas?.scene);
   return render;

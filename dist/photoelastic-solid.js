@@ -196,7 +196,7 @@
     });
   }
 
-  function paint(image, solid, response, { angle, circular, extentX, extentY, tilt = 0, tint, light = true }) {
+  function paint(image, solid, response, { angle, circular, extentX, extentY, tilt = 0, tint, light = true, opticalOnly = false }) {
     const { width, height, data } = image;
     const coordinates = [];
     const vertexColours = new Float32Array(solid.count * 3);
@@ -234,12 +234,12 @@
           const wc = 1 - wa - wb;
           if (Math.min(wa, wb, wc) < -1e-6) continue;
           const offset = (y * width + x) * 4;
-          const highlight = 14 * (1 - y / height);
+          const highlight = opticalOnly ? 0 : 14 * (1 - y / height);
           for (let k = 0; k < 3; k++) {
             const spectral = wa * vertexColours[ids[0] * 3 + k] / weights[ids[0]]
               + wb * vertexColours[ids[1] * 3 + k] / weights[ids[1]]
               + wc * vertexColours[ids[2] * 3 + k] / weights[ids[2]];
-            data[offset + k] = tint[k] + highlight + 170 * spectral;
+            data[offset + k] = opticalOnly ? 255 * spectral : tint[k] + highlight + 170 * spectral;
           }
           data[offset + 3] = 255;
         }

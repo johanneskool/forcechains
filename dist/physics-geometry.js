@@ -14,7 +14,7 @@
     return [left + inset, right - inset];
   }
 
-  function stackPlacementY(disks, x, y, r, right, top, getX, getY) {
+  function stackPlacementY(disks, x, y, r, right, top, getX, getY, guided = true) {
     const left = geometry.chamber.left;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !(r > 0)) return null;
     if (x - r < left || x + r > right) return null;
@@ -33,10 +33,11 @@
       const dx = x - gx;
       const dy = clampedY - gy;
       if (dx * dx + dy * dy < reach * reach) overlaps = true;
-      if (Math.abs(dx) < reach) {
+      if (guided && Math.abs(dx) < reach) {
         surface = Math.min(surface, gy - Math.sqrt(reach * reach - dx * dx));
       }
     }
+    if (!guided) return overlaps ? null : clampedY;
     if (!overlaps && clampedY > surface) return clampedY;
     if (surface < minY || clampedY >= surface + r) return null;
     return surface;

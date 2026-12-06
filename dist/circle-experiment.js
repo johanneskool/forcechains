@@ -51,7 +51,7 @@
     return result;
   }
 
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const puzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
     if (puzzle) {
@@ -414,7 +414,7 @@
         if (!stackGame || !(r > 0) || r > radius + .01) return null;
         const surface = root.forceModel.stackPlacementY(
           disks, x, y, r, solver.plate, trayTop,
-          disk => solver.x[disk.index], disk => solver.y[disk.index]
+          disk => solver.x[disk.index], disk => solver.y[disk.index], guidedPlacement
         );
         if (surface === null) return null;
         const disk = add(x, surface, r, density, false);

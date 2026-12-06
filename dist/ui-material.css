@@ -14,11 +14,11 @@
   isolation: isolate;
 }
 
-.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"] {
+.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"] {
   position: relative;
   color: var(--material-ink);
   background: var(--material-well);
-  border: 1px solid var(--material-rim);
+  border: 1px solid var(--material-control-rim, var(--material-rim));
   border-radius: .45rem;
   box-shadow: 0 2px 6px #0007;
   backdrop-filter: none;
@@ -37,19 +37,50 @@
   pointer-events: none;
 }
 
-.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"]:enabled:hover {
-  border-color: var(--material-rim-active);
+.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"]:enabled:hover {
+  border-color: var(--material-control-rim, var(--material-rim-active));
   background: var(--material-well);
 }
 
-.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"]:is(:active, [aria-pressed="true"]),
+.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"]:is(:active, [aria-pressed="true"]),
 .ui-photoelastic .stack-game:has(#controls-menu:popover-open) #menu-button,
 .ui-photoelastic .stack-game:has(#levels-menu:popover-open) #levels-button {
   --material-cap: var(--material-seat);
   background: var(--material-well);
-  border-color: var(--material-rim-active);
+  border-color: var(--material-control-rim, var(--material-rim-active));
   box-shadow: inset 0 2px 5px #050b09bd, inset 0 -1px #dafaed36;
   opacity: 1;
+}
+
+/* Keep the target stationary while the cap carries the visible moving rim. */
+.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement).material-cap-loaded {
+  --material-control-rim: transparent;
+}
+
+.ui-photoelastic .stack-game #guided-placement {
+  padding-inline-end: 3.2rem;
+}
+
+.ui-photoelastic .stack-game #guided-placement::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: .63rem;
+  top: 50%;
+  width: 1.94rem;
+  height: .79rem;
+  transform: translateY(-50%);
+  border: 1px solid #97a99b73;
+  border-radius: .24rem;
+  background:
+    radial-gradient(circle, #c0d7c8 20%, #8faca0 52%, #608277 66%, transparent 72%) 12% center / .66rem .66rem no-repeat,
+    linear-gradient(#0b1713, #24352f);
+  box-shadow: inset 0 1px 3px #040906bd;
+  transition: background-position .14s cubic-bezier(.15, .95, .4, 1);
+  pointer-events: none;
+}
+
+.ui-photoelastic .stack-game #guided-placement[aria-pressed="true"]::after {
+  background-position: 87% center, center;
 }
 
 .ui-photoelastic .stack-game [data-material-contact]:focus-visible {
@@ -113,7 +144,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-photoelastic .stack-game :is(#controls-menu, #levels-menu) { transition: none; }
+  .ui-photoelastic .stack-game :is(#controls-menu, #levels-menu),
+  .ui-photoelastic .stack-game #guided-placement::after { transition: none; }
 }
 
 @keyframes material-panel-open {
@@ -125,5 +157,5 @@
   .ui-photoelastic .stack-game .material-stress-face,
   .ui-photoelastic .stack-game [data-material-contact="plate"]::before { display: none; }
   .ui-photoelastic .stack-game [data-material-contact]:focus-visible { outline-color: Highlight; }
-  .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"][aria-pressed="true"] { border-color: Highlight; }
+  .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"][aria-pressed="true"] { border-color: Highlight; }
 }

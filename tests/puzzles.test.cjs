@@ -142,3 +142,13 @@ test('daily arch catalog provides 30 deterministic settled puzzles', () => {
     assert.ok(exp.disks.length >= 13, `${key}: expected >=13 settled discs, got ${exp.disks.length}`);
   }
 });
+
+test('free placement uses the release height and rejects an occupied pocket', () => {
+  const { stackPlacementY } = scope.forceModel;
+  const disk = { radius: .59, position: { x: 4, y: 7 } };
+  const free = (y, disks) => stackPlacementY(disks, 4, y, .6, 11, -2, undefined, undefined, false);
+  assert.equal(free(3, [disk]), 3);
+  assert.equal(free(7.5, [disk]), null);
+  const guided = stackPlacementY([disk], 4, 3, .6, 11, -2);
+  assert.ok(guided > 5 && guided < 6);
+});
