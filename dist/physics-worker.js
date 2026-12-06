@@ -227,7 +227,12 @@ self.onmessage = ({ data }) => {
     case 'pushStackUndo':
       simulation.pushStackUndo?.();
       return;
+    case 'popStackUndo':
+      simulation.popStackUndo?.();
+      return;
     case 'undoStack':
+      pointerTargets.length = 0;
+      pendingReleaseTime = null;
       simulation.undoStack?.();
       restoredAck = true;
       needsSnapshot = true;

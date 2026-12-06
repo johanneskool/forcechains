@@ -1287,6 +1287,7 @@ function paintBoard(now, holdProgress) {
     ctx.font = `600 ${Math.max(.22, 10 * css)}px system-ui`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    let histBand = null;
     // Subtle 0-baseline mark at starting crown height so the ruler origin is immediately transparent.
     if (!currentPuzzle || currentPuzzle.goal.type === 'height') {
       const baseY = stackRound.start;
@@ -1332,6 +1333,7 @@ function paintBoard(now, holdProgress) {
             ? estimatePercentileTop(gr.histogram, bestDelta, false)
             : null;
           const myBucket = est ? est.myBucket : -1;
+          let hMinY = Infinity, hMaxY = -Infinity, hMaxW = 0;
           for (let b = 0; b < counts.length; b++) {
             const isMe = b === myBucket;
             if (!counts[b] && !isMe) continue;
@@ -1345,6 +1347,9 @@ function paintBoard(now, holdProgress) {
             const bx = right - barW - .03;
             const by = Math.max(trayTop, y0) + .02;
             const bh = Math.max(.05, Math.min(chamber.floor, y1) - Math.max(trayTop, y0) - .04);
+            hMinY = Math.min(hMinY, by);
+            hMaxY = Math.max(hMaxY, by + bh);
+            hMaxW = Math.max(hMaxW, barW + .03);
             if (isMe) {
               ctx.save();
               ctx.fillStyle = 'rgba(255, 210, 100, 0.90)';
@@ -1357,7 +1362,7 @@ function paintBoard(now, holdProgress) {
                 const targetVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
                 const goalY = stackRound.start - targetVal * stackRound.diameter;
                 let tagY = by + bh * .5;
-                if (Math.abs(tagY - goalY) < .34) tagY = goalY + .22;
+                if (Math.abs(tagY - goalY) < .38) tagY = Math.max(tagY, goalY + .26);
                 ctx.save();
                 ctx.font = `600 ${Math.max(.20, 9.5 * css)}px "IBM Plex Mono", ui-monospace, monospace`;
                 ctx.textAlign = 'right';
@@ -1372,6 +1377,7 @@ function paintBoard(now, holdProgress) {
               ctx.fillRect(bx, by, barW, bh);
             }
           }
+          if (hMaxW > 0) histBand = { minY: hMinY, maxY: hMaxY, maxBarW: hMaxW };
         }
       }
       if (stackRound.best < stackRound.start - .02) {
@@ -1398,9 +1404,9 @@ function paintBoard(now, holdProgress) {
         ctx.font = `600 ${Math.max(.24, 11 * css)}px system-ui`;
         ctx.fillStyle = '#ffdb91cc';
         const nearGoal = Math.abs(bestY - goalY) < Math.max(.58, .35 * stackRound.diameter);
-        if (nearGoal) {
+        if (nearGoal || histBand) {
           ctx.textAlign = 'left';
-          if (bestY > goalY + .02) {
+          if (nearGoal && bestY > goalY + .02) {
             ctx.textBaseline = 'top';
             ctx.fillText(`+${bestDelta.toFixed(1)}`, chamber.left + .16, bestY + .08);
           } else {
@@ -1469,9 +1475,12 @@ function paintBoard(now, holdProgress) {
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
         ctx.fillStyle = textCol;
+        const goalLabelX = histBand && goalY >= histBand.minY - .36 && goalY <= histBand.maxY + .36
+          ? right - histBand.maxBarW - .14
+          : right - .14;
         ctx.fillText(
           nextM ? `${nextM.name.toUpperCase()} +${targetVal.toFixed(1)}` : `★ GOLD +${targetVal.toFixed(1)}`,
-          right - .14, goalY - .06
+          goalLabelX, goalY - .06
         );
       }
     }

@@ -294,6 +294,76 @@ const SCENARIOS = [
   { name: 'L1 Vault (mobile 390x844)', path: '/?stack=1&level=vault', width: 390, height: 844, waitMs: 650, minBrightPct: 0.5,
     check: p => p.bootStack && p.stackGame },
   {
+    name: 'L1 Vault Worker Collapse->Undo',
+    path: '/?stack=1&level=vault',
+    waitMs: 750,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      const setup = await evalJs(`(() => {
+        const b = document.getElementById('board').getBoundingClientRect();
+        const ks = forceKeystone.computeKeystones(experiment);
+        let best = null, bestScore = -1;
+        for (const d of experiment.disks) {
+          if (d.hidden || d.pinned) continue;
+          const sc = ks.criticality[d.slot] ?? 0;
+          if (sc > bestScore) { bestScore = sc; best = d; }
+        }
+        const bp = best.body.getPosition();
+        const sx = b.left + (offsetX + bp.x * scaleX) / ratio;
+        const sy = b.top + (offsetY + bp.y * scale) / ratio;
+        const before = {};
+        for (const d of experiment.disks) {
+          const p = d.body.getPosition();
+          before[d.id] = [p.x, p.y];
+        }
+        return { threaded: Boolean(experiment.threaded), count: experiment.disks.length, sx, sy, before };
+      })()`);
+      // Pull the keystone via real pointer click
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: setup.sx, y: setup.sy, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 60));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: setup.sx, y: setup.sy, button: 'left', clickCount: 1 }, sessionId);
+      // Wait for collapse
+      let collapsed = false, collapseHelp = '';
+      for (let i = 0; i < 25; i++) {
+        await new Promise(r => setTimeout(r, 120));
+        const st = await evalJs(`({
+          collapsed: Boolean(stackRound?.collapsed),
+          help: document.getElementById('stack-help')?.textContent?.trim() || '',
+          undoDisabled: Boolean(document.getElementById('undo-button')?.disabled)
+        })`);
+        if (st?.collapsed) { collapsed = true; collapseHelp = st.help; break; }
+      }
+      // Click Undo button via real pointer click
+      const undoBtn = await evalJs(`(() => {
+        const r = document.getElementById('undo-button').getBoundingClientRect();
+        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+      })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: undoBtn.x, y: undoBtn.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 50));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: undoBtn.x, y: undoBtn.y, button: 'left', clickCount: 1 }, sessionId);
+      // Wait 1.6s to confirm restored arch remains completely stable in worker mode
+      await new Promise(r => setTimeout(r, 1600));
+      const after = await evalJs(`((before) => {
+        let maxDrift = 0;
+        for (const d of experiment.disks) {
+          const p = d.body.getPosition();
+          const b = before[d.id];
+          if (!b) { maxDrift = 999; continue; }
+          maxDrift = Math.max(maxDrift, Math.hypot(p.x - b[0], p.y - b[1]));
+        }
+        return {
+          count: experiment.disks.length,
+          collapsed: Boolean(stackRound?.collapsed),
+          restoring: Boolean(stackRestoring),
+          maxDrift
+        };
+      })(${JSON.stringify(setup.before)})`);
+      return { threaded: setup.threaded, collapsed, collapseHelp, beforeCount: setup.count, after };
+    },
+    check: (_p, r) => Boolean(r && r.threaded && r.collapsed && r.collapseHelp === '' &&
+      !r.after?.collapsed && !r.after?.restoring && r.after?.count === r.beforeCount && r.after?.maxDrift < 0.005)
+  },
+  {
     name: 'L11 Jammed Silo (play-to-medal)',
     path: '/?stack=1&level=silo',
     waitMs: 700,

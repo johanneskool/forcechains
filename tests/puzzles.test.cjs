@@ -256,3 +256,21 @@ test('undoStack reproduces bit-for-bit identical trajectory even from an awake m
     assert.equal(pUndo.y, pRef.y, `disc ${i} y must be bit-for-bit identical after undo`);
   }
 });
+
+test('popStackUndo discards a cancelled pre-placement snapshot without shifting undo order', () => {
+  const lv = forcePuzzles.getLevel('vault');
+  const exp = create({
+    trayTop: lv.layout.top, bulkRight: lv.layout.right, target: 32, stackGame: true, puzzleId: 'vault'
+  });
+  const initialCount = exp.disks.length;
+  assert.equal(exp.pushStackUndo(), true);
+  exp.remove(exp.disks[0]);
+  assert.equal(exp.disks.length, initialCount - 1);
+  // Simulate a rejected placement that pushed a snapshot then rolled it back via popStackUndo.
+  assert.equal(exp.pushStackUndo(), true);
+  assert.equal(exp.popStackUndo(), true);
+  // Single undoStack() must restore the initial pre-removal state directly.
+  assert.equal(exp.undoStack(), true);
+  assert.equal(exp.disks.length, initialCount);
+  assert.equal(exp.undoStack(), false);
+});

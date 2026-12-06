@@ -421,6 +421,8 @@ function flashStackStats(tier = 0) {
 
 function finishStackPlacement(accepted) {
   stackPlacing = false;
+  const undoPushed = stackUndoPushedForPlace;
+  stackUndoPushedForPlace = false;
   const pending = stackPendingPlace;
   stackPendingPlace = null;
   if (accepted) {
@@ -438,6 +440,10 @@ function finishStackPlacement(accepted) {
     stackHelp.textContent = 'Settling…';
     audio?.clink(.26);
   } else {
+    if (undoPushed) {
+      stackUndoHistory.pop();
+      experiment.popStackUndo?.();
+    }
     stackHelp.textContent = 'Drag or tap open space above the pile.';
   }
   syncUndoButton();
@@ -680,7 +686,8 @@ function updateStackRound() {
 function placeStackDisc(point) {
   if (!canPlaceInPuzzle() || !stackHand.length || stackPlacing) return;
   if (stackAction && !stackAction.hidden) showStackAction(null);
-  if (!gesture?.lifted) pushStackUndo();
+  stackUndoPushedForPlace = !gesture?.lifted;
+  if (stackUndoPushedForPlace) pushStackUndo();
   const item = stackHand[0];
   stackPlacing = true;
   syncUndoButton();

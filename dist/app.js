@@ -184,7 +184,7 @@ function refreshStructuralTension(now) {
     if (c >= .74) stackStrainedIds.add(d.id);
   }
 }
-let stackRound, stackPlacing = false, stackScorePending = false, stackRestoring = false;
+let stackRound, stackPlacing = false, stackScorePending = false, stackRestoring = false, stackUndoPushedForPlace = false;
 let stackHoverPoint = null, stackHoverDisk = null, stackLastRemoved = null, stackLastPlaced = null, stackCollapseMark = null;
 let stackPinnedFlash = null, stackMedalSweep = null;
 let stackCelebrateTimer = null;
@@ -575,7 +575,7 @@ function undoStackMove() {
   if (!stackGame || !stackRound || !stackUndoHistory.length || stackPlacing) return;
   const snap = stackUndoHistory.pop();
   if (stackMoveSeq.length) stackMoveSeq.pop();
-  stackPlacing = stackScorePending = false;
+  stackPlacing = stackScorePending = stackUndoPushedForPlace = false;
   stackHoverDisk = stackLastRemoved = stackLastPlaced = stackCollapseMark = stackPinnedFlash = null;
   stackHand.length = 0;
   for (const h of snap.hand) stackHand.push(h);
@@ -932,7 +932,7 @@ function resetStackRound() {
   const attempt = (puzzleAttemptCount.get(lvlId) || 0) + 1;
   puzzleAttemptCount.set(lvlId, attempt);
   telemetry?.track('level_start', { level: lvlId, attempt });
-  stackPlacing = stackScorePending = stackRestoring = false;
+  stackPlacing = stackScorePending = stackRestoring = stackUndoPushedForPlace = false;
   stackHoverPoint = stackHoverDisk = stackLastRemoved = stackLastPlaced = stackCollapseMark = stackPinnedFlash = stackMedalSweep = null;
   stackHand.length = 0;
   stackUndoHistory.length = 0;
@@ -1528,6 +1528,7 @@ board.addEventListener('pointermove', event => {
     trackPointer(event);
     if (gesture.mode === 'stack') {
       if (freePuzzleDrag && gesture.moved && gesture.startDisk && !gesture.startDisk.hidden && !gesture.startDisk.pinned) {
+        if (stackAction && !stackAction.hidden) showStackAction(null);
         pushStackUndo();
         gesture.mode = 'stack-grip';
         stackHoverPoint = stackHoverDisk = null;

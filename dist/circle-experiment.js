@@ -437,6 +437,11 @@
         if (stackUndoSnapshots.length > 30) stackUndoSnapshots.shift();
         return true;
       },
+      popStackUndo() {
+        if (!stackGame || !stackUndoSnapshots.length) return false;
+        stackUndoSnapshots.pop();
+        return true;
+      },
       undoStack() {
         if (!stackGame || !stackUndoSnapshots.length) return false;
         const snap = stackUndoSnapshots.pop();
