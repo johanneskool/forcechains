@@ -3,8 +3,9 @@
   --material-ink: #edf4ef;
   --material-rim: #839a8d88;
   --material-rim-active: #cfe7d2ab;
-  --material-face: linear-gradient(166deg, #34443e 0%, #23302d 32%, #151f1d 88%);
-  --material-seat: linear-gradient(166deg, #263d36 0%, #172924 60%, #162620);
+  --material-face: linear-gradient(180deg, #4a5d53 0%, #35473e 15%, #273931 64%, #304038 96%);
+  --material-seat: linear-gradient(180deg, #334d40, #263f35 55%, #304739);
+  --material-well: #0e1714;
   --material-housing: linear-gradient(143deg, #293732 0%, #1c2824 27%, #131c19 85%);
   --material-highlight: inset 0 1px #e0f7df31, inset 0 -1px #050907d9;
 }
@@ -16,23 +17,36 @@
 .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"] {
   position: relative;
   color: var(--material-ink);
-  background: var(--material-face);
+  background: var(--material-well);
   border: 1px solid var(--material-rim);
   border-radius: .45rem;
-  box-shadow: var(--material-highlight), 0 2px 6px #0007;
+  box-shadow: 0 2px 6px #0007;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
+.ui-photoelastic .stack-game [data-material-contact="plate"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--material-cap, var(--material-face));
+  box-shadow: inset 0 1px #effff059, inset 0 -2px #09110ab3, inset 1px 0 #eaffee20, inset -1px 0 #111b15aa;
+  clip-path: var(--material-flex-shape, none);
+  pointer-events: none;
+}
+
 .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"]:enabled:hover {
   border-color: var(--material-rim-active);
-  background: var(--material-face);
+  background: var(--material-well);
 }
 
 .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"]:is(:active, [aria-pressed="true"]),
 .ui-photoelastic .stack-game:has(#controls-menu:popover-open) #menu-button,
 .ui-photoelastic .stack-game:has(#levels-menu:popover-open) #levels-button {
-  background: var(--material-seat);
+  --material-cap: var(--material-seat);
+  background: var(--material-well);
   border-color: var(--material-rim-active);
   box-shadow: inset 0 2px 5px #050b09bd, inset 0 -1px #dafaed36;
   opacity: 1;
@@ -53,6 +67,11 @@
   pointer-events: none;
   mix-blend-mode: screen;
   opacity: .79;
+}
+
+.ui-photoelastic .stack-game [data-material-contact="plate"] .material-stress-face {
+  clip-path: var(--material-flex-shape, none);
+  opacity: .57;
 }
 
 .ui-photoelastic .stack-game #polarizer-dial {
@@ -103,7 +122,8 @@
 }
 
 @media (forced-colors: active) {
-  .ui-photoelastic .stack-game .material-stress-face { display: none; }
+  .ui-photoelastic .stack-game .material-stress-face,
+  .ui-photoelastic .stack-game [data-material-contact="plate"]::before { display: none; }
   .ui-photoelastic .stack-game [data-material-contact]:focus-visible { outline-color: Highlight; }
   .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"][aria-pressed="true"] { border-color: Highlight; }
 }
