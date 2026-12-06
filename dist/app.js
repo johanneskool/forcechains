@@ -154,17 +154,10 @@ let continuumSession = null;
 let stackPrevLiftedIds = new Set();
 let stackStrainedIds = new Set();
 let maxArchTension = 0, maxStrainedX = 6, lastTensionAt = -Infinity;
-const ONBOARDING_PROMPTS = {
-  vault: 'Bright discs hold the arch. Drag a dark disc to the top — reach the Bronze line.',
-  hollow: 'Tap dark discs to remove 4 without dropping any. Bright discs hold the arch.',
-  rescue: 'Free the gold disc: remove discs above it until its glow fades, then pull it.'
-};
+const WORDLESS_LEVELS = new Set(['vault', 'hollow', 'rescue']);
 function idlePromptFor(level) {
   if (!level) return stackInstructions;
-  if (level.id === 'vault' && stackRound && stackRound.placed > 0 && !stackRound.medal) {
-    return 'Keep stacking dark discs until you pass the Bronze line.';
-  }
-  return ONBOARDING_PROMPTS[level.id] || level.prompt || stackInstructions;
+  return WORDLESS_LEVELS.has(level.id) ? '' : (level.prompt || stackInstructions);
 }
 function refreshStructuralTension(now) {
   if (!stackGame || !experiment || stackRound?.collapsed || typeof forceKeystone === 'undefined') {
@@ -312,13 +305,15 @@ function formatGlobalScore(lv, val) {
 function checkWorldRecord(level, score) {
   if (!level || !Number.isFinite(score)) return false;
   const g = globalRecords[level.id];
+  if (!g || !(g.clears >= 5)) return false;
   const lower = level.goal.type === 'rescue' || level.goal.type === 'unclog';
-  const prev = g?.worldBest;
-  const isNew = prev === undefined ? (g?.clears > 0) : (lower ? score < prev - 0.01 : score > prev + (level.goal.type === 'height' ? 0.04 : 0));
+  const isFloat = level.goal.type === 'height' || level.goal.type === 'span';
+  const prev = g.worldBest;
+  const isNew = prev !== undefined && (lower ? score < prev - 0.01 : score > prev + (isFloat ? 0.04 : 0));
   if (isNew) {
     globalRecords[level.id] = {
-      ...(g || { type: level.goal.type, clears: 1 }),
-      worldBest: Number(score.toFixed(level.goal.type === 'height' ? 2 : 0))
+      ...g,
+      worldBest: Number(score.toFixed(isFloat ? 2 : 0))
     };
     stackMedalSweep = { tier: 4, start: performance.now() };
     renderLevelsTree();
@@ -542,7 +537,7 @@ function pushStackUndo() {
     const p = d.body.getPosition();
     disks.push({
       id: d.id, x: p.x, y: p.y, r: d.radius, angle: d.angle || 0,
-      density: d.density || 1, pinned: Boolean(d.pinned), heavy: Boolean(d.heavy), isTarget: Boolean(d.isTarget)
+      density: d.density || 1, pinned: Boolean(d.pinned), heavy: Boolean(d.heavy), soft: Boolean(d.soft), isTarget: Boolean(d.isTarget)
     });
   }
   stackUndoHistory.push({
@@ -566,7 +561,6 @@ function undoStackMove() {
     if (!continuumSession.undo()) return;
     if (stackRound) stackRound.collapsed = false;
     stage.classList.remove('is-collapsed');
-    resetButton.textContent = 'Restart';
     showStackAction(null);
     stackHelp.textContent = '';
     audio?.detent?.(45);
@@ -596,9 +590,8 @@ function undoStackMove() {
     const delta = Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter);
     stackHeight.value = `+${delta.toFixed(1)} discs`;
   }
-  resetButton.textContent = 'Restart';
   showStackAction(null);
-  stackHelp.textContent = 'Move undone — try another angle.';
+  stackHelp.textContent = '';
   if (experiment.threaded) stackRestoring = true;
   experiment.restoreStack?.(snap.disks);
   quietTicks = 0;
@@ -868,6 +861,7 @@ function resetStackRound() {
       },
       onStableSpan: (span, info) => {
         if (!currentPuzzle || !stackRound || stackRound.collapsed) return;
+        stackRound.continuumScore = span;
         const id = currentPuzzle.id;
         const prevRec = puzzleRecords[id] || 0;
         const isRecord = span > prevRec + 0.02;
@@ -934,7 +928,7 @@ function resetStackRound() {
   stackHand.length = 0;
   stackUndoHistory.length = 0;
   syncHandUi();
-  stackHeight.value = '+0.0 stones';
+  stackHeight.value = '+0.0 discs';
   const activeFriend = friendGhost && (!friendGhost.level || friendGhost.level === lvlId) ? friendGhost : null;
   if (continuumSession) {
     stackHelp.textContent = lvlId === 'roman'
@@ -945,9 +939,12 @@ function resetStackRound() {
   } else if (activeFriend) {
     stackHelp.textContent = `Challenging a friend's ${formatGlobalScore(currentPuzzle, activeFriend.score)} arch — beat their ghost silhouette!`;
   } else {
-    stackHelp.textContent = 'Setting the arch…';
+    stackHelp.textContent = '';
   }
-  resetButton.textContent = 'Restart';
+  const resetLabel = resetButton.querySelector('.btn-label');
+  if (resetLabel) resetLabel.textContent = stackGame ? 'Restart' : 'Reset';
+  resetButton.setAttribute('aria-label', stackGame ? 'Restart level (R)' : 'Reset');
+  resetButton.title = stackGame ? 'Restart (R)' : 'Reset';
   showStackAction(null);
   updateStackRecordUi();
   updateStackGoalUi();
@@ -1283,9 +1280,7 @@ function removeDiscs(disks, lift = 0) {
     } else if (currentPuzzle?.goal.type === 'rescue' && stackRound?.targetRescued) {
       stackHelp.textContent = 'Target extracted — waiting for arch to settle…';
     } else if (!stackRound?.medal) {
-      stackHelp.textContent = currentPuzzle?.id === 'vault' && stackHand.length && !gesture?.aiming
-        ? 'Now tap or drag above the arch to place it.'
-        : idlePromptFor(currentPuzzle);
+      stackHelp.textContent = idlePromptFor(currentPuzzle);
     }
   } else if (!experiment.floorClosed) {
     archPulled += disks.length;
@@ -1948,14 +1943,17 @@ function backToTray() {
 const quickModeButton = document.querySelector('#quick-mode');
 if (quickModeButton) {
   const done = clearedCount();
+  const quickLabel = quickModeButton.querySelector('.btn-label');
   if (stackGame) {
-    quickModeButton.textContent = isPuzzlesHost ? 'Sandbox' : 'Exit';
+    if (quickLabel) quickLabel.textContent = isPuzzlesHost ? 'Sandbox' : 'Exit';
     quickModeButton.setAttribute('aria-label', isPuzzlesHost ? 'Open Force Chains sandbox' : 'Back to sandbox tray');
     quickModeButton.title = isPuzzlesHost ? 'Open Force Chains sandbox' : 'Back to sandbox tray';
   } else {
-    quickModeButton.textContent = waterfall
+    const lbl = waterfall
       ? 'Back to tray'
-      : done > 0 ? `Puzzles · ${done}/${puzzleCatalog?.levels.length || 10}` : 'Puzzles';
+      : done > 0 ? `Puzzles · ${done}/${puzzleCatalog?.levels.length || 16}` : 'Puzzles';
+    if (quickLabel) quickLabel.textContent = lbl;
+    else quickModeButton.textContent = lbl;
   }
   quickModeButton.addEventListener('click', () => {
     if (stackGame || waterfall) backToTray();
@@ -1963,8 +1961,10 @@ if (quickModeButton) {
   });
 }
 if (stackGame && menuButton) {
-  menuButton.textContent = 'Optics';
+  const menuLabel = menuButton.querySelector('.btn-label');
+  if (menuLabel) menuLabel.textContent = 'Optics';
   menuButton.setAttribute('aria-label', 'Optics and simulator controls');
+  menuButton.title = 'Optics & controls';
 }
 if (stackGame && fullscreenButton && document.fullscreenEnabled) {
   fullscreenButton.hidden = false;

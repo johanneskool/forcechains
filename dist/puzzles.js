@@ -26,7 +26,7 @@
       parents: [],
       next: 'hollow',
       goal: { type: 'height', bronze: .6, silver: .95, gold: 1.4 },
-      prompt: 'Drag or tap dark unloaded discs onto the top. +0.6 Bronze · +0.95 Silver · +1.4 Gold.',
+      prompt: 'Drag dark unloaded discs onto the top.',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -43,7 +43,7 @@
       parents: ['vault'],
       next: 'rescue',
       goal: { type: 'excavate', bronze: 4, silver: 6, gold: 8 },
-      prompt: 'Carve out stones with zero drops while keeping a bridge over the gap. 4 Bronze · 6 Silver · 8 Gold.',
+      prompt: 'Remove dark discs with zero drops while keeping the arch.',
       layout: { top: -2.5, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -60,7 +60,7 @@
       parents: ['vault'],
       next: 'bridges',
       goal: { type: 'height', bronze: .6, silver: 1.3, gold: 1.8 },
-      prompt: 'Wide left buttress, tight right perch. +0.6 Bronze · +1.3 Silver · +1.8 Gold.',
+      prompt: 'Wide left buttress, tight right perch.',
       layout: { top: -2.6, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;
@@ -77,7 +77,7 @@
       parents: ['overhang'],
       next: 'boulders',
       goal: { type: 'height', bronze: .6, silver: 1.1, gold: 1.5 },
-      prompt: 'Two coupled arches share the central pier. +0.6 Bronze · +1.1 Silver · +1.5 Gold.',
+      prompt: 'Two coupled arches share the central pier.',
       layout: { top: -2.6, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;
@@ -96,7 +96,7 @@
       parents: ['bridges'],
       next: 'cathedral',
       goal: { type: 'height', bronze: .6, silver: 1.2, gold: 1.7 },
-      prompt: 'Small discs are safe; big stones build fast. +0.6 Bronze · +1.2 Silver · +1.7 Gold.',
+      prompt: 'Small discs are safe; large discs build height fast.',
       layout: { top: -2.6, right: 11.33, radius: .7284, contactRadius: .40, fixedSide: true, scoreDiameter: 1.44 },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46, smallR = .40;
@@ -119,7 +119,7 @@
       parents: ['vault'],
       next: 'tripod',
       goal: { type: 'height', bronze: .6, silver: 1.4, gold: 2.2 },
-      prompt: 'Move the heavy brass disc off the crown onto an abutment to calm the arch. +0.6 / +1.4 / +2.2.',
+      prompt: 'Move the heavy brass disc off the crown onto a side shelf.',
       layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -136,7 +136,7 @@
       parents: ['hollow'],
       next: 'cathedral',
       goal: { type: 'rescue', bronze: 99, silver: 4, gold: 2 },
-      prompt: 'Unload discs above the golden disc until its stress fades, then extract it! ≤4 Silver · ≤2 Gold.',
+      prompt: 'Unload discs above the gold disc until its glow fades, then pull it.',
       layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -155,7 +155,7 @@
       parents: ['rescue'],
       next: 'cathedral',
       goal: { type: 'unclog', bronze: 4, silver: 2, gold: 1, minDrops: 8 },
-      prompt: 'The chute is jammed! Pull the single keystone to flush 8+ stones. ≤4 Bronze · ≤2 Silver · 1 Gold.',
+      prompt: 'Pull the load-bearing keystone to flush the jammed chute.',
       layout: { top: -2.6, right: 10.75, radius: .6916, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 10.75 - .46;
@@ -172,7 +172,7 @@
       parents: ['squeeze'],
       next: 'cathedral',
       goal: { type: 'excavate', bronze: 4, silver: 6, gold: 8 },
-      prompt: 'Linear polarizers hide keystones at 0°/90°. Turn the brass dial to reveal them, then carve with zero drops!',
+      prompt: 'Turn the brass polarizer dial to reveal hidden keystones, then remove with zero drops.',
       layout: { top: -2.6, right: 11.29, radius: .7485, fixedSide: true, linearPolarizer: true, initialPolarizerDeg: 0 },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.29 - .46;
@@ -243,7 +243,7 @@
       parents: ['wedge'],
       next: 'cathedral',
       goal: { type: 'height', bronze: .6, silver: 1.3, gold: 2.0 },
-      prompt: 'Soft opal-silicone discs spread load gently (3× contact width) and cushion drops. +0.6 Bronze · +1.3 Silver · +2.0 Gold.',
+      prompt: 'Soft elastomer discs spread load gently and cushion drops.',
       layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
@@ -269,7 +269,7 @@
       parents: ['ballast'],
       next: 'squeeze',
       goal: { type: 'height', bronze: .6, silver: 1.4, gold: 2.2 },
-      prompt: 'Zero floor — 3 fixed steel bolts anchor the arch. +0.6 Bronze · +1.4 Silver · +2.2 Gold.',
+      prompt: 'Zero floor — 3 fixed steel bolts anchor the arch.',
       layout: { top: -3.0, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 11.33 - .46, span = innerR - left, r = .7284, pinR = .42;
@@ -294,7 +294,7 @@
       parents: ['tripod'],
       next: 'cathedral',
       goal: { type: 'excavate', bronze: 3, silver: 5, gold: 7 },
-      prompt: 'Zero floor — carve with zero drops while keeping a wall-to-wall force chain. 3 Bronze · 5 Silver · 7 Gold.',
+      prompt: 'Zero floor — remove discs with zero drops while keeping a wall-to-wall force chain.',
       layout: { top: -3.0, right: 8.4, radius: .62, fixedSide: false, lockedVise: true },
       setup(api, { left, floor }) {
         hexAdd(api, left, floor, 26, 5, .62);
@@ -314,7 +314,7 @@
       parents: ['silo', 'boulders', 'blindspot'],
       next: null,
       goal: { type: 'height', bronze: .7, silver: 1.5, gold: 2.2 },
-      prompt: 'Capstone: twin arches + heavy brass ballast. +0.7 Bronze · +1.5 Silver · +2.2 Gold.',
+      prompt: 'Twin arches with heavy brass ballast.',
       layout: { top: -3.0, right: 13.8, radius: .75, fixedSide: true },
       setup(api, { left, floor }) {
         const innerR = 13.8 - .46, span = innerR - left;

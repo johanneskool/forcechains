@@ -154,28 +154,37 @@ function showStackAction(kind) {
     const nextTarget = puzzleCatalog?.nextMedalTarget(currentPuzzle, tier);
     const items = [makeMedalBadge(tier)];
     const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
-    const scoreVal = currentPuzzle.goal.type === 'height'
+    const hasCommunity = Boolean(gr && gr.clears >= 5 && gr.worldBest !== undefined);
+    const scoreVal = currentPuzzle.engine === 'continuum' && Number.isFinite(stackRound.continuumScore)
+      ? stackRound.continuumScore
+      : currentPuzzle.goal.type === 'height'
       ? Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter)
       : currentPuzzle.goal.type === 'span'
       ? (puzzleRecords[currentPuzzle.id] || 0)
       : stackRound.removed;
     const lower = currentPuzzle.goal.type === 'rescue' || currentPuzzle.goal.type === 'unclog';
-    const beatWr = gr && gr.worldBest !== undefined
-      ? (lower ? scoreVal <= gr.worldBest : scoreVal >= gr.worldBest - (currentPuzzle.goal.type === 'height' ? 0.03 : 0))
+    const isFloat = currentPuzzle.goal.type === 'height' || currentPuzzle.goal.type === 'span';
+    const beatWr = hasCommunity
+      ? (lower ? scoreVal <= gr.worldBest : scoreVal >= gr.worldBest - (isFloat ? 0.03 : 0))
       : false;
-    if (gr && gr.worldBest !== undefined) {
+    const scoreChipText = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)}`
+      : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
+      : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'pull' : 'pulls'}`
+      : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
+      : `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'move' : 'moves'}`;
+    if (hasCommunity) {
       const beatP90 = gr.p90 !== undefined && (lower ? scoreVal <= gr.p90 : scoreVal >= gr.p90);
       const beatP50 = gr.p50 !== undefined && (lower ? scoreVal <= gr.p50 : scoreVal >= gr.p50);
       const est = estimatePercentileTop(gr.histogram, scoreVal, lower);
       const tag = document.createElement('span');
       tag.className = 'action-community' + (beatWr ? ' is-wr' : '');
       const rankTxt = beatWr ? '★ WORLD RECORD'
-        : (gr.clears >= 5 && est && est.pct <= 50) ? `Top ${est.pct}%`
-        : (gr.clears >= 5 && beatP90) ? 'Top 10%'
-        : (gr.clears >= 5 && beatP50) ? 'Top 50%'
+        : (est && est.pct <= 50) ? `Top ${est.pct}%`
+        : beatP90 ? 'Top 10%'
+        : beatP50 ? 'Top 50%'
         : '';
       const wrTxt = `WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
-      const label = beatWr ? rankTxt : (rankTxt ? `${rankTxt} · ${wrTxt}` : wrTxt);
+      const label = beatWr ? rankTxt : (rankTxt ? `${rankTxt} · ${wrTxt}` : `${scoreChipText} · ${wrTxt}`);
       if (gr.histogram?.counts?.length) {
         const maxC = Math.max(1, ...gr.histogram.counts);
         const histWrap = document.createElement('span');
@@ -196,8 +205,13 @@ function showStackAction(kind) {
         tag.textContent = label;
       }
       items.push(tag);
+    } else {
+      const scoreTag = document.createElement('span');
+      scoreTag.className = 'action-community';
+      scoreTag.textContent = scoreChipText;
+      items.push(scoreTag);
     }
-    if (gr?.wrSilhouette?.length) {
+    if (hasCommunity && gr?.wrSilhouette?.length) {
       items.push(makeBtn(showWrGhost ? 'Hide WR Ghost' : 'WR Ghost', 'action-secondary', () => {
         showWrGhost = !showWrGhost;
         telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'wr_ghost', meta: { wrGhost: showWrGhost } });
@@ -208,14 +222,14 @@ function showStackAction(kind) {
     const shareBtn = makeBtn('Share Arch', 'action-secondary', async () => {
       const shareText = buildShareArtifact(currentPuzzle, tier, scoreVal, stackRound.removed + stackRound.placed);
       const urlMatch = shareText.match(/https?:\/\/\S+/);
-      const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)} stones`
+      const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)} discs`
         : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
-        : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} pulls`
+        : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'pull' : 'pulls'}`
         : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
         : `${Math.round(stackRound.removed + stackRound.placed)} moves`;
-      const estShare = gr?.histogram ? estimatePercentileTop(gr.histogram, scoreVal, lower) : null;
+      const estShare = hasCommunity && gr?.histogram ? estimatePercentileTop(gr.histogram, scoreVal, lower) : null;
       const shareRank = beatWr ? 'World Record'
-        : (gr?.clears >= 5 && estShare && estShare.pct <= 25) ? `Top ${estShare.pct}%`
+        : (hasCommunity && estShare && estShare.pct <= 25) ? `Top ${estShare.pct}%`
         : '';
       if (typeof forceShareCard === 'undefined') {
         try { await loadScript('share-card.js'); } catch { /* Fall through to text copy. */ }
@@ -298,7 +312,7 @@ function renderLevelsTree() {
       ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>`
       : (active ? '<span class="active-dot" aria-hidden="true">●</span>' : '');
     const gr = globalRecords[id];
-    const wrTag = gr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(lv, gr.worldBest)}</span>` : '';
+    const wrTag = gr?.clears >= 5 && gr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(lv, gr.worldBest)}</span>` : '';
     btn.innerHTML = `<span class="node-num">${puzzleDisplayNum(lv)}</span>` +
       `<span class="node-meta"><span class="node-name">${lv.title}</span><span class="node-goal">${puzzleGoalTag(lv)}${wrTag}</span></span>` +
       `<span class="node-badge">${badge}</span>`;
@@ -319,7 +333,7 @@ function renderLevelsTree() {
     const streakTxt = dailyStreak.count > 0 ? ` · ${dailyStreak.count}d streak` : '';
     const countdown = dm ? ` · ${formatNextDailyCountdown()}` : '';
     const dGr = globalRecords[daily.id];
-    const dWr = dGr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(daily, dGr.worldBest)}</span>` : '';
+    const dWr = dGr?.clears >= 5 && dGr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(daily, dGr.worldBest)}</span>` : '';
     const badge = dm ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>` : '<span class="daily-pill">DAILY</span>';
     dBtn.innerHTML = `<span class="node-num">★</span>` +
       `<span class="node-meta"><span class="node-name">${daily.title} (${daily.dateLabel}${streakTxt})</span><span class="node-goal">${puzzleGoalTag(daily)}${countdown}${dWr}</span></span>` +
@@ -545,7 +559,7 @@ function updateStackRound() {
       return;
     }
     if (stackRound.removed > 0 && dropped < minDrops && !stackRound.cleared) {
-      stackHelp.textContent = `Flushed ${dropped} of ${minDrops} stones — pull another load-bearing keystone!`;
+      stackHelp.textContent = `Flushed ${dropped} of ${minDrops} discs — pull another load-bearing keystone!`;
     }
     if (!simulationMoving() && stackRound.removed >= currentPuzzle.goal.bronze && dropped < minDrops && !stackRound.cleared) {
       stackRound.collapsed = true;
@@ -599,7 +613,7 @@ function updateStackRound() {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
       stackHelp.textContent = prefix + (stackLastRemoved.wasKeystone
         ? 'you pulled a load-bearing keystone!'
-        : isExcavate ? 'a stone fell — zero drops allowed!' : 'the arch shifted under load.');
+        : isExcavate ? 'a disc fell — zero drops allowed!' : 'the arch shifted under load.');
     } else {
       stackHelp.textContent = bankedName ? `${bankedName}Arch collapsed.` : 'Arch collapsed.';
     }

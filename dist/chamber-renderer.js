@@ -1312,12 +1312,12 @@ function paintBoard(now, holdProgress) {
       ctx.moveTo(chamber.left, baseY);
       ctx.lineTo(chamber.left + 9 * css, baseY);
       ctx.stroke();
-      // Diegetic Platinum World Record hairline + etched Zachtronics community density ticks on the glass!
+      // Diegetic World Record hairline + etched Zachtronics community density ticks on the glass (only once N >= 5).
       const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
-      if (gr?.worldBest > 0) {
+      if (gr && gr.clears >= 5 && gr.worldBest > 0) {
         const wrY = stackRound.start - gr.worldBest * stackRound.diameter;
         if (wrY > trayTop + .35 && wrY < chamber.floor - .3) {
-          ctx.strokeStyle = 'rgba(184, 228, 245, 0.42)';
+          ctx.strokeStyle = 'rgba(228, 234, 228, 0.38)';
           ctx.lineWidth = Math.max(.018, 1.1 * css);
           ctx.setLineDash([2.5 * css, 4.5 * css]);
           ctx.beginPath();
@@ -1325,7 +1325,7 @@ function paintBoard(now, holdProgress) {
           ctx.lineTo(right, wrY);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = 'rgba(196, 234, 248, 0.78)';
+          ctx.fillStyle = 'rgba(232, 238, 232, 0.72)';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'bottom';
           ctx.fillText(`WR +${gr.worldBest.toFixed(1)}`, chamber.left + .16, wrY - .05);
@@ -1335,7 +1335,7 @@ function paintBoard(now, holdProgress) {
           const { min: hMin, max: hMax, counts } = gr.histogram;
           const maxC = Math.max(1, ...counts);
           const span = Math.max(.2, hMax - hMin);
-          ctx.fillStyle = 'rgba(184, 228, 245, 0.24)';
+          ctx.fillStyle = 'rgba(226, 232, 226, 0.22)';
           for (let b = 0; b < counts.length; b++) {
             if (!counts[b]) continue;
             const v0 = hMin + (b / counts.length) * span;
@@ -1600,47 +1600,79 @@ function paintBoard(now, holdProgress) {
     }
   }
   if (stackGame && currentPuzzle?.id === 'vault' && stackRound &&
-      stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches) {
-    // Diegetic Level 1 onboarding cue (works on both WebGL2 and 2D): breathing ring on the safest dark disc + gentle upward arc.
-    let bestDisk = null, bestScore = Infinity;
-    for (const d of experiment.disks) {
-      if (d.hidden || d.pinned) continue;
-      const p = d.body.getPosition();
-      const load = experiment.loadCounts[d.slot] || 0;
-      const sc = load * 10 + p.y;
-      if (sc < bestScore) { bestScore = sc; bestDisk = d; }
-    }
-    if (bestDisk) {
-      const p = bestDisk.body.getPosition();
-      const pulse = .5 + .5 * Math.sin(now / 420);
-      const css = ratio / scale;
-      ctx.save();
-      ctx.strokeStyle = `rgba(176, 232, 206, ${(0.28 + 0.30 * pulse).toFixed(3)})`;
-      ctx.lineWidth = Math.max(.036, 1.8 * css);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, bestDisk.radius + .05 + pulse * .09, 0, Math.PI * 2);
-      ctx.stroke();
-      // Subtle upward dotted guide arrow toward the Bronze target line so first-time players see the drag motion instantly.
-      const goalY = stackRound.start - currentPuzzle.goal.bronze * stackRound.diameter;
-      const tipY = Math.max(trayTop + .9, goalY + .25);
-      const midX = (chamber.left + chamberInnerRight()) * .5;
-      const targetX = p.x + (midX - p.x) * .45;
-      if (p.y - bestDisk.radius - tipY > .55) {
-        const alpha = (0.28 + 0.24 * pulse).toFixed(3);
-        ctx.strokeStyle = `rgba(176, 232, 206, ${alpha})`;
-        ctx.lineWidth = Math.max(.028, 1.5 * css);
-        ctx.setLineDash([5 * css, 5 * css]);
+      stackRound.placed === 0 && !stackRound.collapsed && !reduceMotion.matches) {
+    // Wordless Level 1 onboarding cue (Show, Don't Tell):
+    // Warm-brass ring on the safest dark disc + clean arc up to a pulsing circular drop zone above the Bronze line.
+    const pulse = .5 + .5 * Math.sin(now / 420);
+    const css = ratio / scale;
+    const goalY = stackRound.start - currentPuzzle.goal.bronze * stackRound.diameter;
+    const midX = (chamber.left + chamberInnerRight()) * .5;
+    if (stackRound.removed === 0 && !stackHand.length) {
+      let bestDisk = null, bestScore = Infinity;
+      for (const d of experiment.disks) {
+        if (d.hidden || d.pinned) continue;
+        const p = d.body.getPosition();
+        const load = experiment.loadCounts[d.slot] || 0;
+        const sc = load * 10 + p.y;
+        if (sc < bestScore) { bestScore = sc; bestDisk = d; }
+      }
+      if (bestDisk) {
+        const p = bestDisk.body.getPosition();
+        const r = bestDisk.radius;
+        const destX = p.x + (midX - p.x) * .52;
+        const destY = Math.max(trayTop + r + .5, goalY - r * .35);
+        ctx.save();
+        // Breathing warm-brass ring around the safest dark disc.
+        ctx.strokeStyle = `rgba(240, 201, 117, ${(0.42 + 0.36 * pulse).toFixed(3)})`;
+        ctx.lineWidth = Math.max(.04, 2.0 * css);
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y - bestDisk.radius - .14);
-        ctx.quadraticCurveTo(p.x, (p.y + tipY) * .5, targetX, tipY);
+        ctx.arc(p.x, p.y, r + .05 + pulse * .09, 0, Math.PI * 2);
+        ctx.stroke();
+        // Clean curved trajectory from the disc up to the circular drop zone above the Bronze line.
+        const startY = p.y - r - .14;
+        const endY = destY + r + .14;
+        if (startY - endY > .3) {
+          ctx.strokeStyle = `rgba(240, 201, 117, ${(0.34 + 0.28 * pulse).toFixed(3)})`;
+          ctx.lineWidth = Math.max(.028, 1.5 * css);
+          ctx.setLineDash([5 * css, 4.5 * css]);
+          ctx.beginPath();
+          ctx.moveTo(p.x, startY);
+          ctx.quadraticCurveTo(p.x + (destX - p.x) * .15, (startY + endY) * .5, destX, endY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // Subtle arrowhead pointing into the drop target.
+          ctx.beginPath();
+          ctx.moveTo(destX - .18, endY + .22);
+          ctx.lineTo(destX, endY);
+          ctx.lineTo(destX + .18, endY + .22);
+          ctx.stroke();
+        }
+        // Subtle pulsing circular drop zone showing where the disc lands above the arch.
+        ctx.strokeStyle = `rgba(240, 201, 117, ${(0.30 + 0.28 * pulse).toFixed(3)})`;
+        ctx.fillStyle = `rgba(240, 201, 117, ${(0.05 + 0.05 * pulse).toFixed(3)})`;
+        ctx.lineWidth = Math.max(.028, 1.4 * css);
+        ctx.setLineDash([5 * css, 4 * css]);
+        ctx.beginPath();
+        ctx.arc(destX, destY, r * .92, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.moveTo(targetX - .20, tipY + .24);
-        ctx.lineTo(targetX, tipY);
-        ctx.lineTo(targetX + .20, tipY + .24);
-        ctx.stroke();
+        ctx.restore();
       }
+    } else if (stackHand.length && !stackHoverPoint) {
+      // Player tapped a disc into the rack: gently pulse the drop zone above the arch (still wordless!).
+      const r = stackHand[0].radius;
+      const destY = Math.max(trayTop + r + .5, goalY - r * .35);
+      ctx.save();
+      ctx.strokeStyle = `rgba(240, 201, 117, ${(0.36 + 0.34 * pulse).toFixed(3)})`;
+      ctx.fillStyle = `rgba(240, 201, 117, ${(0.06 + 0.06 * pulse).toFixed(3)})`;
+      ctx.lineWidth = Math.max(.032, 1.6 * css);
+      ctx.setLineDash([5 * css, 4 * css]);
+      ctx.beginPath();
+      ctx.arc(midX, destY, r * .94, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
     }
   }

@@ -97,12 +97,13 @@ export async function onRequestGet(context) {
       if (bestEntry.silhouette) {
         try { wrSilhouette = JSON.parse(bestEntry.silhouette); } catch { /* ignore */ }
       }
+      const decimals = (cfg.type === 'height' || cfg.type === 'span') ? 2 : 0;
       levels[id] = {
         type: cfg.type,
         clears: vals.length,
-        worldBest: Number(bestEntry.val.toFixed(cfg.type === 'height' ? 2 : 0)),
-        p50: Number(p50.toFixed(cfg.type === 'height' ? 2 : 0)),
-        p90: Number(p90.toFixed(cfg.type === 'height' ? 2 : 0)),
+        worldBest: Number(bestEntry.val.toFixed(decimals)),
+        p50: Number(p50.toFixed(decimals)),
+        p90: Number(p90.toFixed(decimals)),
         histogram: buildHistogram(vals, lowerIsBetter, 8),
         wrSilhouette
       };
