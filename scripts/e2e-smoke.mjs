@@ -269,7 +269,8 @@ async function runScenario(cdp, baseUrl, spec) {
   const pngStats = measurePngBrightPct(Buffer.from(b64, 'base64'));
   const domStats = await evalJs(`({
     bootStack: document.documentElement.classList.contains('boot-stack'),
-    stackGame: Boolean(document.querySelector('.stack-game'))
+    stackGame: Boolean(document.querySelector('.stack-game')),
+    photoelasticResources: performance.getEntriesByType('resource').filter(e => /ui-material|ui-sheet|photoelastic-solid/.test(e.name)).length
   })`);
   const pixelStats = { ...pngStats, ...(domStats || {}) };
 
@@ -300,12 +301,113 @@ const SCENARIOS = [
       })()`);
       return { labelVisible };
     },
-    check: (_p, r) => Boolean(r?.labelVisible)
+    check: (p, r) => Boolean(r?.labelVisible && p.photoelasticResources === 0)
   },
-  { name: 'L1 Vault (desktop)', path: '/?stack=1&level=vault', waitMs: 650, minBrightPct: 0.5,
-    check: p => p.bootStack && p.stackGame },
-  { name: 'L1 Vault (mobile 390x844)', path: '/?stack=1&level=vault', width: 390, height: 844, waitMs: 650, minBrightPct: 0.5,
-    check: p => p.bootStack && p.stackGame },
+  {
+    name: 'L1 Vault (desktop)',
+    path: '/?stack=1&level=vault',
+    waitMs: 650,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      const ui = await evalJs(`(() => {
+        const noDead = !document.getElementById('stack-stats') && !document.getElementById('stack-mode');
+        const helpEmpty = (document.getElementById('stack-help')?.textContent?.trim() || '') === '';
+        const menuLbl = document.querySelector('#menu-button .btn-label')?.textContent?.trim() || '';
+        const quickLbl = document.querySelector('#quick-mode .btn-label')?.textContent?.trim() || '';
+        const btns = ['#menu-button', '#levels-button', '#quick-mode', '#undo-button', '#reset']
+          .map(sel => {
+            const el = document.querySelector(sel);
+            const r = el?.getBoundingClientRect();
+            return el && r ? { sel, w: r.width, h: r.height, left: r.left, right: r.right, top: r.top, bottom: r.bottom } : null;
+          }).filter(Boolean);
+        const topBar = btns.filter(b => ['#menu-button', '#levels-button', '#quick-mode'].includes(b.sel)).sort((a, b) => a.left - b.left);
+        let overlap = false;
+        for (let i = 1; i < topBar.length; i++) {
+          if (topBar[i - 1].right > topBar[i].left + 1) overlap = true;
+        }
+        const allMinSize = btns.every(b => b.w >= 40 && b.h >= 38);
+        const noHOverflow = document.documentElement.scrollWidth <= window.innerWidth;
+        return { noDead, helpEmpty, menuLbl, quickLbl, overlap, allMinSize, noHOverflow };
+      })()`);
+      // Open & close Levels popover
+      const lvlPt = await evalJs(`(() => { const r = document.getElementById('levels-button').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: lvlPt.x, y: lvlPt.y, button: 'left', clickCount: 1 }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: lvlPt.x, y: lvlPt.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 120));
+      const lvlPop = await evalJs(`(() => {
+        const menu = document.getElementById('levels-menu');
+        const r = menu.getBoundingClientRect();
+        const nodes = document.querySelectorAll('#levels-menu .level-node:not(.daily-node)').length;
+        const daily = document.querySelectorAll('#levels-menu .daily-node').length;
+        const cr = document.getElementById('levels-close').getBoundingClientRect();
+        return { open: menu.matches(':popover-open'), inView: r.right <= window.innerWidth && r.bottom <= window.innerHeight, nodes, daily, cx: cr.left + cr.width / 2, cy: cr.top + cr.height / 2 };
+      })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: lvlPop.cx, y: lvlPop.cy, button: 'left', clickCount: 1 }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: lvlPop.cx, y: lvlPop.cy, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 80));
+      // Open Optics controls popover and exercise Lens + Keystones + Polariscope
+      const menuPt = await evalJs(`(() => { const r = document.getElementById('menu-button').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: menuPt.x, y: menuPt.y, button: 'left', clickCount: 1 }, sessionId);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: menuPt.x, y: menuPt.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 120));
+      const opticsTest = await evalJs(`(() => {
+        const lens = document.getElementById('lens');
+        const angle = document.getElementById('stack-filter-angle');
+        const plane = document.getElementById('optics-plane');
+        const circ = document.getElementById('optics-circular');
+        const ks = document.getElementById('keystones');
+        lens.click();
+        const disabledOff = angle.disabled;
+        lens.click();
+        const enabledOn = !angle.disabled;
+        plane.click();
+        const needPol = document.querySelector('.experiment').classList.contains('need-polarizer');
+        circ.click();
+        ks.click();
+        const ksOn = ks.getAttribute('aria-pressed') === 'true';
+        ks.click();
+        document.getElementById('controls-menu').hidePopover?.();
+        return { disabledOff, enabledOn, needPol, ksOn };
+      })()`);
+      return { ui, lvlPop, opticsTest };
+    },
+    check: (p, r) => Boolean(p.bootStack && p.stackGame && p.photoelasticResources === 0 &&
+      r?.ui?.noDead && r.ui.helpEmpty && r.ui.menuLbl === 'Optics' && r.ui.quickLbl === 'Sandbox' &&
+      !r.ui.overlap && r.ui.allMinSize && r.ui.noHOverflow &&
+      r?.lvlPop?.open && r.lvlPop.inView && r.lvlPop.nodes === 16 && r.lvlPop.daily === 1 &&
+      r?.opticsTest?.disabledOff && r.opticsTest.enabledOn && r.opticsTest.needPol && r.opticsTest.ksOn)
+  },
+  {
+    name: 'L1 Vault (mobile 390x844)',
+    path: '/?stack=1&level=vault',
+    width: 390,
+    height: 844,
+    waitMs: 650,
+    minBrightPct: 0.5,
+    interact: async ({ evalJs }) => evalJs(`(() => {
+      const topBar = ['#menu-button', '#levels-button', '#quick-mode']
+        .map(sel => {
+          const el = document.querySelector(sel);
+          const r = el?.getBoundingClientRect();
+          return el && r ? { sel, w: r.width, h: r.height, left: r.left, right: r.right } : null;
+        }).filter(Boolean).sort((a, b) => a.left - b.left);
+      let overlap = false;
+      for (let i = 1; i < topBar.length; i++) {
+        if (topBar[i - 1].right > topBar[i].left + 1) overlap = true;
+      }
+      const menuLblVisible = getComputedStyle(document.querySelector('#menu-button .btn-label')).display !== 'none';
+      const quickLblVisible = getComputedStyle(document.querySelector('#quick-mode .btn-label')).display !== 'none';
+      const noHOverflow = document.documentElement.scrollWidth <= window.innerWidth;
+      const lvlBtn = document.getElementById('levels-button');
+      const lvlTitle = lvlBtn.querySelector('.lvl-title');
+      const lvlRect = lvlBtn.getBoundingClientRect();
+      const menuRect = document.getElementById('menu-button').getBoundingClientRect();
+      const lvlNotClipped = lvlTitle ? lvlTitle.scrollWidth <= lvlTitle.clientWidth + 1 : true;
+      const lvlAvailW = menuRect.left - lvlRect.left;
+      return { overlap, menuLblVisible, quickLblVisible, noHOverflow, lvlW: lvlRect.width, lvlAvailW, lvlNotClipped, allMinH: topBar.every(b => b.h >= 40 && b.w >= 40) };
+    })()`),
+    check: (p, r) => Boolean(p.bootStack && p.stackGame && r && !r.overlap && r.menuLblVisible && r.quickLblVisible && r.noHOverflow && r.allMinH && r.lvlNotClipped && r.lvlAvailW >= 230)
+  },
   {
     name: 'L1 Vault Worker Collapse->Undo',
     path: '/?stack=1&level=vault',
@@ -382,36 +484,533 @@ const SCENARIOS = [
     waitMs: 700,
     minBrightPct: 0.5,
     interact: async ({ cdp, sessionId, evalJs }) => {
-      // Pull the central keystone stone in the funnel throat via real pointerdown/pointerup!
-      const pt = await evalJs(`(() => {
-        const b = document.getElementById('board').getBoundingClientRect();
-        return { x: b.left + b.width * 0.50, y: b.top + b.height * 0.52 };
-      })()`);
-      // Try up to 4 clicks across the throat to dislodge the jam and verify medal banking!
-      const offsets = [[0, 0], [-0.03, 0.02], [0.03, 0.02], [0, -0.04]];
-      for (const [dx, dy] of offsets) {
-        const x = pt.x + dx * 1280, y = pt.y + dy * 800;
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, sessionId);
-        await new Promise(r => setTimeout(r, 80));
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, sessionId);
-        await new Promise(r => setTimeout(r, 900));
-        const hud = await evalJs(`({
-          action: document.querySelector('.stack-action:not([hidden])')?.textContent?.trim() || '',
-          status: document.getElementById('stack-status')?.textContent?.trim() || ''
-        })`);
-        if (hud.action) return { banked: true, hud };
+      let target = null;
+      for (let i = 0; i < 30; i++) {
+        target = await evalJs(`(() => {
+          if (!experiment?.disks?.length || typeof scale !== 'number' || scale <= 0) return null;
+          const b = document.getElementById('board').getBoundingClientRect();
+          const d = experiment.disks.find(x => x.id === 23 && !x.hidden);
+          if (!d) return null;
+          const p = d.body.getPosition();
+          return {
+            x: b.left + (offsetX + p.x * scaleX) / ratio,
+            y: b.top + (offsetY + p.y * scale) / ratio
+          };
+        })()`);
+        if (target) break;
+        await new Promise(r => setTimeout(r, 100));
       }
-      const hud = await evalJs(`({
-        action: document.querySelector('.stack-action:not([hidden])')?.textContent?.trim() || '',
-        status: document.getElementById('stack-status')?.textContent?.trim() || ''
+      if (!target) return { banked: false, medal: 0, hud: { action: '' } };
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: target.x, y: target.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 60));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: target.x, y: target.y, button: 'left', clickCount: 1 }, sessionId);
+      for (let i = 0; i < 40; i++) {
+        await new Promise(r => setTimeout(r, 150));
+        const st = await evalJs(`({
+          medal: stackRound?.medal || 0,
+          action: document.querySelector('#stack-action:not([hidden])')?.textContent?.trim() || ''
+        })`);
+        if (st && st.medal >= 1 && st.action) {
+          return { banked: true, medal: st.medal, hud: { action: st.action } };
+        }
+      }
+      const st = await evalJs(`({
+        medal: stackRound?.medal || 0,
+        action: document.querySelector('#stack-action:not([hidden])')?.textContent?.trim() || ''
       })`);
-      return { banked: false, hud };
+      return { banked: false, medal: st?.medal || 0, hud: { action: st?.action || '' } };
     },
-    check: (_p, r) => r && typeof r.hud?.status === 'string'
+    check: (_p, r) => Boolean(r && r.banked && r.medal >= 1 && /Gold|Silver|Bronze/i.test(r.hud?.action || ''))
   },
-  { name: 'L13 Cracked Lintel (FEM)', path: '/?stack=1&level=lintel', waitMs: 700, minBrightPct: 0.5 },
-  { name: 'L14 Roman Arch (FEM)', path: '/?stack=1&level=roman', waitMs: 700, minBrightPct: 0.5 },
-  { name: 'L15 Soft Wedge (FEM)', path: '/?stack=1&level=wedge', waitMs: 700, minBrightPct: 0.5 },
+  {
+    name: 'L13 Cracked Lintel (FEM + Speed/KB)',
+    path: '/?stack=1&level=lintel',
+    waitMs: 700,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      for (let i = 0; i < 30; i++) {
+        const ready = await evalJs(`Boolean(typeof puzzleSession !== 'undefined' && puzzleSession?.engine === 'continuum')`);
+        if (ready) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const ui = await evalJs(`(() => {
+        const ks = document.getElementById('keystones');
+        const ksHidden = ks ? getComputedStyle(ks).display === 'none' : false;
+        const lensBtn = document.getElementById('lens');
+        const angleInput = document.getElementById('stack-filter-angle');
+        lensBtn.click();
+        const lensOffDisabled = angleInput.disabled;
+        lensBtn.click();
+        const lensOnEnabled = !angleInput.disabled;
+        const tempo = document.getElementById('tempo');
+        tempo.value = '2';
+        tempo.dispatchEvent(new Event('input', { bubbles: true }));
+        const fastTxt = document.getElementById('tempo-value')?.textContent;
+        tempo.value = '0.25';
+        tempo.dispatchEvent(new Event('input', { bubbles: true }));
+        const slowTxt = document.getElementById('tempo-value')?.textContent;
+        tempo.value = '1';
+        tempo.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('board').focus();
+        return { ksHidden, lensOffDisabled, lensOnEnabled, fastTxt, slowTxt, initScore: puzzleSession.score };
+      })()`);
+      const sendKey = async key => {
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key }, sessionId);
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key }, sessionId);
+        await new Promise(r => setTimeout(r, 40));
+      };
+      await sendKey('ArrowRight');
+      await sendKey('Enter');
+      await sendKey('ArrowLeft');
+      await sendKey('Enter');
+      const afterKb = await evalJs(`({ score: puzzleSession.score, moveCount: puzzleSession.moveCount, undoDisabled: document.getElementById('undo-button').disabled })`);
+      await sendKey('z');
+      const afterUndo = await evalJs(`({ score: puzzleSession.score, moveCount: puzzleSession.moveCount })`);
+      return { ui, afterKb, afterUndo };
+    },
+    check: (_p, r) => Boolean(r?.ui?.ksHidden && r.ui.lensOffDisabled && r.ui.lensOnEnabled && r.ui.fastTxt === '2×' && r.ui.slowTxt === '0.25×' &&
+      r.afterKb?.moveCount >= 1 && r.afterKb.score > r.ui.initScore && !r.afterKb.undoDisabled &&
+      r.afterUndo?.moveCount === 0 && r.afterUndo.score === r.ui.initScore)
+  },
+  {
+    name: 'L14 Roman Arch (FEM)',
+    path: '/?stack=1&level=roman',
+    waitMs: 700,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      let scafPts = null;
+      for (let i = 0; i < 30; i++) {
+        scafPts = await evalJs(`(() => {
+          if (typeof puzzleSession === 'undefined' || !puzzleSession || puzzleSession.engine !== 'continuum' || typeof scale !== 'number' || scale <= 0) return null;
+          const b = document.getElementById('board');
+          const br = b.getBoundingClientRect();
+          const scafs = puzzleSession.world.bodies.filter(body => body.tag?.startsWith('scaf') && !body.removed);
+          if (scafs.length !== 4) return null;
+          return {
+            sameSize: opticalLayer.width === b.width && opticalLayer.height === b.height,
+            pts: scafs.map(body => {
+              const c = puzzleSession.world.bodyCenter(body);
+              return {
+                x: br.left + (offsetX + c.x * scaleX) / ratio,
+                y: br.top + (offsetY + c.y * scale) / ratio
+              };
+            })
+          };
+        })()`);
+        if (scafPts) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      if (!scafPts) return { scafCount: 0 };
+      for (const pt of scafPts.pts) {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 40));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 60));
+      }
+      let won = null;
+      for (let i = 0; i < 40; i++) {
+        await new Promise(r => setTimeout(r, 150));
+        const st = await evalJs(`({
+          medal: stackRound?.medal || 0,
+          removed: stackRound?.removed || 0,
+          fractured: Boolean(puzzleSession?.fractured),
+          helpText: document.getElementById('stack-help')?.textContent?.trim() || '',
+          actionText: document.querySelector('#stack-action:not([hidden])')?.textContent?.trim() || ''
+        })`);
+        if (st && st.medal >= 1 && !st.fractured && st.actionText) {
+          won = st;
+          break;
+        }
+      }
+      if (!won) return { scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, medal: 0 };
+
+      const dragWorldPt = async (fromW, toW) => {
+        const pts = await evalJs(`((fx, fy, tx, ty) => {
+          const br = document.getElementById('board').getBoundingClientRect();
+          return {
+            fx: br.left + (offsetX + fx * scaleX) / ratio,
+            fy: br.top + (offsetY + fy * scale) / ratio,
+            tx: br.left + (offsetX + tx * scaleX) / ratio,
+            ty: br.top + (offsetY + ty * scale) / ratio
+          };
+        })(${fromW.x}, ${fromW.y}, ${toW.x}, ${toW.y})`);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pts.fx, y: pts.fy, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 40));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pts.tx, y: pts.ty, button: 'left' }, sessionId);
+        await new Promise(r => setTimeout(r, 40));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pts.tx, y: pts.ty, button: 'left', clickCount: 1 }, sessionId);
+      };
+      const clickUndo = async () => {
+        const pt = await evalJs(`(() => {
+          const r = document.getElementById('undo-button').getBoundingClientRect();
+          return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+        })()`);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 40));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 80));
+      };
+      const waitMedal = async (targetMedal) => {
+        for (let i = 0; i < 40; i++) {
+          await new Promise(r => setTimeout(r, 120));
+          const st = await evalJs(`({
+            medal: stackRound?.medal || 0,
+            removed: stackRound?.removed || 0,
+            continuumScore: stackRound?.continuumScore ?? null,
+            fractured: Boolean(puzzleSession?.fractured)
+          })`);
+          if (st && st.medal >= targetMedal && !st.fractured) return st;
+        }
+        return null;
+      };
+      const readHud = () => evalJs(`({
+        medal: stackRound?.medal || 0,
+        removed: stackRound?.removed || 0,
+        continuumScore: stackRound?.continuumScore ?? null,
+        fractured: Boolean(puzzleSession?.fractured),
+        collapsed: Boolean(stackRound?.collapsed),
+        actionHidden: Boolean(document.getElementById('stack-action')?.hidden),
+        actionText: document.querySelector('#stack-action:not([hidden])')?.textContent?.trim() || ''
+      })`);
+
+      // Achieve Silver (load0) and Gold (load1), then test Gold -> Undo -> Silver
+      const load0Center = await evalJs(`(() => {
+        const b = puzzleSession.world.bodies.find(x => x.tag === 'load0');
+        return b ? puzzleSession.world.bodyCenter(b) : null;
+      })()`);
+      if (!load0Center) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0 };
+      await dragWorldPt(load0Center, { x: 5.77 - 0.9, y: 4.05 });
+      const silverSt = await waitMedal(2);
+      const load1Center = await evalJs(`(() => {
+        const b = puzzleSession.world.bodies.find(x => x.tag === 'load1');
+        return b ? puzzleSession.world.bodyCenter(b) : null;
+      })()`);
+      if (!silverSt || !load1Center) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0 };
+      await dragWorldPt(load1Center, { x: 5.77 + 0.9, y: 4.05 });
+      const goldSt = await waitMedal(3);
+      if (!goldSt) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0 };
+
+      await clickUndo();
+      const goldToSilver = await readHud();
+
+      const sharePt = await evalJs(`(() => {
+        window.__e2eCapturedPngBlob = null;
+        window.__e2eShareMethod = '';
+        const origCreateObj = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (obj) => {
+          if (obj instanceof Blob && obj.type === 'image/png') {
+            window.__e2eCapturedPngBlob = obj;
+            window.__e2eShareMethod = 'download';
+          }
+          return origCreateObj(obj);
+        };
+        const origClick = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          if (this.download && this.download.startsWith('force-chains-')) return;
+          return origClick.call(this);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.write === 'function') {
+          const origWrite = navigator.clipboard.write.bind(navigator.clipboard);
+          navigator.clipboard.write = async (items) => {
+            try {
+              const item = items && items[0];
+              if (item && typeof item.getType === 'function') {
+                const png = await item.getType('image/png');
+                if (png) {
+                  window.__e2eCapturedPngBlob = png;
+                  window.__e2eShareMethod = 'clipboard';
+                  return;
+                }
+              }
+            } catch {}
+            return origWrite(items);
+          };
+        }
+        if (typeof navigator.share === 'function') {
+          navigator.share = async (data) => {
+            if (data?.files?.[0]) {
+              window.__e2eCapturedPngBlob = data.files[0];
+              window.__e2eShareMethod = 'share';
+            }
+          };
+        }
+        const btn = [...document.querySelectorAll('#stack-action button')].find(b => b.textContent.trim() === 'Share');
+        if (!btn) return null;
+        const r = btn.getBoundingClientRect();
+        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+      })()`);
+      if (!sharePt) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, goldToSilver, pngWidth: 0 };
+
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: sharePt.x, y: sharePt.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 40));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: sharePt.x, y: sharePt.y, button: 'left', clickCount: 1 }, sessionId);
+
+      let shareRes = null;
+      for (let i = 0; i < 35; i++) {
+        await new Promise(r => setTimeout(r, 150));
+        shareRes = await evalJs(`(async () => {
+          const btn = [...document.querySelectorAll('#stack-action button')].find(b => /Share|Saved|Shared/.test(b.textContent));
+          const txt = btn?.textContent?.trim() || '';
+          const blob = window.__e2eCapturedPngBlob;
+          if (!blob || !/^(Saved|Shared) ✓$/.test(txt)) return null;
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let bin = '';
+          for (let k = 0; k < bytes.length; k += 8192) {
+            bin += String.fromCharCode(...bytes.subarray(k, k + 8192));
+          }
+          return { shareBtnText: txt, shareMethod: window.__e2eShareMethod, pngB64: btoa(bin) };
+        })()`);
+        if (shareRes) break;
+      }
+      if (!shareRes?.pngB64) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, goldToSilver, pngWidth: 0 };
+
+      // Silver -> Undo -> Bronze, then arch_buckle collapse -> Undo
+      await clickUndo();
+      const silverToBronze = await readHud();
+      const load0Deck = await evalJs(`(() => {
+        const b = puzzleSession.world.bodies.find(x => x.tag === 'load0');
+        return b ? puzzleSession.world.bodyCenter(b) : null;
+      })()`);
+      let collapseUndo = null;
+      if (load0Deck) {
+        await dragWorldPt(load0Deck, { x: 5.77, y: 4.6 });
+        let buckled = false;
+        for (let i = 0; i < 40; i++) {
+          await new Promise(r => setTimeout(r, 100));
+          const st = await evalJs(`Boolean(puzzleSession?.fractured)`);
+          if (st) { buckled = true; break; }
+        }
+        if (buckled) {
+          await clickUndo();
+          collapseUndo = await readHud();
+        }
+      }
+
+      const pngBuf = Buffer.from(shareRes.pngB64, 'base64');
+      const isPng = pngBuf.length > 32 && pngBuf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      const pngWidth = isPng ? pngBuf.readUInt32BE(16) : 0;
+      const pngHeight = isPng ? pngBuf.readUInt32BE(20) : 0;
+      const shareStats = isPng ? measurePngBrightPct(pngBuf) : { brightPct: 0, chromaPct: 0 };
+      return {
+        ...won,
+        scafCount: scafPts.pts.length,
+        sameSize: scafPts.sameSize,
+        goldToSilver,
+        silverToBronze,
+        collapseUndo,
+        shareBtnText: shareRes.shareBtnText,
+        shareMethod: shareRes.shareMethod,
+        pngWidth,
+        pngHeight,
+        shareBrightPct: shareStats.brightPct,
+        shareChromaPct: shareStats.chromaPct
+      };
+    },
+    check: (_p, r) => Boolean(r && r.sameSize && r.scafCount === 4 && r.medal >= 1 && r.removed >= 4 && !r.fractured &&
+      r.helpText === '' &&
+      r.goldToSilver?.removed === 5 && r.goldToSilver?.continuumScore === 5 && r.goldToSilver?.medal === 2 && !r.goldToSilver?.actionHidden &&
+      /Silver/i.test(r.goldToSilver?.actionText || '') &&
+      r.silverToBronze?.removed === 4 && r.silverToBronze?.medal === 1 && !r.silverToBronze?.actionHidden &&
+      /Bronze/i.test(r.silverToBronze?.actionText || '') &&
+      r.collapseUndo && !r.collapseUndo.fractured && !r.collapseUndo.collapsed && r.collapseUndo.medal === 1 &&
+      r.collapseUndo.removed === 4 && !r.collapseUndo.actionHidden &&
+      r.pngWidth === 1200 && r.pngHeight === 675 &&
+      (r.shareChromaPct ?? 0) >= 1.0 && (r.shareBrightPct ?? 0) >= 2.0 &&
+      /^(Saved|Shared) ✓$/.test(r.shareBtnText || ''))
+  },
+  {
+    name: 'L15 Soft Wedge (FEM)',
+    path: '/?stack=1&level=wedge',
+    waitMs: 700,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      const init = await evalJs(`(() => {
+        const b = document.getElementById('board');
+        const br = b?.getBoundingClientRect();
+        const slab = puzzleSession?.world?.bodies?.find(x => x.tag === 'slab');
+        const c = slab ? puzzleSession.world.bodyCenter(slab) : null;
+        return {
+          sameSize: Boolean(b && typeof opticalLayer !== 'undefined' && opticalLayer.width === b.width && opticalLayer.height === b.height),
+          initScore: puzzleSession?.score ?? 99,
+          initMedal: stackRound?.medal ?? -1,
+          sx: c && br ? br.left + (offsetX + c.x * scaleX) / ratio : 0,
+          sy: c && br ? br.top + (offsetY + c.y * scale) / ratio : 0,
+          dx: c && br ? br.left + (offsetX + (c.x + 1.0) * scaleX) / ratio : 0
+        };
+      })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: init.sx, y: init.sy, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 40));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: init.dx, y: init.sy, button: 'left' }, sessionId);
+      await new Promise(r => setTimeout(r, 40));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: init.dx, y: init.sy, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 120));
+      const undoPt = await evalJs(`(() => {
+        const r = document.getElementById('undo-button').getBoundingClientRect();
+        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+      })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: undoPt.x, y: undoPt.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 40));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: undoPt.x, y: undoPt.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 80));
+      const afterUndo = await evalJs(`({
+        medal: stackRound?.medal ?? -1,
+        actionHidden: Boolean(document.getElementById('stack-action')?.hidden)
+      })`);
+      return { ...init, afterUndo };
+    },
+    check: (_p, r) => Boolean(r?.sameSize && r.initScore < 2.0 && r.initMedal === 0 &&
+      r.afterUndo?.medal === 0 && r.afterUndo?.actionHidden)
+  },
+  {
+    name: 'Waterfall (/?waterfall=1)',
+    path: '/?waterfall=1',
+    waitMs: 850,
+    minChromaPct: 0.5,
+    interact: async ({ evalJs }) => evalJs(`({
+      bootWaterfall: document.documentElement.classList.contains('boot-waterfall'),
+      disks: experiment?.disks?.length || 0,
+      scaleVal: typeof scale === 'number' ? scale : 0,
+      trayTopVal: typeof trayTop === 'number' ? trayTop : 99
+    })`),
+    check: (p, r) => Boolean(r?.bootWaterfall && !p.stackGame && r.disks > 100 && r.scaleVal > 50 && r.trayTopVal < 0)
+  },
+  {
+    name: 'Share URL (?level=roman#ghost)',
+    path: '/?level=roman#ghost=' + Buffer.from(JSON.stringify({
+      l: 'roman', v: 4, s: [[5.77, 2.6, 0.48], [4.5, 5.4, 0.42], [5.8, 4.9, 0.42]]
+    })).toString('base64url'),
+    waitMs: 750,
+    minChromaPct: 0.5,
+    interact: async ({ evalJs }) => evalJs(`(() => {
+      const b = document.getElementById('board');
+      const c2d = b.getContext('2d');
+      const rx = Math.round(offsetX + 5.77 * scaleX);
+      const ry = Math.round(offsetY + (2.6 + 0.48) * scale);
+      const ex = Math.round(offsetX + 2.0 * scaleX);
+      const ey = Math.round(offsetY + 2.0 * scale);
+      const ringPx = c2d.getImageData(rx, ry, 1, 1).data;
+      const bgPx = c2d.getImageData(ex, ey, 1, 1).data;
+      return {
+        puzzleId: currentPuzzle?.id || null,
+        hasContinuum: Boolean(typeof puzzleSession !== 'undefined' && puzzleSession?.engine === 'continuum'),
+        friendGhostLevel: friendGhost?.level || null,
+        friendGhostScore: friendGhost?.score ?? null,
+        helpText: document.getElementById('stack-help')?.textContent?.trim() || '',
+        ringAlpha: ringPx[3],
+        ringRed: ringPx[0],
+        ringBlue: ringPx[2],
+        bgAlpha: bgPx[3]
+      };
+    })()`),
+    check: (p, r) => Boolean(p.bootStack && p.stackGame && r?.hasContinuum &&
+      r?.puzzleId === 'roman' && r?.friendGhostLevel === 'roman' && r?.friendGhostScore === 4 &&
+      /Challenging a friend's/.test(r?.helpText || '') && r.ringAlpha > 30 && r.ringRed > r.ringBlue && r.bgAlpha === 0)
+  },
+  {
+    name: 'Vault #ghost= & Wordless L1-L16',
+    path: '/?stack=1&level=vault#ghost=' + Buffer.from(JSON.stringify({
+      l: 'vault', v: 1.4, s: [[3.5, 6.2, 0.72], [5.8, 5.1, 0.72], [8.1, 6.2, 0.72]]
+    })).toString('base64url'),
+    waitMs: 900,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      const ghostSurvived = await evalJs(`({
+        settledRound: Boolean(stackRound),
+        help: document.getElementById('stack-help')?.textContent?.trim() || ''
+      })`);
+      // Check all 16 campaign levels have empty idle #stack-help when no #ghost=
+      await evalJs(`friendGhost = null;`);
+      const nonEmptyLevels = [];
+      const levelIds = await evalJs(`forcePuzzles.levels.map(l => l.id)`);
+      for (const id of levelIds) {
+        await evalJs(`selectPuzzle(${JSON.stringify(id)})`);
+        for (let i = 0; i < 25; i++) {
+          const ready = await evalJs(`Boolean(puzzleSession && (puzzleSession.engine !== 'continuum' || puzzleSession.world))`);
+          if (ready) break;
+          await new Promise(r => setTimeout(r, 60));
+        }
+        await new Promise(r => setTimeout(r, 120));
+        const txt = await evalJs(`document.getElementById('stack-help')?.textContent?.trim() || ''`);
+        if (txt !== '') nonEmptyLevels.push({ id, txt });
+      }
+      // Verify tripod pinned-bolt transient help auto-clears after ~2.2s
+      await evalJs(`selectPuzzle('tripod')`);
+      await new Promise(r => setTimeout(r, 250));
+      const pinPt = await evalJs(`(() => {
+        const b = document.getElementById('board').getBoundingClientRect();
+        const pin = experiment.disks.find(d => d.pinned);
+        if (!pin) return null;
+        const p = pin.body.getPosition();
+        return { x: b.left + (offsetX + p.x * scaleX) / ratio, y: b.top + (offsetY + p.y * scale) / ratio };
+      })()`);
+      let pinShown = '', pinCleared = 'not-cleared';
+      if (pinPt) {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pinPt.x, y: pinPt.y, button: 'left', clickCount: 1 }, sessionId);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pinPt.x, y: pinPt.y, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 60));
+        pinShown = await evalJs(`document.getElementById('stack-help')?.textContent?.trim() || ''`);
+        await new Promise(r => setTimeout(r, 2400));
+        pinCleared = await evalJs(`document.getElementById('stack-help')?.textContent?.trim() || ''`);
+      }
+      return { ghostSurvived, nonEmptyLevels, pinShown, pinCleared };
+    },
+    check: (_p, r) => Boolean(r?.ghostSurvived?.settledRound &&
+      /Challenging a friend's \+1\.4 arch/.test(r.ghostSurvived.help) &&
+      Array.isArray(r.nonEmptyLevels) && r.nonEmptyLevels.length === 0 &&
+      /Fixed steel bolt/.test(r.pinShown) && r.pinCleared === '')
+  },
+  {
+    name: 'Narrow 390px .stack-action Wrap',
+    path: '/?stack=1&level=silo',
+    width: 390,
+    height: 844,
+    waitMs: 700,
+    minBrightPct: 0.5,
+    interact: async ({ evalJs }) => evalJs(`(() => {
+      // Simulate a worst-case 4-item medal plaque (Bronze · Top 10% + WR Ghost + Share + Next) at 390px
+      const act = document.getElementById('stack-action');
+      globalRecords.silo = { clears: 10, worldBest: 1, p90: 2, p50: 3, wrSilhouette: [[5, 5, 0.7]] };
+      stackRound = { ...(stackRound || {}), medal: 1, removed: 2 };
+      showStackAction('medal');
+      const r = act.getBoundingClientRect();
+      const btns = [...act.children].map(el => el.getBoundingClientRect());
+      const fitsWidth = act.scrollWidth <= act.clientWidth + 1 && r.left >= 0 && r.right <= window.innerWidth;
+      const childrenFit = btns.every(b => b.left >= r.left - 1 && b.right <= r.right + 1);
+      return { fitsWidth, childrenFit, childCount: btns.length };
+    })()`),
+    check: (_p, r) => Boolean(r?.fitsWidth && r.childrenFit && r.childCount >= 4)
+  },
+  {
+    name: 'PhotoelasticUI Dial (?material=1)',
+    path: '/?stack=1&level=blindspot&material=1',
+    waitMs: 800,
+    minChromaPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      for (let i = 0; i < 25; i++) {
+        const ready = await evalJs(`typeof PhotoelasticUI !== 'undefined' && Boolean(document.querySelector('#controls-menu .pm-sheet-surface'))`);
+        if (ready) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const before = await evalJs(`(() => {
+        const dial = document.getElementById('polarizer-dial');
+        if (!dial) return null;
+        const r = dial.getBoundingClientRect();
+        return {
+          position: getComputedStyle(dial).position,
+          inViewport: r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+          cx: r.left + r.width * 0.5,
+          cy: r.top + r.height * 0.5
+        };
+      })()`);
+      if (!before) return null;
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: before.cx, y: before.cy, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 90));
+      const hasFace = await evalJs(`Boolean(document.querySelector('#polarizer-dial .pm-stress-face'))`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: before.cx, y: before.cy, button: 'left', clickCount: 1 }, sessionId);
+      return { ...before, hasFace };
+    },
+    check: (p, r) => Boolean(p.bootStack && p.photoelasticResources >= 3 && r?.position === 'fixed' && r?.hasFace && r?.inViewport)
+  },
   { name: 'L16 Elastomer Cushion', path: '/?stack=1&level=cushion', waitMs: 650, minBrightPct: 0.5 },
   {
     name: 'PhotoelasticUI (?material=1)',
@@ -419,6 +1018,11 @@ const SCENARIOS = [
     waitMs: 800,
     minBrightPct: 0.5,
     interact: async ({ cdp, sessionId, evalJs }) => {
+      for (let i = 0; i < 25; i++) {
+        const ready = await evalJs(`typeof PhotoelasticUI !== 'undefined' && Boolean(document.querySelector('#controls-menu .pm-sheet-surface'))`);
+        if (ready) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
       // Open Controls popover and verify coupled sheet impulse + 3D FEM button press
       const btn = await evalJs(`(() => {
         const b = document.getElementById('menu-button').getBoundingClientRect();
@@ -432,7 +1036,7 @@ const SCENARIOS = [
       const sheetActive = await evalJs(`Boolean(document.querySelector('#controls-menu .pm-sheet-surface'))`);
       return { hasStress, sheetActive };
     },
-    check: (p, r) => p.bootStack && r?.hasStress && r?.sheetActive
+    check: (p, r) => p.bootStack && p.photoelasticResources >= 3 && r?.hasStress && r?.sheetActive
   },
   {
     name: 'PhotoelasticUI Standalone Demo',
@@ -478,11 +1082,16 @@ async function main() {
     console.log('\n=== Force Chains E2E Visual + CSP + Play-to-Medal Smoke ===');
     for (const r of results) {
       const icon = r.ok ? 'PASS' : 'FAIL';
-      const extra = r.customResult?.hud ? ` | silo=${r.customResult.banked ? 'MEDAL' : 'pulled'}` : '';
+      const extra = r.customResult?.hud ? ` | silo=${r.customResult.banked ? 'MEDAL' : 'pulled'}`
+        : r.customResult?.pngWidth ? ` | share=${r.customResult.pngWidth}x${r.customResult.pngHeight} chroma=${r.customResult.shareChromaPct}%`
+        : '';
       console.log(`[${icon}] ${r.name.padEnd(32)} ${String(r.ms).padStart(4)}ms | chroma=${String(r.chromaPct).padStart(5)}% | err=${r.errors.length} csp=${r.cspErrors.length}${extra}`);
       if (!r.ok) {
         failed++;
         for (const e of [...r.errors, ...r.cspErrors]) console.log('   -> ' + e);
+        if (!r.errors.length && !r.cspErrors.length && r.customResult) {
+          console.log('   -> customResult:', JSON.stringify(r.customResult));
+        }
       }
     }
     const totalMs = Math.round(performance.now() - tStart);

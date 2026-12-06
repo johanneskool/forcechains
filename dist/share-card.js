@@ -98,7 +98,7 @@
     return Promise.reject(new Error('Canvas PNG export is not supported in this environment.'));
   }
 
-  function drawViewport(ctx, boardCanvas, opticalCanvas) {
+  function drawViewport(ctx, boardCanvas, opticalCanvas, gpuScene = false) {
     const padX = 1;
     const padY = 1;
     const vpW = CARD_W - 2;
@@ -125,25 +125,38 @@
       const sw = boardCanvas.width || boardCanvas.naturalWidth;
       const sh = boardCanvas.height || boardCanvas.naturalHeight;
       destRect = computeContainRect(sw, sh, padX, padY, vpW, vpH);
+    }
+
+    const drawBoard = () => {
+      if (!hasBoard || !destRect) return;
       try {
         ctx.drawImage(boardCanvas, destRect.x, destRect.y, destRect.w, destRect.h);
       } catch {
         // Ignore tainted or unready canvas source.
       }
-    }
+    };
 
-    if (hasOptical) {
+    const drawOptical = (compositeOp) => {
+      if (!hasOptical) return;
       const ow = opticalCanvas.width || opticalCanvas.naturalWidth;
       const oh = opticalCanvas.height || opticalCanvas.naturalHeight;
       const optRect = destRect || computeContainRect(ow, oh, padX, padY, vpW, vpH);
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      ctx.globalCompositeOperation = compositeOp;
       try {
         ctx.drawImage(opticalCanvas, optRect.x, optRect.y, optRect.w, optRect.h);
       } catch {
         // Ignore unready optical canvas.
       }
       ctx.restore();
+    };
+
+    if (gpuScene) {
+      drawOptical('source-over');
+      drawBoard();
+    } else {
+      drawBoard();
+      drawOptical('screen');
     }
 
     // Subtle bottom optical-bench vignette transitioning into the engraved plaque.
@@ -313,6 +326,7 @@
   function renderShareCardBlob({
     boardCanvas,
     opticalCanvas,
+    gpuScene = false,
     title,
     medalName,
     medalKey,
@@ -338,7 +352,7 @@
     ctx.fillRect(0, 0, CARD_W, CARD_H);
 
     // Top 565px viewport.
-    drawViewport(ctx, boardCanvas, opticalCanvas);
+    drawViewport(ctx, boardCanvas, opticalCanvas, Boolean(gpuScene));
 
     // Bottom 110px anodized-steel plaque.
     drawPlaque(ctx, {

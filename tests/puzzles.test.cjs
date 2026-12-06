@@ -16,6 +16,8 @@ test('all 16 puzzle levels settle stably with valid arch structures and metadata
   assert.equal(levels.length, 16);
   for (const level of levels) {
     assert.ok(level.goal.bronze > 0 && level.goal.silver > 0 && level.goal.gold > 0, `${level.id}: missing medal tiers`);
+    if (level.engine === 'continuum') assert.equal(level.setup, undefined, `${level.id}: continuum level must not carry dead setup()`);
+    else assert.equal(typeof level.setup, 'function', `${level.id}: rigid level must define setup()`);
     if (level.goal.type === 'rescue') {
       assert.equal(scope.forcePuzzles.medalFor(level, 2), 3);
       assert.equal(scope.forcePuzzles.medalFor(level, 4), 2);

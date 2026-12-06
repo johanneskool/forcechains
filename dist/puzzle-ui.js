@@ -1,99 +1,4 @@
-/* Force Chains Puzzle UI: Goal HUD, Victory Action Bar, 4-Branch Puzzle Tree, Medal Banking & Stack Round. */
-function updateStackGoalUi() {
-  if (!stackGoalWrap || !stackGoalOutput) return;
-  if (!currentPuzzle) { stackGoalWrap.hidden = true; return; }
-  stackGoalWrap.hidden = false;
-  const g = currentPuzzle.goal;
-  const tier = stackRound?.medal ?? 0;
-  const next = puzzleCatalog?.nextMedalTarget(currentPuzzle, tier);
-  if (stackHandWrap) stackHandWrap.hidden = g.type !== 'height';
-  if (stackHeightWrap) {
-    const labelNode = stackHeightWrap.firstChild;
-    if (g.type === 'height') {
-      if (labelNode?.nodeType === 3) labelNode.textContent = 'Best ';
-    } else if (g.type === 'excavate') {
-      if (labelNode?.nodeType === 3) labelNode.textContent = 'Removed ';
-      stackHeight.value = String(stackRound?.removed ?? 0);
-    } else if (g.type === 'span') {
-      if (labelNode?.nodeType === 3) labelNode.textContent = 'Best ';
-      stackHeight.value = formatSpanHuman(currentPuzzle, puzzleRecords[currentPuzzle.id] || 0);
-    } else if (g.type === 'unclog') {
-      if (labelNode?.nodeType === 3) labelNode.textContent = 'Pulls ';
-      stackHeight.value = String(stackRound?.removed ?? 0);
-    } else {
-      if (labelNode?.nodeType === 3) labelNode.textContent = 'Moves ';
-      stackHeight.value = String(stackRound?.removed ?? 0);
-    }
-  }
-  if (g.type === 'height') {
-    if (next) {
-      if (stackGoalLabel) stackGoalLabel.textContent = next.name;
-      stackGoalOutput.value = `+${next.value.toFixed(1)}`;
-    } else {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
-      stackGoalOutput.value = 'Gold ✓';
-    }
-  } else if (g.type === 'excavate') {
-    if (next) {
-      if (stackGoalLabel) stackGoalLabel.textContent = next.name;
-      stackGoalOutput.value = `${stackRound?.removed ?? 0}/${next.value}`;
-    } else {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
-      stackGoalOutput.value = 'Gold ✓';
-    }
-  } else if (g.type === 'span') {
-    if (next) {
-      if (stackGoalLabel) stackGoalLabel.textContent = next.name;
-      stackGoalOutput.value = formatSpanHuman(currentPuzzle, next.value);
-    } else {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
-      stackGoalOutput.value = 'Gold ✓';
-    }
-  } else if (g.type === 'unclog') {
-    if (stackRound?.collapsed) {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Chute';
-      stackGoalOutput.value = 'Jammed';
-    } else if (stackRound?.medal) {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
-      stackGoalOutput.value = `${puzzleCatalog.MEDAL_NAMES[stackRound.medal]} ✓`;
-    } else {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Goal';
-      stackGoalOutput.value = `≤${g.gold} pull`;
-    }
-  } else {
-    if (stackRound?.collapsed) {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Target';
-      stackGoalOutput.value = 'Lost';
-    } else if (stackRound?.medal) {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Medal';
-      stackGoalOutput.value = `${puzzleCatalog.MEDAL_NAMES[stackRound.medal]} ✓`;
-    } else if (stackRound?.targetRescued) {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Target';
-      stackGoalOutput.value = 'Settling…';
-    } else {
-      if (stackGoalLabel) stackGoalLabel.textContent = 'Target';
-      const target = experiment?.disks?.find(d => d.isTarget && !d.hidden);
-      let crit = null;
-      if (target && typeof forceKeystone !== 'undefined') {
-        const ks = forceKeystone.computeKeystones(experiment);
-        crit = ks.criticality[target.slot] ?? null;
-      }
-      if (crit !== null) {
-        if (crit < .22) stackGoalOutput.value = 'Safe!';
-        else if (crit < .48) stackGoalOutput.value = 'Calming';
-        else stackGoalOutput.value = 'Heavy';
-      } else {
-        const curLoad = measureRescueTargetLoad();
-        const baseLoad = stackRound?.initialTargetLoad || 1;
-        if (curLoad === null) stackGoalOutput.value = 'Heavy';
-        else if (curLoad / baseLoad <= .45) stackGoalOutput.value = 'Safe!';
-        else if (curLoad / baseLoad <= .72) stackGoalOutput.value = 'Calming';
-        else stackGoalOutput.value = 'Heavy';
-      }
-    }
-  }
-}
-
+/* Force Chains Puzzle UI: Unified Rigid PuzzleSession, Victory Action Bar, 16-Level Catalog & Stack Round. */
 function nextRecommendedPuzzle() {
   if (!puzzleCatalog) return null;
   const order = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : puzzleCatalog.levels.map(l => l.id);
@@ -138,13 +43,13 @@ function showStackAction(kind) {
   };
   const next = nextRecommendedPuzzle();
   const hasNext = next && next.id !== currentPuzzle?.id;
-  const compact = innerWidth <= 500;
+  const compact = innerWidth <= 640;
   const nextLabel = hasNext ? (compact ? 'Next →' : `Next: ${next.title} →`) : '';
   if (kind === 'collapse') {
     stage.classList.add('is-collapsed');
     // Spatial consistency: Undo & Restart stay permanently in the lower-right dock and light up in place!
     // Only show a compact plaque if the player already banked a medal and can advance.
-    const banked = Math.max(stackRound?.medal || 0, currentPuzzle ? levelMedal(currentPuzzle.id) : 0);
+    const banked = Math.max(puzzleSession?.medal || stackRound?.medal || 0, currentPuzzle ? levelMedal(currentPuzzle.id) : 0);
     if (banked > 0 && hasNext) {
       stackAction.replaceChildren(makeMedalBadge(banked), makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
     } else {
@@ -153,16 +58,12 @@ function showStackAction(kind) {
     }
   } else if (kind === 'medal') {
     stage.classList.remove('is-collapsed');
-    const tier = stackRound?.medal || 1;
+    const tier = puzzleSession?.medal || stackRound?.medal || 1;
     const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
     const hasCommunity = Boolean(gr && gr.clears >= 5 && gr.worldBest !== undefined);
-    const scoreVal = currentPuzzle.engine === 'continuum' && Number.isFinite(stackRound.continuumScore)
-      ? stackRound.continuumScore
-      : currentPuzzle.goal.type === 'height'
-      ? Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter)
-      : currentPuzzle.goal.type === 'span'
-      ? (puzzleRecords[currentPuzzle.id] || 0)
-      : stackRound.removed;
+    const scoreVal = currentPuzzle.goal.type === 'span'
+      ? (puzzleSession?.bestScore || puzzleRecords[currentPuzzle.id] || 0)
+      : (puzzleSession?.bestScore ?? puzzleSession?.score ?? stackRound?.removed ?? 0);
     const lower = currentPuzzle.goal.type === 'rescue' || currentPuzzle.goal.type === 'unclog';
     const isFloat = currentPuzzle.goal.type === 'height' || currentPuzzle.goal.type === 'span';
     const beatWr = hasCommunity
@@ -189,13 +90,14 @@ function showStackAction(kind) {
       }));
     }
     const shareBtn = makeBtn('Share', 'action-secondary', async () => {
-      const shareText = buildShareArtifact(currentPuzzle, tier, scoreVal, stackRound.removed + stackRound.placed);
+      const moveCount = puzzleSession?.moveCount || 0;
+      const shareText = buildShareArtifact(currentPuzzle, tier, scoreVal, moveCount);
       const urlMatch = shareText.match(/https?:\/\/\S+/);
       const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)} discs`
         : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
         : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'pull' : 'pulls'}`
         : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
-        : `${Math.round(stackRound.removed + stackRound.placed)} moves`;
+        : `${Math.round(moveCount)} moves`;
       const estShare = hasCommunity && gr?.histogram ? estimatePercentileTop(gr.histogram, scoreVal, lower) : null;
       const shareRank = beatWr ? 'World Record'
         : (hasCommunity && estShare && estShare.pct <= 25) ? `Top ${estShare.pct}%`
@@ -205,9 +107,11 @@ function showStackAction(kind) {
       }
       if (typeof forceShareCard !== 'undefined') {
         try {
+          if (typeof prepareShareCanvases === 'function') prepareShareCanvases();
           const res = await forceShareCard.shareOrDownloadArch({
             boardCanvas: board,
-            opticalCanvas: opticalLayer,
+            opticalCanvas: opticalLayer.hidden ? null : opticalLayer,
+            gpuScene: Boolean(gpuScene),
             title: currentPuzzle.title,
             medalName: puzzleCatalog?.MEDAL_NAMES[tier] || 'Bronze',
             medalKey: puzzleCatalog?.MEDAL_KEYS[tier] || 'bronze',
@@ -226,7 +130,7 @@ function showStackAction(kind) {
         shareBtn.textContent = 'Copied ✓';
         setTimeout(() => { shareBtn.textContent = 'Share'; }, 1800);
       }).catch(() => {
-        stackHelp.textContent = 'Challenge link ready in address bar.';
+        showTransientHelp('Challenge link ready in address bar.');
       });
     });
     items.push(shareBtn);
@@ -320,7 +224,7 @@ function selectPuzzle(id) {
     telemetry?.track('level_switch', {
       level: currentPuzzle.id,
       attempt: puzzleAttemptCount.get(currentPuzzle.id) || 1,
-      moves: stackRound.removed + stackRound.placed,
+      moves: puzzleSession?.moveCount || (stackRound.removed + stackRound.placed),
       durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0
     });
   }
@@ -340,15 +244,6 @@ function selectPuzzle(id) {
   reset();
 }
 
-function flashStackStats(tier = 0) {
-  if (!stackStats) return;
-  stackStats.classList.remove('celebrate', 'cleared', 'medal-1', 'medal-2', 'medal-3');
-  const cls = tier >= 1 ? `medal-${tier}` : 'celebrate';
-  stackStats.classList.add(cls);
-  clearTimeout(stackCelebrateTimer);
-  stackCelebrateTimer = setTimeout(() => stackStats.classList.remove('celebrate', 'cleared', 'medal-1', 'medal-2', 'medal-3'), 1200);
-}
-
 function finishStackPlacement(accepted) {
   stackPlacing = false;
   const undoPushed = stackUndoPushedForPlace;
@@ -366,15 +261,14 @@ function finishStackPlacement(accepted) {
       moves: (stackRound?.removed || 0) + (stackRound?.placed || 0)
     });
     stackScorePending = true;
-    syncHandUi();
-    stackHelp.textContent = 'Settling…';
+    setStackHelp('');
     audio?.clink(.26);
   } else {
     if (undoPushed) {
       stackUndoHistory.pop();
       experiment.popStackUndo?.();
     }
-    stackHelp.textContent = 'Drag or tap open space above the pile.';
+    showTransientHelp('Drag or tap open space above the pile.');
   }
   syncUndoButton();
   requestFrame();
@@ -404,15 +298,9 @@ function awardPuzzleMedal(tier) {
     silhouette: captureArchSilhouette()
   });
   renderLevelsTree();
-  updateStackGoalUi();
   audio?.chime?.(isWr ? 4 : tier);
   vibrate(tier >= 3 ? 18 : 12);
-  flashStackStats(tier);
-  const name = puzzleCatalog.MEDAL_NAMES[tier];
-  const next = puzzleCatalog.nextMedalTarget(currentPuzzle, tier);
-  stackHelp.textContent = next && currentPuzzle.goal.type !== 'rescue'
-    ? `${name} medal banked! Keep going for ${next.name}, or advance.`
-    : `${name} medal banked — ${currentPuzzle.title} mastered!`;
+  setStackHelp('');
   showStackAction('medal');
   requestFrame();
 }
@@ -439,15 +327,12 @@ function updateStackRound() {
       initialTargetLoad: measureRescueTargetLoad() || 100,
       removed: 0, placed: 0, targetRescued: false, collapsed: false, cleared: false, medal: 0
     };
-    stackHelp.textContent = idlePromptFor(currentPuzzle);
-    updateStackRecordUi();
-    updateStackGoalUi();
+    setStackHelp(friendChallengeText());
     renderLevelsTree();
     requestFrame();
     return;
   }
   if (stackPlacing || stackRestoring) return;
-  if (currentPuzzle?.goal.type === 'rescue' && !stackRound.medal) updateStackGoalUi();
   const isExcavate = currentPuzzle?.goal.type === 'excavate';
   const isUnclog = currentPuzzle?.goal.type === 'unclog';
   const removedByPlayer = (isExcavate || isUnclog) ? stackRound.removed : (stackHand.length + (stackRound.discarded || 0));
@@ -459,14 +344,11 @@ function updateStackRound() {
       if (tier > 0) awardPuzzleMedal(tier);
       return;
     }
-    if (stackRound.removed > 0 && dropped < minDrops && !stackRound.cleared) {
-      stackHelp.textContent = `Flushed ${dropped} of ${minDrops} discs — pull another load-bearing keystone!`;
-    }
     if (!simulationMoving() && stackRound.removed >= currentPuzzle.goal.bronze && dropped < minDrops && !stackRound.cleared) {
       stackRound.collapsed = true;
       audio?.collapse?.();
       if (stackLastRemoved) stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
-      stackHelp.textContent = '';
+      setStackHelp('');
       showStackAction('collapse');
       requestFrame();
     }
@@ -494,7 +376,6 @@ function updateStackRound() {
   }
   if (dropped >= maxAllowedDrop || bridgeLostReason) {
     stackRound.collapsed = true;
-    updateStackGoalUi();
     audio?.collapse?.();
     vibrate(24);
     const recentPlace = stackLastPlaced && (!stackLastRemoved || stackLastPlaced.time >= stackLastRemoved.time)
@@ -506,7 +387,7 @@ function updateStackRound() {
     } else if (stackLastRemoved) {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
     }
-    stackHelp.textContent = '';
+    setStackHelp('');
     showStackAction('collapse');
     const collapseReason = bridgeLostReason ? 'bridge_lost'
       : recentPlace ? 'impact'
@@ -536,7 +417,6 @@ function updateStackRound() {
       if (isNewRec) {
         puzzleRecords[id] = stackRound.removed;
         savePuzzleProgress();
-        updateStackRecordUi();
       }
       const tier = puzzleCatalog.medalFor(currentPuzzle, stackRound.removed);
       if (tier > stackRound.medal) {
@@ -551,11 +431,7 @@ function updateStackRound() {
           durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
           silhouette: captureArchSilhouette()
         });
-        stackHelp.textContent = isWr
-          ? `★ New World Record! ${stackRound.removed} carved with zero drops!`
-          : `New record! ${stackRound.removed} carved with zero drops.`;
         audio?.chime?.(isWr ? 4 : 3);
-        flashStackStats(3);
         requestFrame();
       }
     } else if (g.type === 'rescue' && stackRound.targetRescued && !stackRound.medal) {
@@ -569,13 +445,11 @@ function updateStackRound() {
     const delta = (stackRound.start - top) / stackRound.diameter;
     if (top < stackRound.best - .02 && (!currentPuzzle || currentPuzzle.goal.type === 'height')) {
       stackRound.best = top;
-      stackHeight.value = `+${delta.toFixed(1)} discs`;
       const id = currentPuzzle?.id || 'vault';
       const isRecord = delta > currentPuzzleRecord() + .05;
       if (isRecord) {
         puzzleRecords[id] = Number(delta.toFixed(2));
         savePuzzleProgress();
-        updateStackRecordUi();
       }
       const tier = currentPuzzle?.goal.type === 'height' ? puzzleCatalog.medalFor(currentPuzzle, delta) : 0;
       if (tier > stackRound.medal) {
@@ -592,31 +466,20 @@ function updateStackRound() {
             silhouette: captureArchSilhouette()
           });
         }
-        stackHelp.textContent = isWr
-          ? `★ New World Record! +${delta.toFixed(1)} discs`
-          : isRecord ? `New record! +${delta.toFixed(1)} discs` : `New best! +${delta.toFixed(1)} discs`;
+        setStackHelp('');
         audio?.chime?.(isWr ? 4 : isRecord ? 3 : 1);
-        flashStackStats(0);
         requestFrame();
       }
     } else if (wasPending) {
-      if (stackRound.medal && currentPuzzle) {
-        const name = puzzleCatalog.MEDAL_NAMES[stackRound.medal];
-        const next = puzzleCatalog.nextMedalTarget(currentPuzzle, stackRound.medal);
-        stackHelp.textContent = next && currentPuzzle.goal.type !== 'rescue'
-          ? `${name} banked — aim for ${next.name} (+${next.value.toFixed(1)}).`
-          : `${name} medal banked — ${currentPuzzle.title} mastered!`;
-      } else {
-        stackHelp.textContent = idlePromptFor(currentPuzzle);
-      }
+      setStackHelp(friendChallengeText());
     }
   }
 }
 
-function placeStackDisc(point) {
+function placeStackDisc(point, alreadyLifted = false) {
   if (!canPlaceInPuzzle() || !stackHand.length || stackPlacing) return;
   if (stackAction && !stackAction.hidden) showStackAction(null);
-  stackUndoPushedForPlace = !gesture?.lifted;
+  stackUndoPushedForPlace = !alreadyLifted;
   if (stackUndoPushedForPlace) pushStackUndo();
   const item = stackHand[0];
   stackPlacing = true;
@@ -629,4 +492,412 @@ function placeStackDisc(point) {
     finishStackPlacement(Boolean(disk));
     if (disk) { quietTicks = 0; framesLeft = 420; }
   }
+}
+
+function createRigidPuzzleSession(level, host = {}) {
+  let localRound = null;
+  const localHand = [];
+  const localUndo = [];
+  let localSelected = null;
+  let activeGesture = null;
+  let currentSpeed = 1;
+  let accumulator = 0;
+  let disposed = false;
+
+  const getExp = () => host.getExperiment ? host.getExperiment() : host.experiment;
+  const getRound = () => host.getRound ? host.getRound() : localRound;
+  const getHand = () => host.getHand ? host.getHand() : localHand;
+  const getUndoHist = () => host.getUndoHistory ? host.getUndoHistory() : localUndo;
+  const getModel = () => host.model || (typeof forceModel !== 'undefined' ? forceModel : null);
+  const getCatalog = () => host.catalog || (typeof forcePuzzles !== 'undefined' ? forcePuzzles : null);
+  const isMoving = () => host.isMoving ? host.isMoving() : Boolean(getExp()?.isMoving?.());
+  const canPlace = () => {
+    if (host.canPlace) return host.canPlace();
+    if (!level) return true;
+    if (level.goal.type === 'excavate' || level.goal.type === 'unclog') return false;
+    if (level.goal.type === 'rescue' && getRound()?.targetRescued) return false;
+    return true;
+  };
+
+  function pickDisk(e, point, slop = 0) {
+    if (!e?.disks?.length) return null;
+    let best = null, nearest = Infinity;
+    for (const d of e.disks) {
+      if (d.hidden) continue;
+      const pos = d.body.getPosition();
+      const distSq = (pos.x - point.x) ** 2 + (pos.y - point.y) ** 2;
+      if (distSq <= (d.radius + slop) ** 2 && distSq < nearest) {
+        nearest = distSq;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  function inDropZone(pt, r, right, top, ch) {
+    return pt.x >= ch.left - r && pt.x <= right + r && pt.y >= top - r * .45 && pt.y <= ch.floor;
+  }
+
+  function syncStandaloneRound(e) {
+    const m = getModel();
+    const chFloor = m?.chamber?.floor ?? 7.75;
+    let top = chFloor, count = 0, diamSum = 0;
+    for (const d of e.disks) {
+      if (d.hidden || d.pinned) continue;
+      top = Math.min(top, d.body.getPosition().y - d.radius);
+      diamSum += d.radius * 2;
+      count++;
+    }
+    if (!localRound) {
+      if (!count) return;
+      localRound = {
+        start: top, best: top, diameter: level?.layout?.scoreDiameter ?? (diamSum / count),
+        initial: count, removed: 0, placed: 0, targetRescued: false,
+        collapsed: false, cleared: false, medal: 0
+      };
+      return;
+    }
+    if (localRound.collapsed || !level) return;
+    const isExc = level.goal.type === 'excavate';
+    const isUnc = level.goal.type === 'unclog';
+    const removedByPlayer = (isExc || isUnc) ? localRound.removed : localHand.length;
+    const dropped = localRound.initial - (count + removedByPlayer);
+    const maxDrop = isExc ? 1 : Math.max(3, Math.ceil(localRound.initial * .05));
+    if (!isUnc && dropped >= maxDrop) { localRound.collapsed = true; return; }
+    if (!e.isMoving?.()) {
+      const cat = getCatalog();
+      if (isExc && localRound.removed > 0) {
+        const tier = cat?.medalFor(level, localRound.removed) || 0;
+        if (tier > localRound.medal) { localRound.medal = tier; localRound.cleared = true; }
+      } else if (level.goal.type === 'height' && top < localRound.best - .02) {
+        localRound.best = top;
+        const delta = (localRound.start - top) / localRound.diameter;
+        const tier = cat?.medalFor(level, delta) || 0;
+        if (tier > localRound.medal) { localRound.medal = tier; localRound.cleared = true; }
+      }
+    }
+  }
+
+  function standaloneRemove(disks) {
+    const e = getExp();
+    const list = disks.filter(d => d && !d.pinned && !d.hidden);
+    if (!e || !list.length) return;
+    e.pushStackUndo?.();
+    localUndo.push({
+      hand: localHand.map(h => ({ ...h })),
+      round: localRound ? { ...localRound } : null
+    });
+    const keepInHand = !level || level.goal.type === 'height' || level.goal.type === 'rescue';
+    for (const d of list) {
+      d.hidden = true;
+      if (keepInHand) localHand.push({ radius: d.radius, density: d.density || 1, heavy: Boolean(d.heavy), soft: Boolean(d.soft) });
+      if (localRound) {
+        localRound.removed++;
+        if (d.isTarget) localRound.targetRescued = true;
+      }
+    }
+    e.removeMany?.(list);
+  }
+
+  function standalonePlace(pt, alreadyLifted = false) {
+    const e = getExp();
+    if (!e || !canPlace() || !localHand.length) return;
+    const item = localHand[0];
+    if (!alreadyLifted) {
+      e.pushStackUndo?.();
+      localUndo.push({
+        hand: localHand.map(h => ({ ...h })),
+        round: localRound ? { ...localRound } : null
+      });
+    }
+    const disk = e.placeOnStack?.(pt.x, pt.y, item.radius, item.density);
+    if (disk) {
+      localHand.shift();
+      if (localRound) localRound.placed++;
+    } else if (!alreadyLifted) {
+      localUndo.pop();
+      e.popStackUndo?.();
+    }
+  }
+
+  const removeFn = (disks, lift = 0) => host.removeDiscs ? host.removeDiscs(disks, lift) : standaloneRemove(disks);
+  const placeFn = (pt, alreadyLifted = false) => host.placeDisc ? host.placeDisc(pt, alreadyLifted) : standalonePlace(pt, alreadyLifted);
+
+  function step(dt, speed) {
+    if (disposed) return false;
+    const e = getExp();
+    if (!e) return false;
+    if (host.stepPhysics) return host.stepPhysics(dt, speed ?? currentSpeed);
+    const mult = Math.max(0.25, Math.min(2, Number(speed) || currentSpeed || 1));
+    if (dt === undefined) {
+      e.step?.(0, true);
+      syncStandaloneRound(e);
+      return Boolean(e.isMoving?.());
+    }
+    const stepDt = e.timeStep || 1 / 120;
+    accumulator = Math.min(8 * stepDt, accumulator + Math.min(0.1, Math.max(0, dt)) * mult);
+    let ran = 0;
+    while (accumulator >= stepDt && ran < 8) {
+      e.step?.(0, accumulator - stepDt < stepDt || ran === 7);
+      accumulator -= stepDt;
+      ran++;
+    }
+    syncStandaloneRound(e);
+    return Boolean(e.isMoving?.());
+  }
+
+  function setSpeed(speed) {
+    currentSpeed = Math.max(0.25, Math.min(2, Number(speed) || 1));
+    getExp()?.setRate?.(currentSpeed);
+  }
+
+  function isSettled() {
+    if (host.isSettled) return host.isSettled();
+    return !isMoving() && !activeGesture && !host.isPlacing?.();
+  }
+
+  function canUndo() {
+    return getUndoHist().length > 0 && !host.isPlacing?.();
+  }
+
+  function undo() {
+    if (host.isPlacing?.()) return false;
+    if (host.undo) return host.undo();
+    const e = getExp();
+    if (!localUndo.length || !e) return false;
+    const snap = localUndo.pop();
+    e.undoStack?.();
+    localHand.length = 0;
+    for (const h of snap.hand) localHand.push(h);
+    if (snap.round) localRound = { ...snap.round };
+    return true;
+  }
+
+  function pointerDown(point, evt = {}) {
+    const round = getRound();
+    const e = getExp();
+    if (!round || round.collapsed || !e || host.isPlacing?.()) return false;
+    const pointerType = evt.pointerType || 'mouse';
+    const hand = getHand();
+    const rackIdx = canPlace() && hand.length && host.pickRackSlot ? host.pickRackSlot(point) : -1;
+    if (rackIdx >= 0 && rackIdx < hand.length) {
+      if (rackIdx > 0) {
+        const [chosen] = hand.splice(rackIdx, 1);
+        hand.unshift(chosen);
+      }
+      host.setHover?.(point, null);
+      activeGesture = {
+        x: evt.clientX ?? 0, y: evt.clientY ?? 0, slop: 8, moved: false,
+        startDisk: null, lifted: true, aiming: true, fromRack: true, pointerType
+      };
+      host.onRackDrag?.(point, hand[0]);
+      return true;
+    }
+    const slop = (pointerType === 'touch' ? 8 : 0) * (host.pixelScale?.() ?? 1);
+    const startDisk = pickDisk(e, point, slop);
+    if (startDisk && level?.goal.type === 'excavate' && isMoving()) {
+      host.onTransientHelp?.('Let the arch settle before the next pull…');
+      host.onDetent?.(60);
+      return false;
+    }
+    if (startDisk && !startDisk.pinned && (!level || level.goal.type === 'height') && hand.length >= 3) {
+      host.onTransientHelp?.('Tray full (3/3) — place a disc before taking another.');
+      host.onDetent?.(70);
+      host.vibrate?.(6);
+      return false;
+    }
+    if (startDisk?.pinned) {
+      host.onPinnedTap?.(startDisk);
+      return false;
+    }
+    const aiming = !startDisk && canPlace() && hand.length > 0;
+    if ((startDisk && !startDisk.pinned) || aiming) host.clearAction?.();
+    host.setHover?.(point, startDisk);
+    activeGesture = {
+      x: evt.clientX ?? 0, y: evt.clientY ?? 0, slop: startDisk ? 12 : 8,
+      moved: false, startPoint: point, startDisk, lifted: false, aiming, pointerType
+    };
+    host.updateCursor?.(startDisk, activeGesture);
+    return true;
+  }
+
+  function pointerMove(point, evt = {}) {
+    if (activeGesture) {
+      if (evt.clientX !== undefined && evt.clientY !== undefined) {
+        activeGesture.moved ||= Math.hypot(evt.clientY - activeGesture.y, evt.clientX - activeGesture.x) > activeGesture.slop;
+      }
+      const hoverPt = (activeGesture.aiming && host.boardPoint && evt.clientX !== undefined) ? host.boardPoint(evt, 48) : point;
+      if (canPlace() && activeGesture.startDisk && !activeGesture.lifted && activeGesture.moved && !activeGesture.startDisk.hidden && !activeGesture.startDisk.pinned) {
+        removeFn([activeGesture.startDisk]);
+        const hand = getHand();
+        if (hand.length > 1) hand.unshift(hand.pop());
+        activeGesture.lifted = true;
+        activeGesture.aiming = true;
+        host.setHover?.(hoverPt, null);
+      } else {
+        host.setHover?.(hoverPt, activeGesture.aiming ? null : activeGesture.startDisk);
+      }
+      host.updateCursor?.(activeGesture.aiming ? null : activeGesture.startDisk, activeGesture);
+      return true;
+    }
+    const round = getRound();
+    const e = getExp();
+    if (!round || round.collapsed || !e || host.isPlacing?.() || evt.pointerType === 'touch') return false;
+    const over = pickDisk(e, point, 0);
+    host.setHover?.(point, over && !over.pinned ? over : null);
+    host.updateCursor?.(over, null);
+    return true;
+  }
+
+  function pointerUp(point, evt = {}) {
+    if (!activeGesture) return false;
+    const g = activeGesture;
+    activeGesture = null;
+    const round = getRound();
+    const e = getExp();
+    const m = getModel();
+    if (round && !round.collapsed && e && m) {
+      const pt = ((g.lifted || g.aiming) && host.boardPoint && evt.clientX !== undefined) ? host.boardPoint(evt, 48) : point;
+      const right = host.innerRight ? host.innerRight() : (e.piston.getPosition().x - m.pistonHalfWidth);
+      const top = host.trayTop ? host.trayTop() : (level?.layout?.top ?? -2.2);
+      const hand = getHand();
+      if (g.lifted && canPlace() && hand.length) {
+        const r = hand[0].radius;
+        const clampedX = Math.max(m.chamber.left + r + .01, Math.min(right - r - .01, pt.x));
+        if (inDropZone(pt, r, right, top, m.chamber) &&
+            m.stackPlacementY(e.disks, clampedX, pt.y, r, right, top) !== null) {
+          placeFn({ x: clampedX, y: pt.y }, true);
+        }
+      } else if (g.aiming && canPlace() && hand.length) {
+        const r = hand[0].radius;
+        const clampedX = Math.max(m.chamber.left + r + .01, Math.min(right - r - .01, pt.x));
+        if (inDropZone(pt, r, right, top, m.chamber)) placeFn({ x: clampedX, y: pt.y }, false);
+      } else if (!g.moved) {
+        const slop = (g.pointerType === 'touch' ? 8 : 0) * (host.pixelScale?.() ?? 1);
+        const disk = pickDisk(e, pt, slop);
+        if (disk && !disk.pinned) removeFn([disk]);
+        else if (!disk && canPlace() && hand.length) {
+          const r = hand[0].radius;
+          const clampedX = Math.max(m.chamber.left + r + .01, Math.min(right - r - .01, pt.x));
+          if (inDropZone(pt, r, right, top, m.chamber)) placeFn({ x: clampedX, y: pt.y }, false);
+        }
+      }
+      if (g.pointerType === 'touch') host.setHover?.(null, null);
+    }
+    host.updateCursor?.(null, null);
+    return true;
+  }
+
+  function pointerLeave() {
+    activeGesture = null;
+    host.setHover?.(null, null);
+    host.updateCursor?.(null, null);
+  }
+
+  function keyDown(evt) {
+    const round = getRound();
+    const e = getExp();
+    if (!round || round.collapsed || !e || activeGesture || host.isPlacing?.()) return false;
+    const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direction = dirs[evt?.key];
+    if (!direction && !['Enter', ' ', 'Escape'].includes(evt?.key)) return false;
+    const curSel = host.getSelected ? host.getSelected() : localSelected;
+    const setSel = d => { if (host.setSelected) host.setSelected(d); else localSelected = d; };
+    if (evt.key === 'Escape') {
+      setSel(null);
+      host.clearSelection?.();
+      return true;
+    }
+    if (!curSel) {
+      setSel(e.disks.find(disk => !disk.hidden && disk.id === 33) || e.disks.find(disk => !disk.hidden) || null);
+      return true;
+    }
+    if (!direction && !evt.repeat) {
+      if (evt.shiftKey) {
+        const top = host.trayTop ? host.trayTop() : (level?.layout?.top ?? -2.2);
+        placeFn({ x: curSel.body.getPosition().x, y: top }, false);
+      } else {
+        removeFn([curSel]);
+      }
+      return true;
+    }
+    if (direction) {
+      const origin = curSel.body.getPosition();
+      const [dx, dy] = direction;
+      let nearest = Infinity, choice = curSel;
+      for (const disk of e.disks) {
+        if (disk.hidden) continue;
+        const pos = disk.body.getPosition();
+        const along = (pos.x - origin.x) * dx + (pos.y - origin.y) * dy;
+        const across = Math.abs((pos.x - origin.x) * dy - (pos.y - origin.y) * dx);
+        if (along < Math.max(.04, curSel.radius * .3)) continue;
+        const distance = along + across * 2;
+        if (distance < nearest) { nearest = distance; choice = disk; }
+      }
+      setSel(choice);
+      return true;
+    }
+    return false;
+  }
+
+  function captureSilhouette() {
+    const e = getExp();
+    if (!e?.disks?.length) return null;
+    const out = [];
+    for (const d of e.disks) {
+      if (d.hidden) continue;
+      const p = d.body.getPosition();
+      out.push([Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(d.radius * 100) / 100]);
+    }
+    return out.length >= 3 && out.length <= 48 ? out : null;
+  }
+
+  function scoreValue() {
+    const round = getRound();
+    if (!round) return 0;
+    if (!level || level.goal.type === 'height') {
+      const e = getExp();
+      const chFloor = getModel()?.chamber?.floor ?? 7.75;
+      let top = chFloor;
+      if (e?.disks?.length) {
+        for (const d of e.disks) if (!d.hidden && !d.pinned) top = Math.min(top, d.body.getPosition().y - d.radius);
+      }
+      return Math.max(0, (round.start - top) / round.diameter);
+    }
+    return round.removed;
+  }
+
+  function bestScoreValue() {
+    const round = getRound();
+    if (!round) return 0;
+    if (!level || level.goal.type === 'height') return Math.max(0, (round.start - round.best) / round.diameter);
+    return round.removed;
+  }
+
+  return {
+    engine: 'rigid',
+    level,
+    step,
+    setSpeed,
+    isSettled,
+    undo,
+    canUndo,
+    pointerDown,
+    pointerMove,
+    pointerUp,
+    pointerLeave,
+    keyDown,
+    renderGpu: (now, force) => host.renderGpu ? host.renderGpu(now, force) : false,
+    renderOverlay: (now, holdProgress) => { host.renderOverlay?.(now, holdProgress); },
+    captureSilhouette,
+    dispose: () => { disposed = true; activeGesture = null; localSelected = null; },
+    get undoCount() { return getUndoHist().length; },
+    get score() { return scoreValue(); },
+    get bestScore() { return bestScoreValue(); },
+    get moveCount() { const r = getRound(); return r ? (r.removed + r.placed) : 0; },
+    get removed() { return getRound()?.removed || 0; },
+    get medal() { return getRound()?.medal || 0; },
+    get cleared() { return Boolean(getRound()?.cleared); },
+    get collapsed() { return Boolean(getRound()?.collapsed); }
+  };
 }

@@ -53,7 +53,8 @@
 
   function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
-    const puzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
+    const rawPuzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
+    const puzzle = rawPuzzle && rawPuzzle.engine !== 'continuum' ? rawPuzzle : null;
     if (puzzle) {
       trayTop = puzzle.layout.top;
       bulkRight = puzzle.layout.right;
@@ -139,7 +140,7 @@
       else solver.releaseFloor(center - span * opening / 2, center + span * opening / 2);
     }
 
-    if (puzzle) {
+    if (puzzle && puzzle.engine !== 'continuum' && typeof puzzle.setup === 'function') {
       solver.setPressure(0);
     } else if (archSeed) {
       let top = chamber.floor;
@@ -284,7 +285,7 @@
       }
     }
 
-    if (puzzle) {
+    if (puzzle && puzzle.engine !== 'continuum' && typeof puzzle.setup === 'function') {
       const api = {
         add,
         step(ticks) { for (let n = 0; n < ticks; n++) step(0, false); },

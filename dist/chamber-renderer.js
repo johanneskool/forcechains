@@ -485,12 +485,12 @@ function drawChamber(now) {
     ctx.moveTo(bxR - arm, byB); ctx.lineTo(bxR, byB); ctx.lineTo(bxR, byB - arm);
     ctx.stroke();
 
-    // 5. Minimal held-disc staging slot: hidden at t=0 when empty, revealed only when a disc is in hand!
+    // 5. Minimal held-disc staging slot: hidden at t=0 when empty, revealed with 3-socket capacity frame once a disc is in hand!
     stackRackSlots.length = 0;
     const availRight = worldRight - (rightWall + jawW);
     if (canPlaceInPuzzle() && stackHand.length > 0) {
       const mobileRack = availRight <= 1.85;
-      const slotCount = Math.min(MAX_STACK_HAND, stackHand.length);
+      const slotCount = MAX_STACK_HAND;
       const socketR = mobileRack ? .44 : .58;
       const slotPitch = mobileRack ? 1.12 : 1.44;
       const rackW = mobileRack ? slotPitch * slotCount + .38 : 1.42;
@@ -514,20 +514,21 @@ function drawChamber(now) {
         const cx = mobileRack ? rackX + .19 + slotPitch * (s + .5) : rackX + rackW * .5;
         const cy = mobileRack ? rackY + rackH * .5 : rackY + .19 + slotPitch * (s + .5);
         const item = stackHand[s];
-        if (!item) continue;
-        stackRackSlots.push({ index: s, cx, cy, r: socketR });
         const sg = ctx.createRadialGradient(cx, cy, .05, cx, cy, socketR);
-        sg.addColorStop(0, s === 0 ? 'rgba(130, 198, 174, 0.24)' : 'rgba(92, 130, 118, 0.14)');
+        sg.addColorStop(0, item ? (s === 0 ? 'rgba(130, 198, 174, 0.24)' : 'rgba(92, 130, 118, 0.14)') : 'rgba(20, 28, 24, 0.35)');
         sg.addColorStop(1, 'rgba(10, 14, 12, 0.88)');
         ctx.fillStyle = sg;
         ctx.beginPath();
         ctx.arc(cx, cy, socketR, 0, Math.PI * 2);
         ctx.fill();
         ctx.save();
-        ctx.strokeStyle = s === 0 ? 'rgba(232, 192, 110, 0.88)' : 'rgba(218, 184, 108, 0.44)';
+        ctx.strokeStyle = !item ? 'rgba(146, 158, 146, 0.32)'
+          : s === 0 ? 'rgba(232, 192, 110, 0.88)' : 'rgba(218, 184, 108, 0.44)';
         ctx.lineWidth = Math.max(.024, 1.3 * css);
         ctx.stroke();
         ctx.restore();
+        if (!item) continue;
+        stackRackSlots.push({ index: s, cx, cy, r: socketR });
         const sr = Math.min(socketR * .86, item.radius * (mobileRack ? .56 : .68));
         const dg = ctx.createRadialGradient(cx - sr * .32, cy - sr * .32, sr * .08, cx, cy, sr);
         if (item.heavy) {
@@ -553,11 +554,57 @@ function drawChamber(now) {
       }
     }
 
-    // 6. Diegetic recessed calibration pips on the right jaw for Excavate & Rescue.
-    if (stackRound && currentPuzzle && (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'rescue')) {
+    // 5b. Chute Flush Gauge inside open chute for Unclog (The Jammed Silo)
+    if (stackRound && currentPuzzle?.goal.type === 'unclog' && archGate && !archGate2) {
+      const minDrops = currentPuzzle.goal.minDrops || 8;
+      let dynCount = 0;
+      for (const d of experiment.disks) if (!d.hidden && !d.pinned) dynCount++;
+      const dropped = Math.max(0, stackRound.initial - (dynCount + stackRound.removed));
+      const gMid = (archGate[0] + archGate[1]) * .5;
+      const gateSpan = Math.max(1, archGate[1] - archGate[0]);
+      // Downward flow chevron below chute opening
+      ctx.save();
+      ctx.strokeStyle = dropped >= minDrops ? 'rgba(125, 229, 166, 0.85)' : 'rgba(182, 214, 196, 0.48)';
+      ctx.lineWidth = Math.max(.028, 1.5 * css);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(gMid - .22, chamber.floor + .18);
+      ctx.lineTo(gMid, chamber.floor + .34);
+      ctx.lineTo(gMid + .22, chamber.floor + .18);
+      ctx.stroke();
+      const pitch = Math.min(.36, (gateSpan - .4) / minDrops);
+      const sockR = Math.min(.115, pitch * .34);
+      const startX = gMid - ((minDrops - 1) * pitch) * .5;
+      const gaugeY = chamber.floor + .60;
+      for (let i = 0; i < minDrops; i++) {
+        const sx = startX + i * pitch;
+        const lit = i < dropped;
+        ctx.beginPath();
+        ctx.arc(sx, gaugeY, sockR, 0, Math.PI * 2);
+        if (lit) {
+          ctx.fillStyle = '#7de5a6';
+          ctx.shadowColor = '#7de5a6';
+          ctx.shadowBlur = 7 * ratio;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        } else {
+          ctx.fillStyle = '#121714';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(146, 168, 154, 0.45)';
+          ctx.lineWidth = Math.max(.018, 1 * css);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 6. Diegetic recessed calibration pips on the right jaw for Excavate, Rescue & Unclog.
+    if (stackRound && currentPuzzle && (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'rescue' || currentPuzzle.goal.type === 'unclog')) {
       const g = currentPuzzle.goal;
       const isExc = g.type === 'excavate';
-      const totalPips = isExc ? g.gold : g.silver;
+      const isUnc = g.type === 'unclog';
+      const totalPips = isExc ? g.gold : isUnc ? g.bronze : g.silver;
       const pipR = Math.min(.14, jawW * .34);
       const pitch = Math.min(.52, (chamber.floor - jawTop - 1.4) / Math.max(4, totalPips + 1));
       const baseY = chamber.floor - .85;
@@ -567,7 +614,7 @@ function drawChamber(now) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillStyle = 'rgba(176, 196, 184, 0.68)';
-      ctx.fillText(isExc ? 'GOAL' : 'MOVES', px, baseY - (totalPips - 1) * pitch - pipR - .16);
+      ctx.fillText(isExc ? 'GOAL' : isUnc ? 'PULLS' : 'MOVES', px, baseY - (totalPips - 1) * pitch - pipR - .16);
       ctx.restore();
       for (let i = 0; i < totalPips; i++) {
         const py = baseY - i * pitch;
@@ -577,6 +624,10 @@ function drawChamber(now) {
           const n = i + 1;
           lit = stackRound.removed >= n;
           tierColor = n > g.silver ? '#ffd264' : n > g.bronze ? '#d4dfe6' : '#d98a54';
+        } else if (isUnc) {
+          const rem = Math.max(0, totalPips - stackRound.removed);
+          lit = i < rem;
+          tierColor = i < g.gold ? '#ffd264' : i < g.silver ? '#d4dfe6' : '#d98a54';
         } else {
           // Rescue move budget pips: 2 gold + remaining silver, dimming as moves are spent
           const rem = totalPips - stackRound.removed;
@@ -1018,6 +1069,38 @@ function drawKeystones(now) {
   ctx.restore();
 }
 
+function activeGhostOverlay() {
+  const activeFriend = friendGhost && (!friendGhost.level || friendGhost.level === currentPuzzle?.id) ? friendGhost : null;
+  const silhouette = activeFriend?.silhouette || (showWrGhost && currentPuzzle ? globalRecords[currentPuzzle.id]?.wrSilhouette : null);
+  if (!silhouette?.length) return null;
+  const scoreBadge = activeFriend && currentPuzzle ? `Friend ${formatGlobalScore(currentPuzzle, activeFriend.score)}` : '';
+  return { silhouette, isFriend: Boolean(activeFriend), scoreBadge };
+}
+
+function drawGhostSilhouette(targetCtx, silhouette, isFriend, cssScale = 1, scoreBadge = '') {
+  if (!targetCtx || !silhouette?.length) return;
+  targetCtx.save();
+  targetCtx.strokeStyle = isFriend ? 'rgba(255, 214, 122, 0.42)' : 'rgba(184, 228, 245, 0.34)';
+  targetCtx.fillStyle = isFriend ? 'rgba(255, 214, 122, 0.06)' : 'rgba(184, 228, 245, 0.06)';
+  targetCtx.lineWidth = Math.max(.022, 1.1 * cssScale);
+  let topX = 0, topY = Infinity;
+  for (const [gx, gy, gr] of silhouette) {
+    targetCtx.beginPath();
+    targetCtx.arc(gx, gy, gr, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.stroke();
+    if (gy - gr < topY) { topY = gy - gr; topX = gx; }
+  }
+  if (isFriend && scoreBadge && Number.isFinite(topY)) {
+    targetCtx.font = `600 ${Math.max(.22, 10 * cssScale)}px "IBM Plex Mono", ui-monospace, monospace`;
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'bottom';
+    targetCtx.fillStyle = 'rgba(255, 220, 138, 0.78)';
+    targetCtx.fillText(scoreBadge, topX, topY - .12);
+  }
+  targetCtx.restore();
+}
+
 function paintBoard(now, holdProgress) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, board.width, board.height);
@@ -1071,7 +1154,7 @@ function paintBoard(now, holdProgress) {
     ctx.save();
     for (const disk of experiment.disks) {
       if (disk.hidden) continue;
-      if (!disk.pinned && (solid || (!disk.heavy && !disk.isTarget))) continue;
+      if (!disk.pinned && !disk.heavy && !disk.isTarget && !disk.soft) continue;
       const { x, y } = disk.body.getPosition();
       const r = disk.radius;
       if (disk.pinned) {
@@ -1114,6 +1197,18 @@ function paintBoard(now, holdProgress) {
         ctx.beginPath();
         ctx.arc(x, y, Math.max(.06, r * .13), 0, Math.PI * 2);
         ctx.fill();
+      } else if (disk.soft) {
+        // Pearlescent cyan-opal elastomer rim matching WebGL2 shader.
+        ctx.strokeStyle = 'rgba(148, 236, 224, 0.88)';
+        ctx.lineWidth = Math.max(.046, 2.5 * css);
+        ctx.beginPath();
+        ctx.arc(x, y, r * .93, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(216, 250, 244, 0.42)';
+        ctx.lineWidth = Math.max(.020, 1.1 * css);
+        ctx.beginPath();
+        ctx.arc(x, y, r * .68, 0, Math.PI * 2);
+        ctx.stroke();
       }
       if (disk.isTarget) {
         // Golden target rescue reticle directly on the disc.
@@ -1139,21 +1234,8 @@ function paintBoard(now, holdProgress) {
   if (keystoneEnabled) drawKeystones(now);
   if (stackGame && stackRound) {
     // Optional frosted-glass World Record OR Friend Challenge silhouette overlay!
-    const activeFriend = friendGhost && (!friendGhost.level || friendGhost.level === currentPuzzle?.id) ? friendGhost : null;
-    const wrSil = activeFriend?.silhouette || (showWrGhost && currentPuzzle ? globalRecords[currentPuzzle.id]?.wrSilhouette : null);
-    if (wrSil?.length) {
-      ctx.save();
-      ctx.strokeStyle = activeFriend ? 'rgba(255, 214, 122, 0.42)' : 'rgba(184, 228, 245, 0.34)';
-      ctx.fillStyle = activeFriend ? 'rgba(255, 214, 122, 0.06)' : 'rgba(184, 228, 245, 0.06)';
-      ctx.lineWidth = Math.max(.022, 1.1 * ratio / scale);
-      for (const [gx, gy, gr] of wrSil) {
-        ctx.beginPath();
-        ctx.arc(gx, gy, gr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+    const ghost = activeGhostOverlay();
+    if (ghost) drawGhostSilhouette(ctx, ghost.silhouette, ghost.isFriend, ratio / scale, ghost.scoreBadge);
     // Live hover contact caustics: illuminate exact contact points pressing on the hovered stone!
     if (stackHoverDisk && !stackHoverDisk.hidden && !stackHoverDisk.pinned && !gesture) {
       const hp = stackHoverDisk.body.getPosition();

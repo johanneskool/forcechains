@@ -2,7 +2,7 @@
 function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
   const canvas = layer || document.createElement('canvas');
   const options = { alpha: false, antialias: false, depth: false,
-    stencil: false, failIfMajorPerformanceCaveat: true };
+    stencil: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true };
   const batch = canvas.getContext('webgl2', options);
   const gl = batch || canvas.getContext('webgl', options);
   if (!gl) return null;
@@ -743,6 +743,8 @@ ${atlasSample}
       uniform vec3 filters;
       uniform float fractureLimit;
       uniform float polarBlend;
+      uniform float opticalGain;
+      uniform bool lens;
       out vec4 outputColor;
       void main() {
         vec3 bg = texelFetch(backdropTexture, clamp(ivec2(gl_FragCoord.xy), ivec2(0), ivec2(sceneSize) - 1), 0).rgb;
@@ -759,15 +761,17 @@ ${atlasSample}
           outputColor = vec4(mix(vec3(0.12, 0.15, 0.15), vec3(0.28, 0.33, 0.32), sheen), 1.0);
           return;
         }
-        float tens = max(0.0, vStress.x);
-        float comp = max(0.0, vStress.y);
+        float gain = max(0.01, opticalGain);
+        float tens = max(0.0, vStress.x) * gain;
+        float comp = max(0.0, vStress.y) * gain;
         float tNorm = clamp(tens / max(1.0, fractureLimit), 0.0, 1.35);
         float cNorm = clamp(comp / max(1.0, fractureLimit * 1.45), 0.0, 1.25);
         // Backlit dark smoked glass matching the bowl-of-discs aesthetic.
         vec3 glass = bg * 1.14 + vec3(15.0, 24.0, 26.0) / 255.0;
         // Luminous principal-stress flow veins (gentle directional filaments).
-        float mag = length(vStress.zw);
-        float ang = mag > 0.05 ? 0.5 * atan(vStress.w, vStress.z) : 0.0;
+        float rawMag = length(vStress.zw);
+        float mag = rawMag * gain;
+        float ang = rawMag > 0.05 ? 0.5 * atan(vStress.w, vStress.z) : 0.0;
         vec2 perp = vec2(-sin(ang), cos(ang));
         float vein = 0.78 + 0.22 * sin(dot(vWorld, perp) * 20.0);
         // Compression -> warm luminous amber/gold; Tension -> electric cyan/violet-white.
@@ -777,15 +781,15 @@ ${atlasSample}
 
         // Optional Michel-Levy polariscope blend when user turns the brass dial.
         vec3 polLight = vec3(filters.x);
-        if (mag >= 0.1) {
-          float orient = dot(vStress.zw, filters.yz) / mag;
+        if (rawMag >= 0.1) {
+          float orient = dot(vStress.zw, filters.yz) / rawMag;
           float isoc = dot(filters.yz, filters.yz) < 0.5 ? (1.0 - filters.x) : orient * orient;
           float sIdx = clamp(mag * 0.042, 0.0, 1.0) * 511.0;
           vec3 lut = texture(michelLevyLUT, vec2((sIdx + 0.5) / 512.0, 0.5)).rgb;
           polLight += (isoc - filters.x) * lut;
         }
         vec3 light = mix(visionLight, sqrt(max(vec3(0.0), polLight)), polarBlend);
-        vec3 body = glass + light * (1.0 - glass * 0.72);
+        vec3 body = glass + (lens ? light * (1.0 - glass * 0.72) : vec3(0.0));
         outputColor = vec4(clamp(body, 0.0, 1.0), 1.0);
       }`;
     attach(cProg, gl.VERTEX_SHADER, cVs);
@@ -815,7 +819,9 @@ ${atlasSample}
         uSize: gl.getUniformLocation(cProg, 'sceneSize'),
         uFilters: gl.getUniformLocation(cProg, 'filters'),
         uFrac: gl.getUniformLocation(cProg, 'fractureLimit'),
-        uPolar: gl.getUniformLocation(cProg, 'polarBlend')
+        uPolar: gl.getUniformLocation(cProg, 'polarBlend'),
+        uGain: gl.getUniformLocation(cProg, 'opticalGain'),
+        uLens: gl.getUniformLocation(cProg, 'lens')
       };
     }
   }
@@ -904,6 +910,8 @@ ${atlasSample}
       gl.uniform3f(continuum.uFilters, filters.baseline, filters.cos, filters.sin);
       gl.uniform1f(continuum.uFrac, scene?.fractureLimit ?? 11.5);
       gl.uniform1f(continuum.uPolar, scene?.polarBlend ?? 0);
+      gl.uniform1f(continuum.uGain, scene?.opticalGain ?? 1);
+      gl.uniform1i(continuum.uLens, scene?.lens === false ? 0 : 1);
       gl.bindBuffer(gl.ARRAY_BUFFER, continuum.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, out, 0, vCount * 7);
       gl.drawArrays(gl.TRIANGLES, 0, vCount);

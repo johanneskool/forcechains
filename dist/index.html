@@ -25,7 +25,6 @@
   <title>Force Chains</title>
   <script src="boot.js?build=dev"></script>
   <link rel="stylesheet" href="style.css?build=dev">
-  <link rel="stylesheet" href="ui-material.css?build=dev">
   <script defer src="physics-geometry.js?build=dev"></script>
   <script defer src="daily-puzzles.js?build=dev"></script>
   <script defer src="puzzles.js?build=dev"></script>
@@ -40,8 +39,6 @@
   <script defer src="puzzle-ui.js?build=dev"></script>
   <script defer src="chamber-renderer.js?build=dev"></script>
   <script defer src="app.js?build=dev"></script>
-  <script defer src="ui-material.js?build=dev"></script>
-  <script defer src="ui-sheet.js?build=dev"></script>
 </head>
 <body>
   <main>
@@ -62,12 +59,12 @@
         <p id="path-caption" hidden></p>
         <output id="worker-meter" hidden aria-label="Physics timing"></output>
         <p id="notice" role="status" hidden></p>
-        <p id="stack-stats" hidden><span id="stack-hand-wrap">In hand <output id="stack-budget">0</output></span><span id="stack-goal-wrap"><span id="stack-goal-label">Bronze</span> <output id="stack-goal">+0.8</output></span><span id="stack-height-wrap">Best <output id="stack-height">+0.0</output></span><span id="stack-record-wrap" hidden>Record <output id="stack-record">+0.0</output></span></p>
         <p id="stack-help" role="status" hidden></p>
         <button id="delete-selected" type="button" hidden>Remove selected</button>
       </div>
       <div id="stack-action" class="stack-action" hidden></div>
       <button id="polarizer-dial" data-pm-role="dial" class="polarizer-dial stack-only" type="button" aria-label="Drag or tap to rotate polarizing filter" title="Drag to rotate polarizer (0°–90°)">
+        <svg class="dial-ticks" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M24 2.5v3M40.6 9.9l-2.1 2.1M45.5 24h-3M38.5 7.5A21.5 21.5 0 0 1 45.5 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
         <span class="dial-ring" aria-hidden="true"><span class="dial-axis"></span></span>
         <span class="dial-deg" id="polarizer-deg" aria-hidden="true">90°</span>
       </button>

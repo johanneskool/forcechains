@@ -243,7 +243,7 @@ test('no undefined bare function calls across dist/index.html + lazy-loaded scri
   const eagerScripts = [...html.matchAll(/<script[^>]+src="([^"?]+)/g)].map(m => m[1]);
   assert.ok(eagerScripts.length >= 8, 'expected main script bundle in dist/index.html');
   // Include dynamically lazy-loaded scripts so they remain statically verified too.
-  const lazyScripts = ['circle-solver.js', 'circle-experiment.js', 'continuum-fem.js', 'continuum-puzzles.js', 'share-card.js'];
+  const lazyScripts = ['circle-solver.js', 'circle-experiment.js', 'continuum-fem.js', 'continuum-puzzles.js', 'share-card.js', 'photoelastic-solid.js', 'ui-material.js', 'ui-sheet.js'];
   const scripts = [...new Set([...eagerScripts.slice(0, -1), ...lazyScripts, eagerScripts[eagerScripts.length - 1]])];
 
   // Pass 1: collect all declarations across the loaded + lazy script bundle
@@ -274,8 +274,15 @@ test('CSP style-src self: zero inline style="..." attributes in dist/*.html and 
   assert.deepEqual(violations, [], 'CSP-blocked inline style="..." found:\n' + violations.join('\n'));
 });
 
+test('dist/index.html excludes PhotoelasticUI assets from the default critical path', () => {
+  const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  for (const asset of ['ui-material.css', 'ui-material.js', 'ui-sheet.js', 'photoelastic-solid.js']) {
+    assert.ok(!html.includes(asset), `dist/index.html must not statically reference ${asset}`);
+  }
+});
+
 test('all local HTML asset references exist in dist/ and carry ?build=dev where cache-busted', () => {
-  const htmlFiles = ['index.html', 'diagnostics.html', 'continuum.html', 'privacy.html'];
+  const htmlFiles = ['index.html', 'diagnostics.html', 'continuum.html', 'privacy.html', 'material-demo.html'];
   for (const f of htmlFiles) {
     const html = fs.readFileSync(path.join(DIST, f), 'utf8');
     for (const m of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {

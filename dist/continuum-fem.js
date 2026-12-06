@@ -190,6 +190,7 @@
     let plateY = top;
     let plateActive = false;
     let plateForce = 0;
+    let maxSpeedSq = 0;
     let supports = []; // optional point/pad supports [{x, y, halfWidth}]
     let indenter = null; // optional top indenter {x, y, radius, active, force}
     let grab = null; // { bodyIndex, nodeIndex, x, y }
@@ -708,6 +709,19 @@
           vx[i] = nvx;
           vy[i] = nvy;
         }
+        if (s === substeps - 1) {
+          let stepMaxV2 = 0;
+          for (let bi = 0; bi < bodies.length; bi++) {
+            const body = bodies[bi];
+            if (body.removed) continue;
+            for (let i = body.vStart; i < body.vStart + body.vCount; i++) {
+              if (invMass[i] === 0) continue;
+              const v2 = vx[i] * vx[i] + vy[i] * vy[i];
+              if (v2 > stepMaxV2) stepMaxV2 = v2;
+            }
+          }
+          maxSpeedSq = stepMaxV2;
+        }
       }
       computeElementStress();
       // Exact Love-Weber static vertical clamping force: F = (1 / height) * integral(-sigma_yy dA)
@@ -890,6 +904,7 @@
         bodies[i].boundary = snap.bodies[i].boundary.slice();
         bodies[i].boundaries = snap.bodies[i].boundaries.map(loop => loop.slice());
       }
+      maxSpeedSq = 0;
       computeElementStress();
     }
 
@@ -915,6 +930,7 @@
       get plateForce() { return plateForce; }, get indenter() { return indenter; },
       get supports() { return supports; }, get substeps() { return substeps; },
       get youngs() { return E; }, get poisson() { return nu; },
+      get maxSpeedSq() { return maxSpeedSq; },
       get bounds() { return { left, right, top, floor }; }
     };
   }

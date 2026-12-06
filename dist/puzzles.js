@@ -191,13 +191,7 @@
       next: 'roman',
       goal: { type: 'span', bronze: 3.0, silver: 3.6, gold: 4.6 },
       prompt: 'Slide the brass supports wider without snapping the V-notch. Drop brass counterweights on the ends to rechannel tension!',
-      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true, fractureLimit: 11.5 },
-      setup(api, { left, floor, centeredOpening }) {
-        const innerR = 11.33 - .46;
-        hexAdd(api, left, floor, 20, 6, .7284);
-        api.step(225);
-        api.releaseFloor(...centeredOpening(innerR, .50));
-      }
+      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true, fractureLimit: 11.5 }
     },
     {
       id: 'roman',
@@ -209,13 +203,7 @@
       next: 'wedge',
       goal: { type: 'excavate', bronze: 4, silver: 5, gold: 6 },
       prompt: 'Tap out all 4 brass centering blocks (Bronze), then load 1–2 heavy brass weights onto the Roman arch crown (Silver · Gold)!',
-      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
-      setup(api, { left, floor, centeredOpening }) {
-        const innerR = 11.33 - .46;
-        hexAdd(api, left, floor, 20, 6, .7284);
-        api.step(225);
-        api.releaseFloor(...centeredOpening(innerR, .50));
-      }
+      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true }
     },
     {
       id: 'wedge',
@@ -227,13 +215,7 @@
       next: 'cushion',
       goal: { type: 'span', bronze: 2.0, silver: 2.8, gold: 3.5 },
       prompt: 'Slide the stone slab over the abyss — counterweight the tail and squish the soft silicone wedge to stabilize it!',
-      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
-      setup(api, { left, floor, centeredOpening }) {
-        const innerR = 11.33 - .46;
-        hexAdd(api, left, floor, 20, 6, .7284);
-        api.step(225);
-        api.releaseFloor(...centeredOpening(innerR, .50));
-      }
+      layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true }
     },
     {
       id: 'cushion',

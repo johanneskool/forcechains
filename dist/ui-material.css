@@ -278,6 +278,10 @@
   --pm-control-rim: #d3a360;
 }
 
+.pm-root.ui-photoelastic .stack-game #polarizer-dial {
+  position: fixed;
+}
+
 .pm-root.ui-photoelastic .stack-game #polarizer-dial .dial-ring {
   background: radial-gradient(circle, #283c37aa, #17262144);
   border-color: #9bb9a98c;

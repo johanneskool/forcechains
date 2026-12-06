@@ -140,3 +140,170 @@ test('Cracked Lintel Roark dual-envelope: outer brass counterweights cut V-notch
   assert.ok(bareTens > 10, `Bare lintel at wide span should have high notch tension, got ${bareTens.toFixed(2)}`);
   assert.ok(cwTens < bareTens * 0.65, `Counterweights must reduce notch tension >=35% (bare=${bareTens.toFixed(2)}, cw=${cwTens.toFixed(2)})`);
 });
+
+test('continuum puzzle sessions expose removed/score/onProgress/captureSilhouette parity (roman, wedge, lintel)', () => {
+  globalThis.forceContinuum = require('../dist/continuum-fem.js');
+  const { createContinuumPuzzleSession } = require('../dist/continuum-puzzles.js');
+  const puzzles = require('../dist/puzzles.js');
+
+  const progressLog = [];
+  let stableResult = null;
+  const roman = createContinuumPuzzleSession(puzzles.getLevel('roman'), {
+    onProgress: (rem, sc) => progressLog.push([rem, sc]),
+    onStableSpan: (sc, info) => { stableResult = { sc, info }; }
+  });
+  assert.equal(roman.removed, 0);
+  assert.equal(roman.score, 0);
+  assert.equal(roman.bestScore, 0);
+  assert.equal(roman.captureSilhouette().length, 9);
+
+  const scafs = roman.world.bodies.filter(b => b.tag && b.tag.startsWith('scaf'));
+  assert.equal(scafs.length, 4);
+  for (const b of scafs) {
+    const c = roman.world.bodyCenter(b);
+    assert.equal(roman.onPointerDown(c, 'mouse'), true);
+    roman.onPointerUp();
+  }
+  assert.equal(roman.removed, 4);
+  assert.equal(roman.score, 4);
+  assert.deepEqual(progressLog.slice(0, 4), [[1, 1], [2, 2], [3, 3], [4, 4]]);
+  for (let i = 0; i < 45; i++) roman.step();
+  assert.equal(roman.fractured, false);
+  assert.equal(roman.bestScore, 4);
+  assert.ok(stableResult && stableResult.sc === 4 && stableResult.info.silhouette.length === 9);
+
+  assert.equal(roman.undo(), true);
+  assert.equal(roman.removed, 3);
+  assert.equal(roman.bestScore, 0);
+  assert.deepEqual(progressLog[progressLog.length - 1], [3, 3]);
+
+  // Roman arch_buckle collapse -> undo() restores fractured=false, score, removed, bestScore
+  let fractureReason = '';
+  const romanCollapse = createContinuumPuzzleSession(puzzles.getLevel('roman'), {
+    onFracture: info => { fractureReason = info.reason; }
+  });
+  for (const b of romanCollapse.world.bodies.filter(b => b.tag && b.tag.startsWith('scaf'))) {
+    assert.equal(romanCollapse.onPointerDown(romanCollapse.world.bodyCenter(b), 'mouse'), true);
+    romanCollapse.onPointerUp();
+  }
+  for (let i = 0; i < 45; i++) romanCollapse.step();
+  assert.equal(romanCollapse.bestScore, 4);
+  const load0 = romanCollapse.world.bodies.find(b => b.tag === 'load0');
+  assert.equal(romanCollapse.onPointerDown(romanCollapse.world.bodyCenter(load0), 'mouse'), true);
+  romanCollapse.onPointerMove({ x: 5.77, y: 4.6 });
+  romanCollapse.onPointerUp();
+  for (let i = 0; i < 240 && !romanCollapse.fractured; i++) romanCollapse.step();
+  assert.equal(romanCollapse.fractured, true);
+  assert.equal(fractureReason, 'arch_buckle');
+  assert.equal(romanCollapse.undo(), true);
+  for (let i = 0; i < 45; i++) romanCollapse.step();
+  assert.equal(romanCollapse.fractured, false);
+  assert.equal(romanCollapse.removed, 4);
+  assert.equal(romanCollapse.score, 4);
+  assert.equal(romanCollapse.bestScore, 4);
+
+  // Soft Wedge opens cleanly inside left bound (< bronze 2.0) and exposes bestScore
+  const wedge = createContinuumPuzzleSession(puzzles.getLevel('wedge'));
+  assert.equal(wedge.captureSilhouette().length, 3);
+  assert.ok(Number.isFinite(wedge.score) && wedge.score < 2.0, `wedge must open < bronze (2.0), got ${wedge.score}`);
+  assert.equal(wedge.bestScore, 0);
+  const slab = wedge.world.bodies.find(b => b.tag === 'slab');
+  assert.ok(slab);
+  for (let i = slab.vStart; i < slab.vStart + slab.vCount; i++) {
+    assert.ok(wedge.world.x[i] >= 0.67, `wedge slab node ${i} escaped left bound: ${wedge.world.x[i]}`);
+  }
+  const slabC = wedge.world.bodyCenter(slab);
+  assert.equal(wedge.onPointerDown(slabC, 'mouse'), true);
+  wedge.onPointerMove({ x: slabC.x + 1.2, y: slabC.y });
+  wedge.onPointerUp();
+  for (let i = 0; i < 45; i++) wedge.step();
+  assert.ok(wedge.bestScore >= 2.0, `dragged wedge should stabilize >= 2.0, got ${wedge.bestScore}`);
+  assert.equal(wedge.undo(), true);
+  assert.equal(wedge.bestScore, 0);
+  assert.ok(wedge.score < 2.0);
+
+  const lintel = createContinuumPuzzleSession(puzzles.getLevel('lintel'));
+  assert.equal(lintel.captureSilhouette().length, 4);
+  assert.ok(Number.isFinite(lintel.score) && lintel.score > 2.0);
+  assert.equal(lintel.bestScore, lintel.bestSpan);
+  const sup0 = lintel.supports[0];
+  assert.equal(lintel.onPointerDown({ x: sup0.x, y: sup0.y + 0.2 }, 'mouse'), true);
+  lintel.onPointerMove({ x: sup0.x - 0.3, y: sup0.y + 0.2 });
+  lintel.onPointerUp();
+  for (let i = 0; i < 45; i++) lintel.step();
+  assert.ok(lintel.bestScore > 0 && lintel.bestScore === lintel.bestSpan);
+});
+
+test('continuum PuzzleSession contract, XPBD-safe speed accumulator, and unified keyboard controls', () => {
+  globalThis.forceContinuum = require('../dist/continuum-fem.js');
+  const { createContinuumPuzzleSession } = require('../dist/continuum-puzzles.js');
+  const puzzles = require('../dist/puzzles.js');
+
+  for (const id of ['lintel', 'roman', 'wedge']) {
+    const s = createContinuumPuzzleSession(puzzles.getLevel(id));
+    assert.equal(s.engine, 'continuum', `${id}: engine`);
+    for (const fn of ['step', 'setSpeed', 'isSettled', 'undo', 'canUndo', 'pointerDown', 'pointerMove', 'pointerUp', 'pointerLeave', 'keyDown', 'captureSilhouette', 'drawOverlay', 'dispose']) {
+      assert.equal(typeof s[fn], 'function', `${id}: missing ${fn}()`);
+    }
+    assert.equal(typeof s.undoCount, 'number');
+    assert.equal(typeof s.moveCount, 'number');
+    assert.equal(typeof s.score, 'number');
+    assert.equal(typeof s.bestScore, 'number');
+    assert.equal(typeof s.fractureLimit, 'number');
+    assert.equal(typeof s.opticalGain, 'number');
+  }
+
+  // Speed accumulator stability: 4 * 0.25x == 1 * 1.0x == 1 * step(), and 1 * 2.0x == 2 * step()
+  const aSlow = createContinuumPuzzleSession(puzzles.getLevel('lintel'));
+  const aRef = createContinuumPuzzleSession(puzzles.getLevel('lintel'));
+  for (let i = 0; i < 4; i++) aSlow.step(1 / 60, 0.25);
+  aRef.step(1 / 60, 1.0);
+  for (let i = 0; i < aRef.world.nodeCount; i++) {
+    assert.ok(Number.isFinite(aSlow.world.x[i]) && Number.isFinite(aSlow.world.y[i]));
+    assert.ok(Math.abs(aSlow.world.x[i] - aRef.world.x[i]) < 1e-12);
+    assert.ok(Math.abs(aSlow.world.y[i] - aRef.world.y[i]) < 1e-12);
+  }
+  const aFast = createContinuumPuzzleSession(puzzles.getLevel('lintel'));
+  const aTwo = createContinuumPuzzleSession(puzzles.getLevel('lintel'));
+  aFast.step(1 / 60, 2.0);
+  aTwo.step();
+  aTwo.step();
+  for (let i = 0; i < aTwo.world.nodeCount; i++) {
+    assert.ok(Math.abs(aFast.world.x[i] - aTwo.world.x[i]) < 1e-12);
+    assert.ok(Math.abs(aFast.world.y[i] - aTwo.world.y[i]) < 1e-12);
+  }
+
+  // Keyboard controls: lintel (widen sup0 -> score increases -> undo restores)
+  const kLintel = createContinuumPuzzleSession(puzzles.getLevel('lintel'));
+  const initSpan = kLintel.score;
+  assert.equal(kLintel.keyDown({ key: 'ArrowRight' }), true);
+  assert.equal(kLintel.keyDown({ key: 'Enter' }), true);
+  assert.equal(kLintel.keyDown({ key: 'ArrowLeft' }), true);
+  assert.equal(kLintel.keyDown({ key: 'Enter' }), true);
+  assert.ok(kLintel.score > initSpan, `lintel keyboard widen should increase score (${initSpan} -> ${kLintel.score})`);
+  assert.equal(kLintel.moveCount, 1);
+  assert.equal(kLintel.canUndo(), true);
+  assert.equal(kLintel.undo(), true);
+  assert.equal(kLintel.score, initSpan);
+
+  // Keyboard controls: roman (remove scaf0 -> removed === 1, undoCount === 1)
+  const kRoman = createContinuumPuzzleSession(puzzles.getLevel('roman'));
+  assert.equal(kRoman.keyDown({ key: 'ArrowRight' }), true);
+  assert.equal(kRoman.keyDown({ key: 'Enter' }), true);
+  assert.equal(kRoman.removed, 1);
+  assert.equal(kRoman.undoCount, 1);
+  assert.equal(kRoman.undo(), true);
+  assert.equal(kRoman.removed, 0);
+
+  // Keyboard controls: wedge (grab slab -> nudge right x 2 -> score increases -> undo restores)
+  const kWedge = createContinuumPuzzleSession(puzzles.getLevel('wedge'));
+  const initOh = kWedge.score;
+  assert.equal(kWedge.keyDown({ key: 'ArrowRight' }), true);
+  assert.equal(kWedge.keyDown({ key: 'Enter' }), true);
+  assert.equal(kWedge.keyDown({ key: 'ArrowRight' }), true);
+  assert.equal(kWedge.keyDown({ key: 'ArrowRight' }), true);
+  assert.equal(kWedge.keyDown({ key: 'Enter' }), true);
+  assert.ok(kWedge.score > initOh, `wedge keyboard nudge should increase score (${initOh} -> ${kWedge.score})`);
+  assert.equal(kWedge.undo(), true);
+  assert.equal(kWedge.score, initOh);
+});
