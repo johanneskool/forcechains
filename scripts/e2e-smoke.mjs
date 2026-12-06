@@ -329,7 +329,48 @@ const SCENARIOS = [
   { name: 'L13 Cracked Lintel (FEM)', path: '/?stack=1&level=lintel', waitMs: 700, minBrightPct: 0.5 },
   { name: 'L14 Roman Arch (FEM)', path: '/?stack=1&level=roman', waitMs: 700, minBrightPct: 0.5 },
   { name: 'L15 Soft Wedge (FEM)', path: '/?stack=1&level=wedge', waitMs: 700, minBrightPct: 0.5 },
-  { name: 'L16 Elastomer Cushion', path: '/?stack=1&level=cushion', waitMs: 650, minBrightPct: 0.5 }
+  { name: 'L16 Elastomer Cushion', path: '/?stack=1&level=cushion', waitMs: 650, minBrightPct: 0.5 },
+  {
+    name: 'PhotoelasticUI (?material=1)',
+    path: '/?stack=1&level=vault&material=1',
+    waitMs: 800,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      // Open Controls popover and verify coupled sheet impulse + 3D FEM button press
+      const btn = await evalJs(`(() => {
+        const b = document.getElementById('menu-button').getBoundingClientRect();
+        return { x: b.left + b.width * 0.5, y: b.top + b.height * 0.5 };
+      })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: btn.x, y: btn.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 90));
+      const hasStress = await evalJs(`Boolean(document.querySelector('#menu-button .pm-stress-face'))`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: btn.x, y: btn.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 120));
+      const sheetActive = await evalJs(`Boolean(document.querySelector('#controls-menu .pm-sheet-surface'))`);
+      return { hasStress, sheetActive };
+    },
+    check: (p, r) => p.bootStack && r?.hasStress && r?.sheetActive
+  },
+  {
+    name: 'PhotoelasticUI Standalone Demo',
+    path: '/material-demo.html',
+    waitMs: 500,
+    minBrightPct: 0.2,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      const card = await evalJs(`(() => {
+        const c = document.querySelector('[data-pm-role="card"]').getBoundingClientRect();
+        return { x: c.left + c.width * 0.78, y: c.top + c.height * 0.78 };
+      })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: card.x, y: card.y, button: 'left', clickCount: 1 }, sessionId);
+      await new Promise(r => setTimeout(r, 80));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: card.x + 18, y: card.y + 10, button: 'left' }, sessionId);
+      await new Promise(r => setTimeout(r, 90));
+      const cardFlexed = await evalJs(`Boolean(document.querySelector('[data-pm-role="card"].pm-cap-loaded'))`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: card.x + 18, y: card.y + 10, button: 'left', clickCount: 1 }, sessionId);
+      return { cardFlexed };
+    },
+    check: (_p, r) => Boolean(r?.cardFlexed)
+  }
 ];
 
 async function main() {
@@ -354,7 +395,7 @@ async function main() {
     console.log('\n=== Force Chains E2E Visual + CSP + Play-to-Medal Smoke ===');
     for (const r of results) {
       const icon = r.ok ? 'PASS' : 'FAIL';
-      const extra = r.customResult ? ` | silo=${r.customResult.banked ? 'MEDAL' : 'pulled'}` : '';
+      const extra = r.customResult?.hud ? ` | silo=${r.customResult.banked ? 'MEDAL' : 'pulled'}` : '';
       console.log(`[${icon}] ${r.name.padEnd(32)} ${String(r.ms).padStart(4)}ms | chroma=${String(r.chromaPct).padStart(5)}% | err=${r.errors.length} csp=${r.cspErrors.length}${extra}`);
       if (!r.ok) {
         failed++;

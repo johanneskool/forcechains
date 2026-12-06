@@ -41,6 +41,7 @@
   <script defer src="chamber-renderer.js?build=dev"></script>
   <script defer src="app.js?build=dev"></script>
   <script defer src="ui-material.js?build=dev"></script>
+  <script defer src="ui-sheet.js?build=dev"></script>
 </head>
 <body>
   <main>
@@ -49,12 +50,12 @@
       <canvas id="optical-layer" aria-hidden="true"></canvas>
       <header class="top-tools">
         <span class="brand-mark tray-only" aria-hidden="true">Force Chains</span>
-        <button id="menu-button" data-material-contact="plate" type="button" popovertarget="controls-menu">Controls</button>
-        <button id="levels-button" data-material-contact="plate" type="button" popovertarget="levels-menu" hidden>1 · The Vault</button>
-        <button id="undo-button" class="stack-only" type="button" title="Undo last move (Z)" aria-label="Undo last move" disabled>Undo</button>
-        <button id="reset" type="button" hidden>Reset</button>
-        <button id="fullscreen-button" class="stack-only" type="button" aria-label="Toggle fullscreen" title="Fullscreen" hidden><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
-        <button id="quick-mode" type="button">Puzzles</button>
+        <button id="menu-button" data-pm-role="plate" type="button" popovertarget="controls-menu">Controls</button>
+        <button id="levels-button" data-pm-role="plate" type="button" popovertarget="levels-menu" hidden>1 · The Vault</button>
+        <button id="undo-button" data-pm-role="plate" class="stack-only" type="button" title="Undo last move (Z)" aria-label="Undo last move" disabled>Undo</button>
+        <button id="reset" data-pm-role="plate" type="button" hidden>Reset</button>
+        <button id="fullscreen-button" data-pm-role="plate" class="stack-only" type="button" aria-label="Toggle fullscreen" title="Fullscreen" hidden><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+        <button id="quick-mode" data-pm-role="plate" type="button">Puzzles</button>
         <output id="count" aria-live="polite"></output>
       </header>
       <div class="board-status">
@@ -66,7 +67,7 @@
         <button id="delete-selected" type="button" hidden>Remove selected</button>
       </div>
       <div id="stack-action" class="stack-action" hidden></div>
-      <button id="polarizer-dial" data-material-contact="dial" class="polarizer-dial stack-only" type="button" aria-label="Drag or tap to rotate polarizing filter" title="Drag to rotate polarizer (0°–90°)">
+      <button id="polarizer-dial" data-pm-role="dial" class="polarizer-dial stack-only" type="button" aria-label="Drag or tap to rotate polarizing filter" title="Drag to rotate polarizer (0°–90°)">
         <span class="dial-ring" aria-hidden="true"><span class="dial-axis"></span></span>
         <span class="dial-deg" id="polarizer-deg" aria-hidden="true">90°</span>
       </button>
@@ -77,14 +78,14 @@
         <button id="telemetry-ok" type="button" class="telemetry-ok">OK</button>
       </div>
       <p id="hint">Drag a disc or the press.</p>
-      <aside id="levels-menu" popover aria-label="Puzzle levels">
+      <aside id="levels-menu" data-pm-sheet popover aria-label="Puzzle levels">
         <div class="levels-header">
           <div>
             <h2>Puzzle Tree</h2>
             <p class="levels-sub" id="levels-progress">0 of 13 cleared · 0 of 39 medals</p>
             <div class="medal-bar" aria-hidden="true"><div class="medal-bar-fill" id="levels-medal-fill"></div></div>
           </div>
-          <button id="levels-close" data-material-contact="plate" type="button" class="levels-close" aria-label="Close levels">Done</button>
+          <button id="levels-close" data-pm-role="plate" type="button" class="levels-close" aria-label="Close levels">Done</button>
         </div>
         <div id="levels-tree" class="levels-tree"></div>
       </aside>
@@ -93,12 +94,12 @@
         <input id="filter-angle" type="range" min="0" max="90" value="90">
         <button id="floor" type="button">Open floor</button>
       </div>
-      <aside id="controls-menu" popover aria-label="Simulator controls">
+      <aside id="controls-menu" data-pm-sheet popover aria-label="Simulator controls">
       <div class="toolbar" role="group" aria-label="View and sound">
-        <button id="lens" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Polarized view</button>
+        <button id="lens" data-pm-role="plate" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Polarized view</button>
         <button id="paths" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Force paths</button>
-        <button id="keystones" class="waterfall-hide" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
-        <button id="sound" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
+        <button id="keystones" data-pm-role="plate" class="waterfall-hide" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
+        <button id="sound" data-pm-role="plate" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
       </div>
       <div class="controls tray-only">
         <label for="pressure">Pressure <output id="pressure-value" for="pressure">45%</output></label>
@@ -161,11 +162,11 @@
         <input id="tempo" type="range" min="0.25" max="2" step="0.25" value="1">
       </div>
       <div class="controls-row stack-only">
-        <button id="realistic-disks" data-material-contact="plate" type="button" aria-pressed="false" aria-describedby="realistic-disks-help">Realistic disks (experimental)</button>
+        <button id="realistic-disks" data-pm-role="latch" type="button" aria-pressed="false" aria-describedby="realistic-disks-help">Realistic disks (experimental)</button>
         <span class="row-label" id="realistic-disks-help">Restarts the puzzle. Experimental scores are saved separately.</span>
       </div>
       <div class="controls-row stack-only">
-        <button id="guided-placement" class="material-latch" data-material-contact="plate" type="button" aria-pressed="true" aria-describedby="guided-placement-help">Guided placement</button>
+        <button id="guided-placement" data-pm-role="latch" type="button" aria-pressed="true" aria-describedby="guided-placement-help">Guided placement</button>
         <span class="row-label" id="guided-placement-help">Turn off to grip and move discs freely. Switching restarts the puzzle and uses separate scores.</span>
       </div>
       <div class="controls-row stack-only telemetry-row">

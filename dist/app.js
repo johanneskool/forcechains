@@ -1700,6 +1700,9 @@ function updateFilters() {
   }
   if (stackAngleValue) stackAngleValue.value = degrees + '°';
   filters = forceOptics.polarizers(fixedAngle, fixedAngle + degrees * Math.PI / 180, circularOptics);
+  if (typeof PhotoelasticUI !== 'undefined') {
+    PhotoelasticUI.setOptics({ angleRad: degrees * Math.PI / 180, polarized: lens, circular: circularOptics });
+  }
   refinementIndex = 0;
   opticsDirty = true;
   requestFrame(!renderGpuOptics);
@@ -1717,6 +1720,9 @@ lensButton.addEventListener('click', () => {
   opticsDirty = true;
   lensButton.setAttribute('aria-pressed', lens);
   filterAngle.disabled = !lens;
+  if (typeof PhotoelasticUI !== 'undefined') {
+    PhotoelasticUI.setOptics({ angleRad: Number(filterAngle.value) * Math.PI / 180, polarized: lens, circular: circularOptics });
+  }
   requestFrame();
 });
 function setPushMode(enabled) {
@@ -2135,12 +2141,15 @@ if (waterfall) {
 }
 setPushMode(true);
 reset();
-if (solidDisks) {
-  Promise.all([loadScript('continuum-fem.js'), loadScript('photoelastic-solid.js')])
+if (solidDisks || document.documentElement.classList.contains('pm-root')) {
+  const scripts = solidDisks ? ['continuum-fem.js', 'photoelastic-solid.js'] : ['photoelastic-solid.js'];
+  Promise.all(scripts.map(loadScript))
     .then(() => {
-      syncOpticalLayer();
-      opticsDirty = true;
-      requestFrame();
+      if (solidDisks) {
+        syncOpticalLayer();
+        opticsDirty = true;
+        requestFrame();
+      }
     })
     .catch(() => { /* Keep the compliant-disc preview available. */ });
 }

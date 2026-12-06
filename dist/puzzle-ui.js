@@ -234,6 +234,7 @@ function renderLevelsTree() {
     btn.type = 'button';
     btn.className = 'level-node' + (active ? ' active' : '') + (m ? ` cleared medal-${m}` : '') + (parentsOk && !m ? ' recommended' : '');
     btn.dataset.level = id;
+    btn.dataset.pmRole = 'card';
     const key = puzzleCatalog.MEDAL_KEYS[m];
     const name = puzzleCatalog.MEDAL_NAMES[m];
     const badge = m
@@ -293,6 +294,7 @@ function renderLevelsTree() {
     const active = currentPuzzle?.id === daily.id;
     const dBtn = document.createElement('button');
     dBtn.type = 'button';
+    dBtn.dataset.pmRole = 'card';
     dBtn.className = 'level-node daily-node' + (active ? ' active' : '') + (dm ? ` cleared medal-${dm}` : '') + (!rootCleared ? ' daily-secondary' : '');
     const key = puzzleCatalog.MEDAL_KEYS[dm];
     const name = puzzleCatalog.MEDAL_NAMES[dm];

@@ -1,70 +1,107 @@
-/* The face carries transient contact stress. The seat shows persistent state. */
-.ui-photoelastic {
-  --material-ink: #edf4ef;
-  --material-rim: #839a8d88;
-  --material-rim-active: #cfe7d2ab;
-  --material-face: linear-gradient(180deg, #4a5d53 0%, #35473e 15%, #273931 64%, #304038 96%);
-  --material-seat: linear-gradient(180deg, #334d40, #263f35 55%, #304739);
-  --material-well: #0e1714;
-  --material-housing: linear-gradient(143deg, #293732 0%, #1c2824 27%, #131c19 85%);
-  --material-highlight: inset 0 1px #e0f7df31, inset 0 -1px #050907d9;
+/* Photoelastic Material (PhotoelasticUI) — Portable Framework Stylesheet
+ * Dogmas:
+ *  - Zero precoded fringes: all stress interference is solver-derived.
+ *  - The face carries transient contact load; the seat shows persistent state.
+ *  - Stationary hit targets: only the visual cap & rim flex inside the box.
+ *  - Strict CSP safe: zero inline styles required; respects reduced-motion & forced-colors.
+ */
+
+.pm-root {
+  --pm-ink: #edf4ef;
+  --pm-rim: #87a09288;
+  --pm-rim-active: #d3ebdaaf;
+  --pm-face: linear-gradient(180deg, #4b5f55 0%, #35473e 16%, #263830 66%, #2f4037 96%);
+  --pm-seat: linear-gradient(180deg, #324c3f, #243d33 55%, #2e4638);
+  --pm-well: #0d1613;
+  --pm-housing: linear-gradient(145deg, #293832 0%, #1b2723 28%, #121b18 86%);
+  --pm-highlight: inset 0 1px #e4f9e436, inset 0 -1px #050907d9;
+  --pm-sheen-color: #e6faee26;
+  --pm-grid-line: #b4d7bf0d;
+  --pm-radius: .48rem;
+  --pm-panel-radius: .72rem;
 }
 
-.ui-photoelastic .stack-game [data-material-contact] {
+/* Configurable physical material presets (inheritable by subtree or per-element) */
+.pm-root [data-pm-material="elastomer"],
+.pm-root[data-pm-material="elastomer"] {
+  --pm-rim: #92a8b488;
+  --pm-rim-active: #d2e4f0b5;
+  --pm-face: linear-gradient(180deg, #52616a 0%, #3d4b53 20%, #2d3940 70%, #35434b 98%);
+  --pm-seat: linear-gradient(180deg, #364750, #28363e 56%, #314149);
+  --pm-housing: linear-gradient(145deg, #2d3840 0%, #1e272e 30%, #151c21 88%);
+  --pm-sheen-color: #e4f2ff24;
+  --pm-radius: .62rem;
+}
+
+.pm-root [data-pm-material="acrylic"],
+.pm-root[data-pm-material="acrylic"] {
+  --pm-rim: #9eb3c699;
+  --pm-rim-active: #e2f0ffcc;
+  --pm-face: linear-gradient(180deg, #4f5f6d 0%, #364450 15%, #26323c 65%, #303d48 96%);
+  --pm-seat: linear-gradient(180deg, #314250, #23323e 55%, #2d3c49);
+  --pm-housing: linear-gradient(145deg, #2a343e 0%, #1c242c 28%, #131920 86%);
+  --pm-sheen-color: #f0f7ff34;
+  --pm-radius: .36rem;
+}
+
+/* Shared contact isolation */
+.pm-root [data-pm-role] {
   isolation: isolate;
 }
 
-.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"] {
+/* Edge-supported plates, bistable latches, and peelable cards */
+.pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"]) {
   position: relative;
-  color: var(--material-ink);
-  background: var(--material-well);
-  border: 1px solid var(--material-control-rim, var(--material-rim));
-  border-radius: .45rem;
+  color: var(--pm-ink);
+  background: var(--pm-well);
+  border: 1px solid var(--pm-control-rim, var(--pm-rim));
+  border-radius: var(--pm-radius);
   box-shadow: 0 2px 6px #0007;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
-.ui-photoelastic .stack-game [data-material-contact="plate"]::before {
+.pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"])::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--material-cap, var(--material-face));
-  box-shadow: inset 0 1px #effff059, inset 0 -2px #09110ab3, inset 1px 0 #eaffee20, inset -1px 0 #111b15aa;
-  clip-path: var(--material-flex-shape, none);
+  background:
+    radial-gradient(circle 68px at var(--pm-hx, 50%) var(--pm-hy, 0%), var(--pm-sheen-color), transparent 72%),
+    var(--pm-cap, var(--pm-face));
+  box-shadow: inset 0 1px #effff059, inset 0 -2px #09110ab3, inset 1px 0 #eaffee22, inset -1px 0 #111b15aa;
+  clip-path: var(--pm-flex-shape, none);
   pointer-events: none;
 }
 
-.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"]:enabled:hover {
-  border-color: var(--material-control-rim, var(--material-rim-active));
-  background: var(--material-well);
+.pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"]):not(:disabled):hover {
+  border-color: var(--pm-control-rim, var(--pm-rim-active));
+  background: var(--pm-well);
 }
 
-.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"]:is(:active, [aria-pressed="true"]),
-.ui-photoelastic .stack-game:has(#controls-menu:popover-open) #menu-button,
-.ui-photoelastic .stack-game:has(#levels-menu:popover-open) #levels-button {
-  --material-cap: var(--material-seat);
-  background: var(--material-well);
-  border-color: var(--material-control-rim, var(--material-rim-active));
+.pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"]):is(:active, [aria-pressed="true"], .pm-seated) {
+  --pm-cap: var(--pm-seat);
+  background: var(--pm-well);
+  border-color: var(--pm-control-rim, var(--pm-rim-active));
   box-shadow: inset 0 2px 5px #050b09bd, inset 0 -1px #dafaed36;
   opacity: 1;
 }
 
-/* Keep the target stationary while the cap carries the visible moving rim. */
-.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement).material-cap-loaded {
-  --material-control-rim: transparent;
+/* Keep hit target stationary while the loaded 3D FEM cap carries the moving rim */
+.pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"]).pm-cap-loaded {
+  --pm-control-rim: transparent;
 }
 
-.ui-photoelastic .stack-game #guided-placement {
-  padding-inline-end: 3.2rem;
+/* Bistable latch: physical detent slider track */
+.pm-root [data-pm-role="latch"] {
+  padding-inline-end: 3.1rem;
 }
 
-.ui-photoelastic .stack-game #guided-placement::after {
+.pm-root [data-pm-role="latch"]::after {
   content: "";
   position: absolute;
-  inset-inline-end: .63rem;
+  inset-inline-end: .62rem;
   top: 50%;
   width: 1.94rem;
   height: .79rem;
@@ -72,23 +109,46 @@
   border: 1px solid #97a99b73;
   border-radius: .24rem;
   background:
-    radial-gradient(circle, #c0d7c8 20%, #8faca0 52%, #608277 66%, transparent 72%) 12% center / .66rem .66rem no-repeat,
+    radial-gradient(circle, #c4dcd0 20%, #8faca0 52%, #608277 66%, transparent 72%) 12% center / .66rem .66rem no-repeat,
     linear-gradient(#0b1713, #24352f);
   box-shadow: inset 0 1px 3px #040906bd;
   transition: background-position .14s cubic-bezier(.15, .95, .4, 1);
   pointer-events: none;
 }
 
-.ui-photoelastic .stack-game #guided-placement[aria-pressed="true"]::after {
+.pm-root [data-pm-role="latch"][aria-pressed="true"]::after {
   background-position: 87% center, center;
 }
 
-.ui-photoelastic .stack-game [data-material-contact]:focus-visible {
+/* Peelable plastic card */
+.pm-root [data-pm-role="card"] {
+  border-radius: .56rem;
+  box-shadow: 0 3px 10px #0008;
+}
+
+/* Hub-pinned rotary dial */
+.pm-root [data-pm-role="dial"] {
+  position: relative;
+  color: var(--pm-ink);
+  border-color: var(--pm-rim);
+  background:
+    radial-gradient(circle 48px at var(--pm-hx, 35%) var(--pm-hy, 22%), var(--pm-sheen-color), transparent 72%),
+    radial-gradient(circle at 35% 22%, #465a52, #263631 50%, #111917 76%);
+  box-shadow: var(--pm-highlight), 0 3px 8px #0008;
+}
+
+.pm-root [data-pm-role="dial"]:active {
+  border-color: var(--pm-rim-active);
+}
+
+/* Focus accessibility */
+.pm-root [data-pm-role]:focus-visible {
   outline: 2px solid #e4f6e5;
   outline-offset: 3px;
 }
 
-.ui-photoelastic .stack-game .material-stress-face {
+/* Reusable 3D FEM stress face canvas */
+.pm-root .pm-stress-face {
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -97,65 +157,102 @@
   border-radius: inherit;
   pointer-events: none;
   mix-blend-mode: screen;
-  opacity: .79;
+  opacity: .76;
 }
 
-.ui-photoelastic .stack-game [data-material-contact="plate"] .material-stress-face {
-  clip-path: var(--material-flex-shape, none);
-  opacity: .57;
+.pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"]) .pm-stress-face {
+  clip-path: var(--pm-flex-shape, none);
+  opacity: .64;
 }
 
-.ui-photoelastic .stack-game #polarizer-dial {
-  color: var(--material-ink);
-  border-color: var(--material-rim);
-  background: radial-gradient(circle at 35% 22%, #465a52, #263631 50%, #111917 76%);
-  box-shadow: var(--material-highlight), 0 3px 8px #0008;
+/* Frame-pinned elastic backing sheet */
+.pm-root [data-pm-sheet] {
+  position: relative;
+  isolation: isolate;
+  color: var(--pm-ink);
+  background:
+    radial-gradient(circle 160px at var(--pm-hx, 50%) var(--pm-hy, 0%), var(--pm-sheen-color), transparent 74%),
+    repeating-linear-gradient(90deg, transparent 0 23px, var(--pm-grid-line) 23px 24px),
+    repeating-linear-gradient(0deg, transparent 0 23px, var(--pm-grid-line) 23px 24px),
+    var(--pm-housing);
+  border-color: var(--pm-rim);
+  border-top: 2px solid #a1baaa;
+  border-radius: var(--pm-panel-radius);
+  box-shadow: var(--pm-highlight), 0 16px 40px #030604b3;
+  transform-origin: var(--pm-origin, 50%) 0;
 }
 
-.ui-photoelastic .stack-game #polarizer-dial:active {
-  border-color: var(--material-rim-active);
+@media (prefers-reduced-motion: no-preference) {
+  .pm-root [data-pm-sheet] { cursor: grab; }
+  .pm-root [data-pm-sheet] :is(button, input, select, textarea, summary, a, label) { cursor: pointer; }
+  .pm-root [data-pm-sheet] :is(p, h1, h2, h3, output, span) { cursor: auto; }
+  .pm-root [data-pm-sheet].pm-sheet-held { cursor: grabbing; }
+  .pm-root [data-pm-sheet][popover]:popover-open {
+    animation: pm-panel-open 170ms cubic-bezier(.2, .75, .3, 1) both;
+  }
 }
 
-.ui-photoelastic .stack-game #polarizer-dial .dial-ring {
+.pm-root [data-pm-sheet] > .pm-sheet-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--pm-sheet-opacity, 0);
+}
+
+@keyframes pm-panel-open {
+  from { transform: perspective(800px) rotateX(-5deg) translateY(-4px); opacity: .88; }
+  to { transform: perspective(800px) rotateX(0) translateY(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pm-root [data-pm-sheet],
+  .pm-root [data-pm-role="latch"]::after { transition: none; animation: none; }
+}
+
+@media (forced-colors: active) {
+  .pm-root .pm-stress-face,
+  .pm-root .pm-sheet-surface,
+  .pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"])::before { display: none; }
+  .pm-root [data-pm-role]:focus-visible { outline-color: Highlight; }
+  .pm-root [data-pm-role][aria-pressed="true"] { border-color: Highlight; }
+}
+
+/* ==========================================================================
+ * Force Chains Host Integration (keeps framework core above 100% portable)
+ * ========================================================================== */
+.pm-root.ui-photoelastic .stack-game .top-tools [data-pm-role="plate"] {
+  background: var(--pm-well);
+  color: var(--pm-ink);
+  border-color: var(--pm-control-rim, var(--pm-rim));
+}
+
+.pm-root.ui-photoelastic .stack-game .top-tools [data-pm-role="plate"]:not(:disabled):hover {
+  background: var(--pm-well);
+  border-color: var(--pm-control-rim, var(--pm-rim-active));
+}
+
+.pm-root.ui-photoelastic .stack-game:has(#controls-menu:popover-open) #menu-button,
+.pm-root.ui-photoelastic .stack-game:has(#levels-menu:popover-open) #levels-button {
+  --pm-cap: var(--pm-seat);
+  border-color: var(--pm-control-rim, var(--pm-rim-active));
+  box-shadow: inset 0 2px 5px #050b09bd, inset 0 -1px #dafaed36;
+  opacity: 1;
+}
+
+.pm-root.ui-photoelastic .stack-game #levels-menu .level-node.active {
+  --pm-cap: linear-gradient(160deg, #57402b, #342c20);
+  --pm-control-rim: #d3a360;
+}
+
+.pm-root.ui-photoelastic .stack-game #polarizer-dial .dial-ring {
   background: radial-gradient(circle, #283c37aa, #17262144);
   border-color: #9bb9a98c;
 }
 
-.ui-photoelastic .stack-game :is(#controls-menu, #levels-menu) {
-  color: var(--material-ink);
-  background: var(--material-housing);
-  border-color: var(--material-rim);
-  border-radius: .7rem;
-  box-shadow: var(--material-highlight), 0 16px 40px #030604b3;
-  transform-origin: var(--material-origin, 50%) 0;
-}
-
-.ui-photoelastic .stack-game #controls-menu { --material-origin: 80%; }
-.ui-photoelastic .stack-game #levels-menu { --material-origin: 20%; }
-
-.ui-photoelastic .stack-game :is(#controls-menu, #levels-menu) {
-  border-top: 2px solid #a1baaa;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ui-photoelastic .stack-game :is(#controls-menu, #levels-menu):popover-open {
-    animation: material-panel-open 170ms cubic-bezier(.2, .75, .3, 1) both;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ui-photoelastic .stack-game :is(#controls-menu, #levels-menu),
-  .ui-photoelastic .stack-game #guided-placement::after { transition: none; }
-}
-
-@keyframes material-panel-open {
-  from { transform: perspective(800px) rotateX(-6deg) translateY(-4px); opacity: .85; }
-  to { transform: perspective(800px) rotateX(0) translateY(0); opacity: 1; }
-}
-
-@media (forced-colors: active) {
-  .ui-photoelastic .stack-game .material-stress-face,
-  .ui-photoelastic .stack-game [data-material-contact="plate"]::before { display: none; }
-  .ui-photoelastic .stack-game [data-material-contact]:focus-visible { outline-color: Highlight; }
-  .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks, #guided-placement)[data-material-contact="plate"][aria-pressed="true"] { border-color: Highlight; }
-}
+.pm-root.ui-photoelastic .stack-game #controls-menu { --pm-origin: 80%; }
+.pm-root.ui-photoelastic .stack-game #levels-menu { --pm-origin: 20%; }

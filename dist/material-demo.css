@@ -1,0 +1,221 @@
+/* Standalone layout styling for material-demo.html (strict CSP safe) */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at 50% 12%, #18231f 0%, #0b110f 70%, #070b0a 100%);
+  color: #edf4ef;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.45;
+}
+
+.demo-shell {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3.5rem;
+  display: grid;
+  gap: 1.5rem;
+}
+
+.demo-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+}
+
+.demo-eyebrow {
+  margin: 0 0 .35rem;
+  font-size: .78rem;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #9bb8a7;
+}
+
+.demo-header h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 600;
+}
+
+.demo-lead {
+  margin: .5rem 0 0;
+  max-width: 58ch;
+  color: #b8ccc0;
+  font-size: .95rem;
+}
+
+.demo-header-actions {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+.demo-back-link {
+  color: #b7d7c5;
+  text-decoration: none;
+  font-size: .88rem;
+  border-bottom: 1px solid #8aa89766;
+  padding-bottom: 2px;
+}
+
+.demo-back-link:hover { color: #edf7f1; }
+
+.demo-bench {
+  padding: 1.4rem;
+  border: 1px solid var(--pm-rim);
+  display: grid;
+  gap: 1.25rem;
+}
+
+.demo-bench h2,
+.demo-cards-section h2,
+.demo-drawer h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.demo-sub {
+  margin: .3rem 0 0;
+  color: #a6beb0;
+  font-size: .88rem;
+}
+
+.demo-bench-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.demo-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.demo-shell button[data-pm-role="plate"],
+.demo-shell button[data-pm-role="latch"] {
+  font: inherit;
+  font-size: .88rem;
+  padding: .58rem .95rem;
+  cursor: pointer;
+}
+
+.demo-shell button[data-pm-role="latch"] {
+  padding-inline-end: 3.1rem;
+  text-align: left;
+}
+
+.demo-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.25rem;
+  align-items: center;
+}
+
+.demo-dial-box {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.demo-dial {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 1px solid var(--pm-rim);
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.demo-dial:active { cursor: grabbing; }
+
+.demo-dial-axis {
+  position: absolute;
+  width: 2px;
+  height: 54%;
+  background: #cfe8da99;
+  border-radius: 2px;
+  transform: rotate(var(--demo-dial-rot, 90deg));
+  pointer-events: none;
+}
+
+.demo-dial-meta {
+  display: grid;
+  gap: .35rem;
+  flex: 1;
+}
+
+.demo-dial-meta label {
+  font-size: .84rem;
+  color: #bfd3c7;
+}
+
+.demo-latches {
+  display: grid;
+  gap: .55rem;
+}
+
+.demo-cards-grid {
+  margin-top: .9rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1rem;
+}
+
+.demo-card {
+  font: inherit;
+  text-align: left;
+  padding: 1.15rem 1.1rem;
+  min-height: 148px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: .55rem;
+  cursor: pointer;
+}
+
+.demo-card-tag {
+  font-size: .74rem;
+  letter-spacing: .04em;
+  color: #9ec0ae;
+}
+
+.demo-card strong {
+  font-size: 1rem;
+}
+
+.demo-card-desc {
+  font-size: .84rem;
+  color: #bfd1c6;
+}
+
+.demo-drawer {
+  width: min(420px, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--pm-rim);
+  margin: 4.5rem auto auto;
+}
+
+.demo-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.demo-drawer-actions {
+  margin-top: 1rem;
+  display: grid;
+  gap: .6rem;
+}

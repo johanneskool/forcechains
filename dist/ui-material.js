@@ -1,71 +1,197 @@
-/* Contact response for the puzzle instrument's photoelastic controls. */
-(function () {
-  if (!document.documentElement.classList.contains('ui-photoelastic') || typeof forceOptics === 'undefined') return;
+/* Photoelastic Material (PhotoelasticUI) — Portable 3D FEM Control Runtime
+ * 100% solver-derived optics (zero precoded fringes):
+ *  - plate / latch -> edge-supported 3D tetrahedral FEM (buildButton)
+ *  - card          -> top-seated peelable 3D tetrahedral FEM (buildCard)
+ *  - dial          -> hub-pinned 3D tetrahedral FEM torque disc (buildDial)
+ *  - hover sheen   -> pure specular light-vector tracking (--pm-hx, --pm-hy)
+ *  - coupled open  -> popover triggers inject real physical impulses into [data-pm-sheet]
+ */
+(function (root) {
+  const optics = {
+    angleRad: Math.PI / 2,
+    polarized: true,
+    circular: true
+  };
+  const sheetHandlers = new WeakMap();
+  const attachedPanels = new WeakSet();
 
-  const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const forcedColors = matchMedia('(forced-colors: active)');
-  const lens = forceOptics.polarizers(0, Math.PI / 2, true);
-  const surface = document.createElement('canvas');
-  surface.className = 'material-stress-face';
+  function getOptics() {
+    return { angleRad: optics.angleRad, polarized: optics.polarized, circular: optics.circular };
+  }
+
+  function setOptics(next) {
+    if (!next || typeof next !== 'object') return;
+    let changed = false;
+    if (typeof next.angleRad === 'number' && Number.isFinite(next.angleRad) && next.angleRad !== optics.angleRad) {
+      optics.angleRad = next.angleRad;
+      changed = true;
+    }
+    if (typeof next.polarized === 'boolean' && next.polarized !== optics.polarized) {
+      optics.polarized = next.polarized;
+      changed = true;
+    }
+    if (typeof next.circular === 'boolean' && next.circular !== optics.circular) {
+      optics.circular = next.circular;
+      changed = true;
+    }
+    if (changed && root.document) {
+      root.document.dispatchEvent(new CustomEvent('pm:optics-change', { detail: getOptics() }));
+      if (press) schedulePaint();
+    }
+  }
+
+  function registerSheet(el, handler) {
+    if (el && typeof handler === 'function') sheetHandlers.set(el, handler);
+  }
+
+  function impulseSheet(el, u, v, dx, dy) {
+    const fn = sheetHandlers.get(el);
+    if (fn) fn(u, v, dx, dy);
+  }
+
+  let press = null;
+  let scheduled = 0;
+
+  const doc = root.document;
+  if (!doc) {
+    const api = { getOptics, setOptics, registerSheet, impulseSheet, attach() {} };
+    if (typeof module === 'object') module.exports = api;
+    else root.PhotoelasticUI = api;
+    return;
+  }
+
+  const lessMotion = root.matchMedia('(prefers-reduced-motion: reduce)');
+  const forcedColors = root.matchMedia('(forced-colors: active)');
+  const surface = doc.createElement('canvas');
+  surface.className = 'pm-stress-face';
   surface.setAttribute('aria-hidden', 'true');
-  surface.width = 64;
-  surface.height = 30;
+  surface.width = 72;
+  surface.height = 36;
   const ctx = surface.getContext('2d');
-  if (!ctx) return;
-  const frame = ctx.createImageData(surface.width, surface.height);
-  let press = null, scheduled = 0;
+  let frame = ctx ? ctx.createImageData(surface.width, surface.height) : null;
+
+  const MAX_CACHE = 16;
+  const modelCache = new Map();
+
+  function getModel(role, material, aspect) {
+    const solidApi = root.forcePhotoelasticSolid;
+    if (!solidApi) return null;
+    const continuum = typeof root.forceContinuum !== 'undefined' ? root.forceContinuum : null;
+    const key = role === 'dial' ? `dial:${material}` : `${role}:${material}:${aspect}`;
+    if (modelCache.has(key)) {
+      const hit = modelCache.get(key);
+      modelCache.delete(key);
+      modelCache.set(key, hit);
+      return hit;
+    }
+    let built;
+    if (role === 'dial') built = solidApi.buildDial(continuum, material);
+    else if (role === 'card') built = solidApi.buildCard(continuum, aspect, material);
+    else built = solidApi.buildButton(continuum, aspect, material);
+    if (modelCache.size >= MAX_CACHE) {
+      const oldest = modelCache.keys().next().value;
+      modelCache.delete(oldest);
+    }
+    modelCache.set(key, built);
+    return built;
+  }
+
+  function resolveMaterial(el) {
+    const host = el.closest?.('[data-pm-material]');
+    return host?.dataset.pmMaterial || 'polycarbonate';
+  }
+
+  function isActiveRoot(el) {
+    return Boolean(el?.closest?.('.pm-root'));
+  }
+
+  function ensureCanvasAspect(rect, isDial) {
+    if (!ctx) return;
+    const targetW = isDial ? 64 : 76;
+    const ratio = rect.width > 0 ? rect.height / rect.width : .5;
+    const targetH = isDial ? 64 : Math.max(28, Math.min(76, Math.round(targetW * ratio)));
+    if (surface.width !== targetW || surface.height !== targetH) {
+      surface.width = targetW;
+      surface.height = targetH;
+      frame = ctx.createImageData(targetW, targetH);
+    }
+  }
 
   function clearPress() {
     if (press) {
-      press.control.style.removeProperty('--material-flex-shape');
-      press.control.classList.remove('material-cap-loaded');
+      press.control.style.removeProperty('--pm-flex-shape');
+      press.control.classList.remove('pm-cap-loaded');
     }
     press = null;
     surface.remove();
   }
 
-  function flexCap(control, x, amplitude, patchLeft, patchRight) {
-    const top = [], bottom = [];
-    const patchWidth = patchRight - patchLeft;
-    // Integrate the same bending moment twice and fix displacement at both supports.
-    const integratedMoment = u => (1 - x) * u ** 3 / 6
-      - (Math.max(0, u - patchLeft) ** 4 - Math.max(0, u - patchRight) ** 4) / (24 * patchWidth);
-    const endpoint = integratedMoment(1);
-    for (let step = 0; step <= 12; step++) {
-      const u = step / 12;
-      const dip = amplitude * 132 * Math.max(0, endpoint * u - integratedMoment(u));
-      const pct = (u * 100).toFixed(2) + '%';
-      top.push(pct + ' ' + dip.toFixed(2) + 'px');
-      bottom.unshift(pct + ' calc(100% - ' + (dip * .24).toFixed(2) + 'px)');
-    }
-    control.style.setProperty('--material-flex-shape', 'polygon(' + [...top, ...bottom].join(', ') + ')');
-  }
+  function paintSolidControl(p, x, y, amplitude) {
+    const solidApi = root.forcePhotoelasticSolid;
+    if (!solidApi || !ctx || !frame) return false;
+    const { control, role, material, rect } = p;
+    ensureCanvasAspect(rect, role === 'dial');
+    const aspect = Math.round((rect.height / Math.max(1, rect.width)) * 12) / 12;
+    const entry = getModel(role, material, aspect);
+    if (!entry) return false;
+    const mat = entry.material || solidApi.MATERIALS.polycarbonate;
+    const parallax = (x - .5) * .26;
+    const liveAngle = optics.angleRad + parallax;
+    let response;
+    let extentX = 1.015;
+    let extentY = (entry.halfHeight || 1) * 1.015;
 
-  const solidButtons = new Map();
-  function paintSolidButton(control, x, y, amplitude) {
-    const rect = control.getBoundingClientRect();
-    const aspect = Math.round(rect.height / rect.width * 12) / 12;
-    if (!solidButtons.has(aspect)) solidButtons.set(aspect, forcePhotoelasticSolid.buildButton(forceContinuum, aspect));
-    const { solid, load, halfHeight } = solidButtons.get(aspect);
-    const response = load(2 * x - 1, (2 * y - 1) * halfHeight, 16 * amplitude);
-    const coordinates = forcePhotoelasticSolid.paint(frame, solid, response, {
-      angle: Math.PI / 2, circular: true, extentX: 1.01, extentY: halfHeight * 1.012,
-      tilt: 1.5, tint: [28, 48, 39]
+    if (role === 'dial') {
+      const nx = 2 * x - 1;
+      const ny = 2 * y - 1;
+      const dx = x - p.startX;
+      const dy = y - p.startY;
+      const tx = Math.hypot(dx, dy) > .02 ? dx : -ny;
+      const ty = Math.hypot(dx, dy) > .02 ? dy : nx;
+      response = entry.load(nx, ny, mat.forceScale * 1.15 * amplitude, tx, ty);
+      extentX = 1.02;
+      extentY = 1.02;
+    } else if (role === 'card') {
+      const nx = 2 * x - 1;
+      const ny = (2 * y - 1) * entry.halfHeight;
+      const pullX = (x - p.startX) * 2.4;
+      const pullY = (y - p.startY) * 2.4;
+      response = entry.load(nx, ny, pullX, pullY, mat.forceScale * 1.1 * amplitude);
+      extentX = 1.04;
+      extentY = entry.halfHeight * 1.04;
+    } else {
+      response = entry.load(2 * x - 1, (2 * y - 1) * entry.halfHeight, mat.forceScale * amplitude);
+    }
+
+    const coordinates = solidApi.paint(frame, entry.solid, response, {
+      angle: liveAngle,
+      circular: optics.circular,
+      extentX,
+      extentY,
+      tilt: mat.tilt,
+      tint: mat.tint,
+      light: optics.polarized,
+      lightPos: [x, y],
+      gloss: mat.gloss
     });
-    const contour = solid.boundary.map(i => {
-      const [u, v] = coordinates[i];
-      return (100 * u / surface.width).toFixed(2) + '% ' + (100 * v / surface.height).toFixed(2) + '%';
-    });
-    control.style.setProperty('--material-flex-shape', 'polygon(' + contour.join(', ') + ')');
-    control.classList.add('material-cap-loaded');
+
+    if (role !== 'dial') {
+      const contour = entry.solid.boundary.map(i => {
+        const [u, v] = coordinates[i];
+        return (100 * u / surface.width).toFixed(2) + '% ' + (100 * v / surface.height).toFixed(2) + '%';
+      });
+      control.style.setProperty('--pm-flex-shape', 'polygon(' + contour.join(', ') + ')');
+      control.classList.add('pm-cap-loaded');
+    }
+
     ctx.putImageData(frame, 0, 0);
-    // The rim is part of the projected mesh, so its highlights travel with the cap.
+    // The lit rim belongs to the projected 3D FEM boundary so it travels with the cap.
     const rim = ctx.createLinearGradient(0, 0, 0, surface.height);
-    rim.addColorStop(0, 'rgba(217, 242, 228, .8)');
-    rim.addColorStop(.55, 'rgba(130, 176, 152, .48)');
-    rim.addColorStop(1, 'rgba(23, 40, 35, .9)');
+    rim.addColorStop(0, 'rgba(224, 246, 234, .82)');
+    rim.addColorStop(.55, 'rgba(132, 180, 156, .48)');
+    rim.addColorStop(1, 'rgba(20, 36, 31, .9)');
     ctx.beginPath();
-    for (const [i, id] of solid.boundary.entries()) {
+    for (const [i, id] of entry.solid.boundary.entries()) {
       const [u, v] = coordinates[id];
       if (i) ctx.lineTo(u, v);
       else ctx.moveTo(u, v);
@@ -74,6 +200,7 @@
     ctx.strokeStyle = rim;
     ctx.lineWidth = 1.15;
     ctx.stroke();
+    return true;
   }
 
   function showStress(now) {
@@ -91,80 +218,77 @@
     press.lastFrame = now;
     const x = press.fx, y = press.fy;
     const following = Math.abs(x - press.x) + Math.abs(y - press.y) > .003;
-    // Obtain a brief press even for a keyboard activation or a very quick tap.
-    const decay = released === null ? 1 : Math.max(0, 1 - (now - released) / 140);
+    const decay = released === null ? 1 : Math.max(0, 1 - (now - released) / 150);
     if (!decay) {
       clearPress();
       return;
     }
     const amplitude = Math.min(1, .34 + age / 55) * decay * decay;
-    const dial = control.dataset.materialContact === 'dial';
-    if (!dial && typeof forcePhotoelasticSolid !== 'undefined' && typeof forceContinuum !== 'undefined') {
-      paintSolidButton(control, x, y, amplitude);
-      if (released !== null || age < 55 || following) schedulePaint();
-      return;
-    }
-    const patchLeft = x - .09, patchRight = x + .09;
-    const patchWidth = patchRight - patchLeft;
-    if (!dial) flexCap(control, x, amplitude, patchLeft, patchRight);
-    for (let row = 0; row < surface.height; row++) {
-      const v = (row + .5) / surface.height;
-      for (let col = 0; col < surface.width; col++) {
-        const u = (col + .5) / surface.width;
-        const dx = u - x, dy = v - y;
-        const offset = (row * surface.width + col) * 4;
-        const contact = 85 * Math.exp(-78 * (dx * dx + dy * dy));
-        let q, shear;
-        if (dial) {
-          // A local tangential load transmits shear between the finger and the hub.
-          const rx = u - .5, ry = v - .5;
-          const radius = Math.hypot(rx, ry);
-          const along = (rx * (x - .5) + ry * (y - .5)) * 4;
-          const alongWeight = Math.max(0, along) * Math.max(0, 1 - (radius - .23) ** 2 * 11);
-          q = (contact + 115 * alongWeight * (rx * rx - ry * ry)) * amplitude;
-          shear = 245 * alongWeight * rx * ry * amplitude;
-        } else {
-          // Distribute the load across a fingertip-width patch. Integrating the
-          // load along the span gives continuous shear and bending through it.
-          const depth = 2 * v - 1;
-          const fromLeft = Math.max(0, u - patchLeft);
-          const fromRight = Math.max(0, u - patchRight);
-          const moment = (1 - x) * u - (fromLeft ** 2 - fromRight ** 2) / (2 * patchWidth);
-          const shearFactor = 1 - x - (fromLeft - fromRight) / patchWidth;
-          q = (530 * moment * depth - contact) * amplitude;
-          shear = 108 * shearFactor * (1 - depth * depth) * amplitude;
-        }
-        for (let channel = 0; channel < 3; channel++) {
-          frame.data[offset + channel] = 255 * Math.sqrt(Math.max(0, forceOptics.transmission(q, shear, channel, lens)));
-        }
-        frame.data[offset + 3] = dial ? 255 : 160 + 70 * Math.exp(-22 * dx * dx);
-      }
-    }
-    ctx.putImageData(frame, 0, 0);
-    if (released !== null || age < 55 || following) schedulePaint();
+    const painted = paintSolidControl(press, x, y, amplitude);
+    if (painted && (released !== null || age < 55 || following)) schedulePaint();
+    else if (!painted) clearPress();
   }
 
   function schedulePaint() {
-    if (!scheduled) scheduled = requestAnimationFrame(showStress);
+    if (!scheduled) scheduled = root.requestAnimationFrame(showStress);
   }
 
   function findContact(target) {
-    const control = target.closest?.('.stack-game [data-material-contact]');
+    const control = target.closest?.('.pm-root [data-pm-role]');
     return control && !control.disabled ? control : null;
   }
 
   function pressControl(control, x, y, pointer, released = null) {
-    if (lessMotion.matches || forcedColors.matches) return;
+    if (lessMotion.matches || forcedColors.matches || !root.forcePhotoelasticSolid) return;
     if (press) clearPress();
-    const clamp = n => Math.max(.12, Math.min(.88, n));
+    const box = control.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const clamp = n => Math.max(.1, Math.min(.9, n));
     const now = performance.now();
     const fx = clamp(x), fy = clamp(y);
-    press = { control, x: fx, y: fy, fx, fy, pointer, down: now, lastFrame: now, released };
+    press = {
+      control,
+      role: control.dataset.pmRole || 'plate',
+      material: resolveMaterial(control),
+      rect: box,
+      x: fx,
+      y: fy,
+      startX: fx,
+      startY: fy,
+      fx,
+      fy,
+      pointer,
+      down: now,
+      lastFrame: now,
+      released
+    };
     control.prepend(surface);
     schedulePaint();
   }
 
-  document.addEventListener('pointerdown', event => {
+  // Hover specular sheen (pure surface optics, zero rAF loop)
+  doc.addEventListener('pointermove', event => {
+    if (press && event.pointerId === press.pointer && press.released === null) {
+      const box = press.control.getBoundingClientRect();
+      if (box.width && box.height) {
+        press.rect = box;
+        press.x = Math.min(.92, Math.max(.08, (event.clientX - box.left) / box.width));
+        press.y = Math.min(.92, Math.max(.08, (event.clientY - box.top) / box.height));
+        schedulePaint();
+      }
+    }
+    if (event.pointerType === 'touch' || lessMotion.matches || forcedColors.matches) return;
+    const target = event.target.closest?.('.pm-root [data-pm-role], .pm-root [data-pm-sheet]');
+    if (!target || !isActiveRoot(target)) return;
+    const box = target.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const hx = ((event.clientX - box.left) / box.width * 100).toFixed(1) + '%';
+    const hy = ((event.clientY - box.top) / box.height * 100).toFixed(1) + '%';
+    target.style.setProperty('--pm-hx', hx);
+    target.style.setProperty('--pm-hy', hy);
+  }, true);
+
+  doc.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !event.isPrimary) return;
     const control = findContact(event.target);
     if (!control) return;
@@ -175,38 +299,50 @@
   }, true);
 
   for (const type of ['pointerup', 'pointercancel']) {
-    document.addEventListener(type, event => {
+    doc.addEventListener(type, event => {
       if (!press || event.pointerId !== press.pointer) return;
       press.released = performance.now();
       schedulePaint();
     }, true);
   }
 
-  document.addEventListener('pointermove', event => {
-    if (!press || event.pointerId !== press.pointer || press.released !== null) return;
-    const box = press.control.getBoundingClientRect();
-    if (!box.width || !box.height) return;
-    press.x = Math.min(.88, Math.max(.12, (event.clientX - box.left) / box.width));
-    press.y = Math.min(.88, Math.max(.12, (event.clientY - box.top) / box.height));
-    schedulePaint();
-  }, true);
+  root.addEventListener('blur', clearPress);
 
-  window.addEventListener('blur', clearPress);
-
-  document.addEventListener('click', event => {
+  doc.addEventListener('click', event => {
     const control = event.detail === 0 && findContact(event.target);
-    if (control) pressControl(control, .5, .42, null, performance.now());
+    if (control) pressControl(control, .5, .45, null, performance.now());
   }, true);
 
-  for (const panel of document.querySelectorAll('#controls-menu, #levels-menu')) {
-    const trigger = document.querySelector(`[popovertarget="${panel.id}"]`);
-    panel.addEventListener('toggle', event => {
-      if (event.newState !== 'open' || !trigger) return;
-      const anchor = trigger.getBoundingClientRect();
-      const bounds = panel.getBoundingClientRect();
-      if (!bounds.width) return;
-      const origin = Math.max(4, Math.min(bounds.width - 4, anchor.left + anchor.width / 2 - bounds.left));
-      panel.style.setProperty('--material-origin', `${origin}px`);
-    });
+  // Coupled assemblies: anchor popovers to their trigger and send a real physical impulse into [data-pm-sheet].
+  function attach(container = doc) {
+    if (!container?.querySelectorAll) return;
+    for (const panel of container.querySelectorAll('[popover][data-pm-sheet]')) {
+      if (attachedPanels.has(panel)) continue;
+      attachedPanels.add(panel);
+      panel.addEventListener('toggle', event => {
+        if (event.newState !== 'open' || !isActiveRoot(panel)) return;
+        const trigger = panel.id ? doc.querySelector(`[popovertarget="${panel.id}"]`) : null;
+        let originU = .5;
+        if (trigger) {
+          const anchor = trigger.getBoundingClientRect();
+          const bounds = panel.getBoundingClientRect();
+          if (bounds.width) {
+            const origin = Math.max(4, Math.min(bounds.width - 4, anchor.left + anchor.width / 2 - bounds.left));
+            panel.style.setProperty('--pm-origin', `${origin}px`);
+            originU = Math.max(.12, Math.min(.88, origin / bounds.width));
+          }
+        }
+        // Transfer the latch-release impulse into the sheet's top attachment point.
+        if (!lessMotion.matches && !forcedColors.matches) {
+          impulseSheet(panel, originU, .12, (originU - .5) * .018, .055);
+        }
+      });
+    }
   }
-})();
+
+  attach(doc);
+
+  const api = { getOptics, setOptics, registerSheet, impulseSheet, attach };
+  if (typeof module === 'object') module.exports = api;
+  else root.PhotoelasticUI = api;
+})(globalThis);

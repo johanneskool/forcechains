@@ -1,4 +1,5 @@
 /* Quasistatic small-strain 3D FEM and integrated photoelasticity.
+ * Standalone zero-dependency solver for PhotoelasticUI and Force Chains.
  * Mesh coordinates are normalized by the specimen half-width; displacements
  * solve in units of that length, with applied forces divided by E * length².
  */
@@ -7,7 +8,94 @@
   const mu = .5 / (1 + poisson);
   const lambda = poisson / ((1 + poisson) * (1 - 2 * poisson));
   const wavelengths = [630e-9, 540e-9, 460e-9];
-  const stressOptic = 78e-12;
+  const defaultStressOptic = 78e-12;
+
+  const MATERIALS = {
+    polycarbonate: {
+      youngs: 2.6e9,
+      stressOptic: 78e-12,
+      thickness: .08,
+      tint: [30, 50, 42],
+      forceScale: 16,
+      tilt: 1.55,
+      gloss: 20
+    },
+    elastomer: {
+      youngs: .55e9,
+      stressOptic: 28e-12,
+      thickness: .11,
+      tint: [40, 50, 56],
+      forceScale: 7.5,
+      tilt: 2.4,
+      gloss: 14
+    },
+    acrylic: {
+      youngs: 3.2e9,
+      stressOptic: 26e-12,
+      thickness: .085,
+      tint: [34, 44, 54],
+      forceScale: 18,
+      tilt: 1.15,
+      gloss: 30
+    }
+  };
+
+  function getMaterial(name) {
+    return MATERIALS[name] || MATERIALS.polycarbonate;
+  }
+
+  function makeBoxMesh(w, h, nx, ny) {
+    const verts = [];
+    const tris = [];
+    const boundary = [];
+    for (let j = 0; j <= ny; j++) {
+      const y = (j / ny - .5) * h;
+      for (let i = 0; i <= nx; i++) {
+        verts.push((i / nx - .5) * w, y);
+      }
+    }
+    const stride = nx + 1;
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const a = j * stride + i, b = a + 1, c = a + stride, d = c + 1;
+        tris.push(a, b, d, a, d, c);
+      }
+    }
+    for (let i = 0; i <= nx; i++) boundary.push(i);
+    for (let j = 1; j <= ny; j++) boundary.push(j * stride + nx);
+    for (let i = nx - 1; i >= 0; i--) boundary.push(ny * stride + i);
+    for (let j = ny - 1; j >= 1; j--) boundary.push(j * stride);
+    return { verts, tris, boundary };
+  }
+
+  function makeDiscMesh(radius, rings, segs) {
+    const verts = [0, 0];
+    const tris = [];
+    const boundary = [];
+    for (let ring = 1; ring <= rings; ring++) {
+      const r = radius * ring / rings;
+      for (let s = 0; s < segs; s++) {
+        const a = (s / segs) * 2 * Math.PI;
+        verts.push(Math.cos(a) * r, Math.sin(a) * r);
+      }
+    }
+    for (let s = 0; s < segs; s++) {
+      const next = (s + 1) % segs;
+      tris.push(0, 1 + s, 1 + next);
+    }
+    for (let ring = 1; ring < rings; ring++) {
+      const inner = 1 + (ring - 1) * segs;
+      const outer = 1 + ring * segs;
+      for (let s = 0; s < segs; s++) {
+        const next = (s + 1) % segs;
+        tris.push(inner + s, outer + s, outer + next);
+        tris.push(inner + s, outer + next, inner + next);
+      }
+    }
+    const outerStart = 1 + (rings - 1) * segs;
+    for (let s = 0; s < segs; s++) boundary.push(outerStart + s);
+    return { verts, tris, boundary };
+  }
 
   function cross(a, b) {
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -42,7 +130,7 @@
     }
   }
 
-  function createSolid(mesh, { thickness, lengthMetres, youngs, support }) {
+  function createSolid(mesh, { thickness, lengthMetres, youngs, stressOptic = defaultStressOptic, support }) {
     const layers = 2;
     const count = mesh.verts.length / 2;
     const points = [];
@@ -160,13 +248,13 @@
       let thicknessChange = 0;
       for (const i of nodes) thicknessChange += movement[(layers * count + i) * 3 + 2] - movement[i * 3 + 2];
       const depth = Math.max(0, thickness + thicknessChange / 3) * lengthMetres / (layers * 3);
-      return polarizedColour(rays[triangle].map(el => ({ depth, stress: response.stress[el.index] })), angle, circular);
+      return polarizedColour(rays[triangle].map(el => ({ depth, stress: response.stress[el.index] })), angle, circular, stressOptic);
     }
 
-    return { points, count, layers, triangles, boundary: mesh.boundary, youngs, lengthMetres, response, colour };
+    return { points, count, layers, triangles, boundary: mesh.boundary, youngs, stressOptic, lengthMetres, response, colour };
   }
 
-  function polarizedColour(path, angle, circular) {
+  function polarizedColour(path, angle, circular, stressOptic = defaultStressOptic) {
     return wavelengths.map(wavelength => {
       // Real and imaginary components of the Jones vector in the scene basis.
       let xr = circular ? .5 : 1, xi = circular ? .5 : 0;
@@ -196,10 +284,14 @@
     });
   }
 
-  function paint(image, solid, response, { angle, circular, extentX, extentY, tilt = 0, tint, light = true, opticalOnly = false }) {
+  function paint(image, solid, response, {
+    angle, circular, extentX, extentY, tilt = 0, tint, light = true,
+    opticalOnly = false, lightPos = null, gloss = 16
+  }) {
     const { width, height, data } = image;
     const coordinates = [];
     const vertexColours = new Float32Array(solid.count * 3);
+    const vertexDepth = new Float32Array(solid.count);
     const weights = new Uint16Array(solid.count);
     const front = solid.layers * solid.count;
     data.fill(0);
@@ -208,8 +300,11 @@
       const dx = response.displacement[(front + i) * 3];
       const dy = response.displacement[(front + i) * 3 + 1];
       const dz = response.displacement[(front + i) * 3 + 2];
-      coordinates.push([(x + dx + tilt * dz + extentX) * width / (2 * extentX),
-        (y + dy + tilt * dz + extentY) * height / (2 * extentY)]);
+      vertexDepth[i] = dz;
+      coordinates.push([
+        (x + dx + tilt * dz + extentX) * width / (2 * extentX),
+        (y + dy + tilt * dz + extentY) * height / (2 * extentY)
+      ]);
     }
     for (const [index, triangle] of solid.triangles.entries()) {
       const colour = light ? solid.colour(response, index, angle, circular) : [0, 0, 0];
@@ -218,11 +313,18 @@
         for (let k = 0; k < 3; k++) vertexColours[id * 3 + k] += colour[k];
       }
     }
+    const lx = lightPos ? lightPos[0] * width : width * .36;
+    const ly = lightPos ? lightPos[1] * height : height * .18;
     const edge = (a, b, x, y) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
     for (const ids of solid.triangles) {
       const [a, b, c] = ids.map(id => coordinates[id]);
       const area = edge(a, b, c[0], c[1]);
       if (Math.abs(area) < 1e-8) continue;
+      // Approximate surface slope across the triangle from front-layer dz for live specular reflection.
+      const za = vertexDepth[ids[0]], zb = vertexDepth[ids[1]], zc = vertexDepth[ids[2]];
+      const dzx = ((zb - za) * (c[1] - a[1]) - (zc - za) * (b[1] - a[1])) / area;
+      const dzy = ((zc - za) * (b[0] - a[0]) - (zb - za) * (c[0] - a[0])) / area;
+      const slopeBoost = opticalOnly ? 0 : Math.min(34, Math.hypot(dzx, dzy) * 1400);
       const left = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
       const right = Math.min(width, Math.ceil(Math.max(a[0], b[0], c[0])));
       const top = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])));
@@ -234,12 +336,18 @@
           const wc = 1 - wa - wb;
           if (Math.min(wa, wb, wc) < -1e-6) continue;
           const offset = (y * width + x) * 4;
-          const highlight = opticalOnly ? 0 : 14 * (1 - y / height);
+          let highlight = 0;
+          if (!opticalOnly) {
+            const dx = (x + .5 - lx) / width;
+            const dy = (y + .5 - ly) / height;
+            const spec = Math.exp(-5.5 * (dx * dx + dy * dy));
+            highlight = (gloss * .65) * (1 - y / height) + gloss * spec + slopeBoost * (.4 + .6 * spec);
+          }
           for (let k = 0; k < 3; k++) {
             const spectral = wa * vertexColours[ids[0] * 3 + k] / weights[ids[0]]
               + wb * vertexColours[ids[1] * 3 + k] / weights[ids[1]]
               + wc * vertexColours[ids[2] * 3 + k] / weights[ids[2]];
-            data[offset + k] = opticalOnly ? 255 * spectral : tint[k] + highlight + 170 * spectral;
+            data[offset + k] = opticalOnly ? 255 * spectral : Math.min(255, tint[k] + highlight + 172 * spectral);
           }
           data[offset + 3] = 255;
         }
@@ -248,11 +356,14 @@
     return coordinates;
   }
 
-  function buildButton(continuum, aspect) {
-    const halfHeight = Math.max(.32, Math.min(.95, aspect));
-    const mesh = continuum.createBoxMesh(0, 0, 2, 2 * halfHeight, 8, 4);
+  function buildButton(continuum, aspect, material = 'polycarbonate') {
+    const mat = getMaterial(material);
+    const halfHeight = Math.max(.28, Math.min(.98, aspect));
+    const mesh = continuum?.createBoxMesh
+      ? continuum.createBoxMesh(0, 0, 2, 2 * halfHeight, 8, 4)
+      : makeBoxMesh(2, 2 * halfHeight, 8, 4);
     const solid = createSolid(mesh, {
-      thickness: .08, youngs: 2.6e9, lengthMetres: .017,
+      thickness: mat.thickness, youngs: mat.youngs, stressOptic: mat.stressOptic, lengthMetres: .017,
       support: (p, layer) => layer === 0 && Math.abs(p[0]) > .99
     });
     function load(x, y, newtons) {
@@ -269,12 +380,83 @@
       for (let i = front; i < solid.points.length; i++) forces[i * 3 + 2] *= factor;
       return solid.response(forces);
     }
-    return { solid, halfHeight, load };
+    return { solid, halfHeight, material: mat, load };
+  }
+
+  function buildCard(continuum, aspect, material = 'polycarbonate') {
+    const mat = getMaterial(material);
+    const halfHeight = Math.max(.35, Math.min(1.15, aspect));
+    const mesh = continuum?.createBoxMesh
+      ? continuum.createBoxMesh(0, 0, 2, 2 * halfHeight, 8, 6)
+      : makeBoxMesh(2, 2 * halfHeight, 8, 6);
+    // Seated along the top spine so pulling a lower corner bends the card diagonally.
+    const solid = createSolid(mesh, {
+      thickness: mat.thickness * .82, youngs: mat.youngs, stressOptic: mat.stressOptic, lengthMetres: .022,
+      support: (p, layer) => layer === 0 && p[1] < -halfHeight + .03
+    });
+    function load(x, y, pullX, pullY, newtons) {
+      const forces = new Float64Array(solid.points.length * 3);
+      let total = 0;
+      const front = solid.layers * solid.count;
+      for (let i = front; i < solid.points.length; i++) {
+        const [u, v] = solid.points[i];
+        const weight = Math.exp(-16 * ((u - x) ** 2 + (v - y) ** 2));
+        forces[i * 3] = pullX * weight;
+        forces[i * 3 + 1] = pullY * weight;
+        forces[i * 3 + 2] = .65 * weight;
+        total += weight;
+      }
+      const factor = newtons / (Math.max(1e-6, total) * solid.youngs * solid.lengthMetres ** 2);
+      for (let i = front; i < solid.points.length; i++) {
+        forces[i * 3] *= factor;
+        forces[i * 3 + 1] *= factor;
+        forces[i * 3 + 2] *= factor;
+      }
+      return solid.response(forces);
+    }
+    return { solid, halfHeight, material: mat, load };
+  }
+
+  function buildDial(continuum, material = 'polycarbonate') {
+    const mat = getMaterial(material);
+    const mesh = continuum?.createDiscMesh
+      ? continuum.createDiscMesh(0, 0, 1, 2, 16)
+      : makeDiscMesh(1, 2, 16);
+    // Pinned at the central shaft collar on the back layer so rim torque shears cleanly into the hub.
+    const solid = createSolid(mesh, {
+      thickness: .18, youngs: mat.youngs, stressOptic: mat.stressOptic, lengthMetres: .022,
+      support: (p, layer, node) => node === 0 || (layer === 0 && Math.hypot(p[0], p[1]) < .55)
+    });
+    function load(x, y, newtons, tx = -y, ty = x) {
+      const forces = new Float64Array(solid.points.length * 3);
+      const tLen = Math.hypot(tx, ty) || 1;
+      const ux = tx / tLen, uy = ty / tLen;
+      let total = 0;
+      const front = solid.layers * solid.count;
+      for (let i = front + 1; i < solid.points.length; i++) {
+        const [u, v] = solid.points[i];
+        const weight = Math.exp(-12 * ((u - x) ** 2 + (v - y) ** 2));
+        forces[i * 3] = ux * weight;
+        forces[i * 3 + 1] = uy * weight;
+        forces[i * 3 + 2] = -.45 * weight;
+        total += weight;
+      }
+      const factor = newtons / (Math.max(1e-6, total) * solid.youngs * solid.lengthMetres ** 2);
+      for (let i = front + 1; i < solid.points.length; i++) {
+        forces[i * 3] *= factor;
+        forces[i * 3 + 1] *= factor;
+        forces[i * 3 + 2] *= factor;
+      }
+      return solid.response(forces);
+    }
+    return { solid, material: mat, load };
   }
 
   function buildDisc(continuum, material = 'polycarbonate') {
     const youngs = material === 'silicone' ? 8e6 : material === 'brass' ? 100e9 : 2.6e9;
-    const mesh = continuum.createDiscMesh(0, 0, 1, 2, 16);
+    const mesh = continuum?.createDiscMesh
+      ? continuum.createDiscMesh(0, 0, 1, 2, 16)
+      : makeDiscMesh(1, 2, 16);
     const solid = createSolid(mesh, {
       thickness: .28, youngs, lengthMetres: .025,
       support: (_p, layer, node, axis) => (node === 0 && layer === 1)
@@ -306,7 +488,16 @@
     return { solid, load };
   }
 
-  const api = { createSolid, polarizedColour, paint, buildButton, buildDisc };
+  const api = {
+    MATERIALS,
+    createSolid,
+    polarizedColour,
+    paint,
+    buildButton,
+    buildCard,
+    buildDial,
+    buildDisc
+  };
   if (typeof module === 'object') module.exports = api;
   else root.forcePhotoelasticSolid = api;
 })(globalThis);

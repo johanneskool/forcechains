@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const continuum = require('../dist/continuum-fem.js');
-const { buildButton, buildDisc, paint, polarizedColour } = require('../dist/photoelastic-solid.js');
+const { buildButton, buildCard, buildDial, buildDisc, paint, polarizedColour } = require('../dist/photoelastic-solid.js');
 
 test('through-thickness transmission respects the polarizers and the order of the stressed layers', () => {
   for (const circular of [true, false]) {
@@ -42,4 +42,24 @@ test('diametric disc loads flatten the loaded sides and produce fringes inside t
   });
   assert.equal(image.data[3], 0);
   assert.ok(image.data.some((value, i) => i % 4 !== 3 && value > 60));
+});
+
+test('standalone 3D FEM builders (card, dial, presets) work without continuum-fem.js', () => {
+  const poly = buildButton(null, .5, 'polycarbonate');
+  const elas = buildButton(null, .5, 'elastomer');
+  const pDisp = poly.load(0, 0, 10).displacement;
+  const eDisp = elas.load(0, 0, 10).displacement;
+  const pPeak = Math.max(...Array.from(pDisp, Math.abs));
+  const ePeak = Math.max(...Array.from(eDisp, Math.abs));
+  assert.ok(ePeak > pPeak * 2, 'elastomer should deform significantly more than polycarbonate under equal load');
+
+  const card = buildCard(null, .75, 'polycarbonate');
+  const cRes = card.load(.7, .5, .4, .3, 12);
+  assert.ok(cRes.stress.some(([q, u]) => Math.hypot(q, u) > 1e5));
+
+  const dial = buildDial(null, 'acrylic');
+  const dRes = dial.load(.7, 0, 14, 0, 1);
+  // Central hub node 0 remains fixed across all layers
+  assert.deepEqual([...dRes.displacement.subarray(0, 3)], [0, 0, 0]);
+  assert.ok(dRes.stress.some(([q, u]) => Math.hypot(q, u) > 1e5));
 });
