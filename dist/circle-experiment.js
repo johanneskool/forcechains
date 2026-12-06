@@ -86,6 +86,7 @@
     const pathBuffers = { idOf, i, j, x, y, compression, flags };
     let nextId = 0, contactCount = 0, push = null, floorClosed = true, pathsEnabled = true;
     let stackGate = null, stackGate2 = null, puzzleTargetId = -1;
+    const stackUndoSnapshots = [];
 
     // Available grains form a closed inventory. A drained grain re-enters with its original radius.
     const reservoir = waterfall ? new Float64Array(target) : null;
@@ -420,6 +421,62 @@
         const disk = add(x, surface, r, density, false);
         if (disk) refreshLoads();
         return disk;
+      },
+      pushStackUndo() {
+        if (!stackGame) return false;
+        stackUndoSnapshots.push({
+          solverState: solver.captureState(),
+          disks: disks.map(d => ({
+            id: d.id, index: d.index, radius: d.radius, density: d.density,
+            pinned: d.pinned, heavy: d.heavy, soft: d.soft, isTarget: d.isTarget, stressScale: d.stressScale
+          })),
+          nextId, puzzleTargetId, floorClosed,
+          stackGate: stackGate ? [...stackGate] : null,
+          stackGate2: stackGate2 ? [...stackGate2] : null
+        });
+        if (stackUndoSnapshots.length > 30) stackUndoSnapshots.shift();
+        return true;
+      },
+      undoStack() {
+        if (!stackGame || !stackUndoSnapshots.length) return false;
+        const snap = stackUndoSnapshots.pop();
+        solver.restoreState(snap.solverState);
+        disks.length = 0;
+        byId.fill(undefined);
+        slotOf.fill(-1);
+        idOf.fill(0);
+        stressScaleOf.fill(0);
+        for (let slot = 0; slot < snap.disks.length; slot++) {
+          const s = snap.disks[slot];
+          const index = s.index;
+          const pos = { x: solver.x[index], y: solver.y[index] };
+          const velocity = { x: solver.vx[index], y: solver.vy[index], lengthSquared() { return this.x*this.x + this.y*this.y; } };
+          const body = {
+            getPosition() { pos.x = solver.x[index]; pos.y = solver.y[index]; return pos; },
+            getLinearVelocity() { velocity.x = solver.vx[index]; velocity.y = solver.vy[index]; return velocity; },
+            getAngularVelocity() { return solver.spin[index]; },
+            isAwake() { return Boolean(solver.awake[index]); }
+          };
+          const disk = {
+            id: s.id, index, slot, radius: s.radius, density: s.density,
+            pinned: s.pinned, heavy: s.heavy, soft: s.soft, isTarget: s.isTarget,
+            body, stressScale: s.stressScale, get angle() { return solver.angle[index]; }
+          };
+          disks.push(disk);
+          byId[index] = disk;
+          slotOf[index] = slot;
+          idOf[index] = s.id;
+          stressScaleOf[index] = s.stressScale;
+        }
+        nextId = snap.nextId;
+        puzzleTargetId = snap.puzzleTargetId;
+        floorClosed = snap.floorClosed;
+        stackGate = snap.stackGate ? [...snap.stackGate] : null;
+        stackGate2 = snap.stackGate2 ? [...snap.stackGate2] : null;
+        push = null;
+        solver.takeAudioEvents();
+        refreshLoads();
+        return true;
       },
       restoreStack(savedDisks) {
         if (!stackGame || !Array.isArray(savedDisks)) return false;

@@ -485,16 +485,16 @@ function drawChamber(now) {
     ctx.moveTo(bxR - arm, byB); ctx.lineTo(bxR, byB); ctx.lineTo(bxR, byB - arm);
     ctx.stroke();
 
-    // 5. Physical 3-slot stone staging rack: vertical beside right jaw on desktop, horizontal top-cradle on mobile!
+    // 5. Minimal held-disc staging slot: hidden at t=0 when empty, revealed only when a disc is in hand!
     stackRackSlots.length = 0;
     const availRight = worldRight - (rightWall + jawW);
-    if (canPlaceInPuzzle()) {
+    if (canPlaceInPuzzle() && stackHand.length > 0) {
       const mobileRack = availRight <= 1.85;
-      const holdingAny = stackHand.length > 0;
+      const slotCount = Math.min(MAX_STACK_HAND, stackHand.length);
       const socketR = mobileRack ? .44 : .58;
-      const slotPitch = mobileRack ? 1.12 : 1.48;
-      const rackW = mobileRack ? slotPitch * MAX_STACK_HAND + .42 : 1.46;
-      const rackH = mobileRack ? 1.16 : slotPitch * MAX_STACK_HAND + .56;
+      const slotPitch = mobileRack ? 1.12 : 1.44;
+      const rackW = mobileRack ? slotPitch * slotCount + .38 : 1.42;
+      const rackH = mobileRack ? 1.12 : slotPitch * slotCount + .38;
       const rackX = mobileRack
         ? (chamber.left + rightWall) * .5 - rackW * .5
         : rightWall + jawW + .42;
@@ -505,61 +505,51 @@ function drawChamber(now) {
       rg.addColorStop(0, '#1e2520e8');
       rg.addColorStop(.5, '#151b17e8');
       rg.addColorStop(1, '#1c221ee8');
-      roundedRect(rackX, rackY, rackW, rackH, .14, rg, holdingAny ? '#c89e52cc' : '#6e735c99');
+      roundedRect(rackX, rackY, rackW, rackH, .14, rg, '#c89e52cc');
       if (!mobileRack) {
         ctx.fillStyle = '#50574a';
-        ctx.fillRect(rightWall + jawW, rackY + .36, rackX - (rightWall + jawW) + .04, .18);
-        ctx.fillRect(rightWall + jawW, rackY + rackH - .50, rackX - (rightWall + jawW) + .04, .18);
-        ctx.save();
-        ctx.font = `600 ${Math.max(.18, 9.5 * css)}px "IBM Plex Mono", ui-monospace, monospace`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = holdingAny ? 'rgba(246, 214, 140, 0.86)' : 'rgba(154, 174, 162, 0.62)';
-        ctx.fillText('TRAY', rackX + rackW * .5, rackY + .20);
-        ctx.restore();
+        ctx.fillRect(rightWall + jawW, rackY + rackH * .5 - .09, rackX - (rightWall + jawW) + .04, .18);
       }
-      for (let s = 0; s < MAX_STACK_HAND; s++) {
-        const cx = mobileRack ? rackX + .21 + slotPitch * (s + .5) : rackX + rackW * .5;
-        const cy = mobileRack ? rackY + rackH * .5 : rackY + .34 + slotPitch * (s + .5);
+      for (let s = 0; s < slotCount; s++) {
+        const cx = mobileRack ? rackX + .19 + slotPitch * (s + .5) : rackX + rackW * .5;
+        const cy = mobileRack ? rackY + rackH * .5 : rackY + .19 + slotPitch * (s + .5);
         const item = stackHand[s];
-        if (item) stackRackSlots.push({ index: s, cx, cy, r: socketR });
+        if (!item) continue;
+        stackRackSlots.push({ index: s, cx, cy, r: socketR });
         const sg = ctx.createRadialGradient(cx, cy, .05, cx, cy, socketR);
-        sg.addColorStop(0, item ? (s === 0 ? 'rgba(130, 198, 174, 0.24)' : 'rgba(92, 130, 118, 0.14)') : 'rgba(8, 12, 10, 0.72)');
+        sg.addColorStop(0, s === 0 ? 'rgba(130, 198, 174, 0.24)' : 'rgba(92, 130, 118, 0.14)');
         sg.addColorStop(1, 'rgba(10, 14, 12, 0.88)');
         ctx.fillStyle = sg;
         ctx.beginPath();
         ctx.arc(cx, cy, socketR, 0, Math.PI * 2);
         ctx.fill();
         ctx.save();
-        if (!item && holdingAny) ctx.setLineDash([.08, .08]);
-        ctx.strokeStyle = item && s === 0 ? 'rgba(232, 192, 110, 0.88)' : holdingAny ? 'rgba(218, 184, 108, 0.44)' : 'rgba(124, 138, 126, 0.34)';
+        ctx.strokeStyle = s === 0 ? 'rgba(232, 192, 110, 0.88)' : 'rgba(218, 184, 108, 0.44)';
         ctx.lineWidth = Math.max(.024, 1.3 * css);
         ctx.stroke();
         ctx.restore();
-        if (item) {
-          const sr = Math.min(socketR * .86, item.radius * (mobileRack ? .56 : .68));
-          const dg = ctx.createRadialGradient(cx - sr * .32, cy - sr * .32, sr * .08, cx, cy, sr);
-          if (item.heavy) {
-            dg.addColorStop(0, '#fff0b8');
-            dg.addColorStop(.45, '#d4a348');
-            dg.addColorStop(1, '#5c4114');
-          } else if (item.soft) {
-            dg.addColorStop(0, '#dcf8f2');
-            dg.addColorStop(.52, '#6cb0a6');
-            dg.addColorStop(1, '#2b524d');
-          } else {
-            dg.addColorStop(0, '#c8e4de');
-            dg.addColorStop(.52, '#5c7c77');
-            dg.addColorStop(1, '#263634');
-          }
-          ctx.fillStyle = dg;
-          ctx.beginPath();
-          ctx.arc(cx, cy, sr, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = item.heavy ? '#f7d382' : item.soft ? '#a8ebe0' : 'rgba(206, 232, 224, 0.65)';
-          ctx.lineWidth = Math.max(.024, 1.2 * css);
-          ctx.stroke();
+        const sr = Math.min(socketR * .86, item.radius * (mobileRack ? .56 : .68));
+        const dg = ctx.createRadialGradient(cx - sr * .32, cy - sr * .32, sr * .08, cx, cy, sr);
+        if (item.heavy) {
+          dg.addColorStop(0, '#fff0b8');
+          dg.addColorStop(.45, '#d4a348');
+          dg.addColorStop(1, '#5c4114');
+        } else if (item.soft) {
+          dg.addColorStop(0, '#dcf8f2');
+          dg.addColorStop(.52, '#6cb0a6');
+          dg.addColorStop(1, '#2b524d');
+        } else {
+          dg.addColorStop(0, '#c8e4de');
+          dg.addColorStop(.52, '#5c7c77');
+          dg.addColorStop(1, '#263634');
         }
+        ctx.fillStyle = dg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, sr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = item.heavy ? '#f7d382' : item.soft ? '#a8ebe0' : 'rgba(206, 232, 224, 0.65)';
+        ctx.lineWidth = Math.max(.024, 1.2 * css);
+        ctx.stroke();
       }
     }
 
@@ -875,7 +865,7 @@ function drawForces(now) {
     sceneOptions.time = now * .001;
     let onboardingId = -1;
     if (stackGame && currentPuzzle?.id === 'vault' && stackRound &&
-        stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length) {
+        stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.medal && !stackRound.collapsed && !stackHand.length) {
       let bestScore = Infinity;
       for (const d of experiment.disks) {
         if (d.hidden || d.pinned) continue;
@@ -1314,8 +1304,9 @@ function paintBoard(now, holdProgress) {
       ctx.stroke();
       // Diegetic World Record hairline + etched Zachtronics community density ticks on the glass (only once N >= 5).
       const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
+      let wrY = null;
       if (gr && gr.clears >= 5 && gr.worldBest > 0) {
-        const wrY = stackRound.start - gr.worldBest * stackRound.diameter;
+        wrY = stackRound.start - gr.worldBest * stackRound.diameter;
         if (wrY > trayTop + .35 && wrY < chamber.floor - .3) {
           ctx.strokeStyle = 'rgba(228, 234, 228, 0.38)';
           ctx.lineWidth = Math.max(.018, 1.1 * css);
@@ -1335,16 +1326,51 @@ function paintBoard(now, holdProgress) {
           const { min: hMin, max: hMax, counts } = gr.histogram;
           const maxC = Math.max(1, ...counts);
           const span = Math.max(.2, hMax - hMin);
-          ctx.fillStyle = 'rgba(226, 232, 226, 0.22)';
+          const hasBest = stackRound.best < stackRound.start - .02;
+          const bestDelta = hasBest ? (stackRound.start - stackRound.best) / stackRound.diameter : null;
+          const est = hasBest && typeof estimatePercentileTop === 'function'
+            ? estimatePercentileTop(gr.histogram, bestDelta, false)
+            : null;
+          const myBucket = est ? est.myBucket : -1;
           for (let b = 0; b < counts.length; b++) {
-            if (!counts[b]) continue;
+            const isMe = b === myBucket;
+            if (!counts[b] && !isMe) continue;
             const v0 = hMin + (b / counts.length) * span;
             const v1 = hMin + ((b + 1) / counts.length) * span;
             const y0 = stackRound.start - v1 * stackRound.diameter;
             const y1 = stackRound.start - v0 * stackRound.diameter;
             if (y1 < trayTop || y0 > chamber.floor) continue;
-            const barW = (.12 + (counts[b] / maxC) * .52);
-            ctx.fillRect(right - barW - .03, Math.max(trayTop, y0) + .02, barW, Math.max(.04, Math.min(chamber.floor, y1) - Math.max(trayTop, y0) - .04));
+            const c = counts[b] || (isMe ? 1 : 0);
+            const barW = (.12 + (c / maxC) * .52);
+            const bx = right - barW - .03;
+            const by = Math.max(trayTop, y0) + .02;
+            const bh = Math.max(.05, Math.min(chamber.floor, y1) - Math.max(trayTop, y0) - .04);
+            if (isMe) {
+              ctx.save();
+              ctx.fillStyle = 'rgba(255, 210, 100, 0.90)';
+              ctx.shadowColor = 'rgba(255, 210, 100, 0.55)';
+              ctx.shadowBlur = 8 * ratio;
+              ctx.fillRect(bx, by, barW, bh);
+              ctx.restore();
+              if (est && est.pct <= 50) {
+                const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal);
+                const targetVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
+                const goalY = stackRound.start - targetVal * stackRound.diameter;
+                let tagY = by + bh * .5;
+                if (Math.abs(tagY - goalY) < .34) tagY = goalY + .22;
+                ctx.save();
+                ctx.font = `600 ${Math.max(.20, 9.5 * css)}px "IBM Plex Mono", ui-monospace, monospace`;
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = 'rgba(255, 224, 148, 0.92)';
+                const tagText = bestDelta >= gr.worldBest - .03 ? '★ WR' : `Top ${est.pct}%`;
+                ctx.fillText(tagText, bx - .10, tagY);
+                ctx.restore();
+              }
+            } else {
+              ctx.fillStyle = 'rgba(226, 232, 226, 0.22)';
+              ctx.fillRect(bx, by, barW, bh);
+            }
           }
         }
       }
@@ -1370,13 +1396,20 @@ function paintBoard(now, holdProgress) {
         const goalVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
         const goalY = stackRound.start - goalVal * stackRound.diameter;
         ctx.font = `600 ${Math.max(.24, 11 * css)}px system-ui`;
-        ctx.textBaseline = 'bottom';
         ctx.fillStyle = '#ffdb91cc';
-        if (Math.abs(bestY - goalY) < .58) {
+        const nearGoal = Math.abs(bestY - goalY) < Math.max(.58, .35 * stackRound.diameter);
+        if (nearGoal) {
           ctx.textAlign = 'left';
-          ctx.fillText(`+${bestDelta.toFixed(1)}`, chamber.left + .16, bestY - .06);
+          if (bestY > goalY + .02) {
+            ctx.textBaseline = 'top';
+            ctx.fillText(`+${bestDelta.toFixed(1)}`, chamber.left + .16, bestY + .08);
+          } else {
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(`+${bestDelta.toFixed(1)}`, chamber.left + .16, bestY - .06);
+          }
         } else {
           ctx.textAlign = 'right';
+          ctx.textBaseline = 'bottom';
           ctx.fillText(`+${bestDelta.toFixed(1)}`, right - .14, bestY - .06);
         }
         ctx.textAlign = 'left';
@@ -1387,6 +1420,10 @@ function paintBoard(now, holdProgress) {
     }
     if (currentPuzzle?.goal.type === 'height') {
       const maxSteps = Math.floor((stackRound.start - (trayTop + .45)) / (stackRound.diameter * .5));
+      const grTick = globalRecords[currentPuzzle.id];
+      const wrTickY = grTick && grTick.clears >= 5 && grTick.worldBest > 0
+        ? stackRound.start - grTick.worldBest * stackRound.diameter : null;
+      const hasBestTick = stackRound.best < stackRound.start - .02;
       for (let s = 1; s <= maxSteps; s++) {
         const discsUp = s * .5;
         const yTick = stackRound.start - discsUp * stackRound.diameter;
@@ -1398,7 +1435,9 @@ function paintBoard(now, holdProgress) {
         ctx.moveTo(chamber.left, yTick);
         ctx.lineTo(chamber.left + tickW, yTick);
         ctx.stroke();
-        if (major) {
+        const collidesBest = hasBestTick && Math.abs(yTick - stackRound.best) < .35 * stackRound.diameter;
+        const collidesWr = wrTickY !== null && Math.abs(yTick - wrTickY) < .35 * stackRound.diameter;
+        if (major && !collidesBest && !collidesWr) {
           ctx.fillStyle = reached ? 'rgba(255, 219, 145, 0.76)' : 'rgba(148, 182, 174, 0.48)';
           ctx.fillText(`+${Math.round(discsUp)}`, chamber.left + tickW + 4 * css, yTick);
         }
@@ -1600,79 +1639,85 @@ function paintBoard(now, holdProgress) {
     }
   }
   if (stackGame && currentPuzzle?.id === 'vault' && stackRound &&
-      stackRound.placed === 0 && !stackRound.collapsed && !reduceMotion.matches) {
+      stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.medal && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches) {
     // Wordless Level 1 onboarding cue (Show, Don't Tell):
-    // Warm-brass ring on the safest dark disc + clean arc up to a pulsing circular drop zone above the Bronze line.
+    // Warm-brass ring on the safest dark disc + animated translucent ghost disc arcing into the target ring above Bronze.
     const pulse = .5 + .5 * Math.sin(now / 420);
     const css = ratio / scale;
     const goalY = stackRound.start - currentPuzzle.goal.bronze * stackRound.diameter;
     const midX = (chamber.left + chamberInnerRight()) * .5;
-    if (stackRound.removed === 0 && !stackHand.length) {
-      let bestDisk = null, bestScore = Infinity;
-      for (const d of experiment.disks) {
-        if (d.hidden || d.pinned) continue;
-        const p = d.body.getPosition();
-        const load = experiment.loadCounts[d.slot] || 0;
-        const sc = load * 10 + p.y;
-        if (sc < bestScore) { bestScore = sc; bestDisk = d; }
-      }
-      if (bestDisk) {
-        const p = bestDisk.body.getPosition();
-        const r = bestDisk.radius;
-        const destX = p.x + (midX - p.x) * .52;
-        const destY = Math.max(trayTop + r + .5, goalY - r * .35);
-        ctx.save();
-        // Breathing warm-brass ring around the safest dark disc.
-        ctx.strokeStyle = `rgba(240, 201, 117, ${(0.42 + 0.36 * pulse).toFixed(3)})`;
-        ctx.lineWidth = Math.max(.04, 2.0 * css);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r + .05 + pulse * .09, 0, Math.PI * 2);
-        ctx.stroke();
-        // Clean curved trajectory from the disc up to the circular drop zone above the Bronze line.
-        const startY = p.y - r - .14;
-        const endY = destY + r + .14;
-        if (startY - endY > .3) {
-          ctx.strokeStyle = `rgba(240, 201, 117, ${(0.34 + 0.28 * pulse).toFixed(3)})`;
-          ctx.lineWidth = Math.max(.028, 1.5 * css);
-          ctx.setLineDash([5 * css, 4.5 * css]);
-          ctx.beginPath();
-          ctx.moveTo(p.x, startY);
-          ctx.quadraticCurveTo(p.x + (destX - p.x) * .15, (startY + endY) * .5, destX, endY);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          // Subtle arrowhead pointing into the drop target.
-          ctx.beginPath();
-          ctx.moveTo(destX - .18, endY + .22);
-          ctx.lineTo(destX, endY);
-          ctx.lineTo(destX + .18, endY + .22);
-          ctx.stroke();
-        }
-        // Subtle pulsing circular drop zone showing where the disc lands above the arch.
-        ctx.strokeStyle = `rgba(240, 201, 117, ${(0.30 + 0.28 * pulse).toFixed(3)})`;
-        ctx.fillStyle = `rgba(240, 201, 117, ${(0.05 + 0.05 * pulse).toFixed(3)})`;
-        ctx.lineWidth = Math.max(.028, 1.4 * css);
-        ctx.setLineDash([5 * css, 4 * css]);
-        ctx.beginPath();
-        ctx.arc(destX, destY, r * .92, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-    } else if (stackHand.length && !stackHoverPoint) {
-      // Player tapped a disc into the rack: gently pulse the drop zone above the arch (still wordless!).
-      const r = stackHand[0].radius;
+    let bestDisk = null, bestScore = Infinity;
+    for (const d of experiment.disks) {
+      if (d.hidden || d.pinned) continue;
+      const p = d.body.getPosition();
+      const load = experiment.loadCounts[d.slot] || 0;
+      const sc = load * 10 + p.y;
+      if (sc < bestScore) { bestScore = sc; bestDisk = d; }
+    }
+    if (bestDisk) {
+      const p = bestDisk.body.getPosition();
+      const r = bestDisk.radius;
+      const destX = p.x + (midX - p.x) * .52;
       const destY = Math.max(trayTop + r + .5, goalY - r * .35);
+      const ctrlX = p.x + (destX - p.x) * .25 + (destX >= p.x ? -.35 : .35);
+      const ctrlY = Math.min(p.y, destY) - r * .48;
+      // Smooth 2.2s cycle: lift at 0.08, arc to target by 0.74, settle & fade by 0.92.
+      const cycle = (now % 2200) / 2200;
+      const rawT = Math.max(0, Math.min(1, (cycle - .08) / .66));
+      const t = rawT < .5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+      const inv = 1 - t;
+      const gx = inv * inv * p.x + 2 * inv * t * ctrlX + t * t * destX;
+      const gy = inv * inv * p.y + 2 * inv * t * ctrlY + t * t * destY;
+      const ghostFade = cycle < .08 ? cycle / .08
+        : cycle < .74 ? 1
+        : cycle < .92 ? 1 - (cycle - .74) / .18
+        : 0;
+      const targetGlow = cycle >= .66 && cycle <= .92 ? Math.sin(((cycle - .66) / .26) * Math.PI) : 0;
+
       ctx.save();
-      ctx.strokeStyle = `rgba(240, 201, 117, ${(0.36 + 0.34 * pulse).toFixed(3)})`;
-      ctx.fillStyle = `rgba(240, 201, 117, ${(0.06 + 0.06 * pulse).toFixed(3)})`;
-      ctx.lineWidth = Math.max(.032, 1.6 * css);
+      // Breathing warm-brass ring around the safest dark disc.
+      ctx.strokeStyle = `rgba(240, 201, 117, ${(0.42 + 0.34 * pulse).toFixed(3)})`;
+      ctx.lineWidth = Math.max(.04, 2.0 * css);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + .05 + pulse * .08, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Subtle curved dotted arc connecting origin disc center to target ring (never suppressed!).
+      ctx.strokeStyle = `rgba(240, 201, 117, ${(0.22 + 0.14 * pulse).toFixed(3)})`;
+      ctx.lineWidth = Math.max(.024, 1.3 * css);
+      ctx.setLineDash([4 * css, 4.5 * css]);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, destX, destY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Target ring above the Bronze line (brightens gently as the ghost disc lands).
+      ctx.strokeStyle = `rgba(240, 201, 117, ${(0.30 + 0.22 * pulse + 0.30 * targetGlow).toFixed(3)})`;
+      ctx.fillStyle = `rgba(240, 201, 117, ${(0.04 + 0.04 * pulse + 0.09 * targetGlow).toFixed(3)})`;
+      ctx.lineWidth = Math.max(.028, 1.5 * css);
       ctx.setLineDash([5 * css, 4 * css]);
       ctx.beginPath();
-      ctx.arc(midX, destY, r * .94, 0, Math.PI * 2);
+      ctx.arc(destX, destY, r * .92, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Translucent ghost disc arcing smoothly from the dark disc into the target ring.
+      if (ghostFade > .02) {
+        const grR = r * (.86 + .06 * Math.sin(t * Math.PI));
+        const gg = ctx.createRadialGradient(gx - grR * .28, gy - grR * .28, grR * .08, gx, gy, grR);
+        gg.addColorStop(0, `rgba(255, 236, 184, ${(0.34 * ghostFade).toFixed(3)})`);
+        gg.addColorStop(.65, `rgba(176, 208, 198, ${(0.16 * ghostFade).toFixed(3)})`);
+        gg.addColorStop(1, `rgba(240, 201, 117, ${(0.32 * ghostFade).toFixed(3)})`);
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(gx, gy, grR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(246, 212, 132, ${(0.62 * ghostFade).toFixed(3)})`;
+        ctx.lineWidth = Math.max(.026, 1.4 * css);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -1718,28 +1763,44 @@ function paintBoard(now, holdProgress) {
   if (stackGame && stackCollapseMark) {
     const { x, y, radius: r, wasKeystone, time } = stackCollapseMark;
     const elapsed = Math.max(0, (now - (time || 0)) / 700);
+    const css = ratio / scale;
+    const pulse = reduceMotion.matches ? .5 : .5 + .5 * Math.sin(now / 320);
+    const ringRgb = wasKeystone ? '255, 108, 82' : '255, 184, 96';
     ctx.save();
-    // Brief optical-bench lamp dip + expanding radial shockwave ripple (replaces flat red X sticker!).
+    // Brief optical-bench lamp dip + expanding radial shockwave ripple.
     if (elapsed < 1 && !reduceMotion.matches) {
       const dip = Math.sin(elapsed * Math.PI) * .22;
       ctx.fillStyle = `rgba(4, 7, 6, ${dip.toFixed(3)})`;
       ctx.fillRect(-offsetX / scaleX, -offsetY / scale, board.width / scaleX, board.height / scale);
       const waveR = r * (1.2 + elapsed * 4.5);
       const waveA = (1 - elapsed) * .45;
-      ctx.strokeStyle = wasKeystone ? `rgba(255, 118, 92, ${waveA.toFixed(3)})` : `rgba(255, 186, 108, ${waveA.toFixed(3)})`;
-      ctx.lineWidth = Math.max(.035, (2.2 - elapsed * 1.4) * ratio / scale);
+      ctx.strokeStyle = `rgba(${ringRgb}, ${waveA.toFixed(3)})`;
+      ctx.lineWidth = Math.max(.035, (2.2 - elapsed * 1.4) * css);
       ctx.beginPath();
       ctx.arc(x, y, waveR, 0, Math.PI * 2);
       ctx.stroke();
     }
     // Soft lingering thermal glow at the break point.
-    const ember = ctx.createRadialGradient(x, y, r * .1, x, y, r * 1.35);
-    ember.addColorStop(0, wasKeystone ? 'rgba(255, 96, 76, 0.30)' : 'rgba(255, 178, 96, 0.24)');
-    ember.addColorStop(1, 'rgba(255, 96, 76, 0)');
+    const ember = ctx.createRadialGradient(x, y, r * .1, x, y, r * 1.4);
+    ember.addColorStop(0, `rgba(${ringRgb}, ${(0.22 + 0.14 * pulse).toFixed(3)})`);
+    ember.addColorStop(1, `rgba(${ringRgb}, 0)`);
     ctx.fillStyle = ember;
     ctx.beginPath();
-    ctx.arc(x, y, r * 1.35, 0, Math.PI * 2);
+    ctx.arc(x, y, r * 1.4, 0, Math.PI * 2);
     ctx.fill();
+    // Crisp pulsing amber/crimson ring directly at the failure site in world space (zero prose).
+    ctx.strokeStyle = `rgba(${ringRgb}, ${(0.58 + 0.36 * pulse).toFixed(3)})`;
+    ctx.lineWidth = Math.max(.046, 2.4 * css);
+    ctx.beginPath();
+    ctx.arc(x, y, r * (.96 + .10 * pulse), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([4 * css, 4 * css]);
+    ctx.strokeStyle = `rgba(${ringRgb}, ${(0.34 + 0.24 * pulse).toFixed(3)})`;
+    ctx.lineWidth = Math.max(.024, 1.3 * css);
+    ctx.beginPath();
+    ctx.arc(x, y, r * (1.22 + .14 * pulse), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
   }
   ctx.strokeStyle = '#ffdb91';

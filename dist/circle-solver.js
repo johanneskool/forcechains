@@ -1211,6 +1211,82 @@
         slipEnergy = 0;
         return audioOut;
       },
+      captureState() {
+        const cLen = length * slotsPerBody;
+        return {
+          length, count, contacts, prevContacts, tick, closed,
+          resting, plateAwake, sleepingCount,
+          gateLeft, gateRight, gate2Left, gate2Right,
+          plate, plateVelocity, pressure, surface, plateTarget, plateLoad, compliantContacts,
+          freeIds: freeIds.slice(),
+          x: x.slice(0, length), y: y.slice(0, length),
+          vx: vx.slice(0, length), vy: vy.slice(0, length),
+          spin: spin.slice(0, length), angle: angle.slice(0, length),
+          radii: radii.slice(0, length), invRadius: invRadius.slice(0, length),
+          invMass: invMass.slice(0, length), invInertia: invInertia.slice(0, length),
+          rim: rim.slice(0, length),
+          compliance: compliance ? compliance.slice(0, length) : null,
+          indentLimit: indentLimit ? indentLimit.slice(0, length) : null,
+          present: present.slice(0, length), awake: awake.slice(0, length),
+          sleepTicks: sleepTicks.slice(0, length), hasContact: hasContact.slice(0, length),
+          slotCount: slotCount.slice(0, length),
+          a: a.slice(0, cLen), b: b.slice(0, cLen), seen: seen.slice(0, cLen),
+          normalX: normalX.slice(0, cLen), normalY: normalY.slice(0, cLen),
+          normal: normal.slice(0, cLen), tangent: tangent.slice(0, cLen),
+          smoothN: smoothN.slice(0, cLen), smoothT: smoothT.slice(0, cLen),
+          invNorm: invNorm.slice(0, cLen), invTan: invTan.slice(0, cLen),
+          bias: bias.slice(0, cLen), friction: friction.slice(0, cLen),
+          fresh: fresh.slice(0, cLen),
+          active: active.slice(0, contacts),
+          prevActive: prevActive.slice(0, prevContacts),
+          verletValid, refPlate, vlCount, vwCount,
+          refX: refX.slice(0, length), refY: refY.slice(0, length),
+          vlI: vlI.slice(0, vlCount), vlJ: vlJ.slice(0, vlCount), vlSlot: vlSlot.slice(0, vlCount),
+          vlSumR: vlSumR.slice(0, vlCount), vlSkinSq: vlSkinSq.slice(0, vlCount),
+          vlInvN: vlInvN.slice(0, vlCount), vlMinSq: vlMinSq.slice(0, vlCount),
+          vwI: vwI.slice(0, vwCount), vwWall: vwWall.slice(0, vwCount)
+        };
+      },
+      restoreState(s) {
+        if (!s) return false;
+        present.fill(0); awake.fill(0); sleepTicks.fill(0); hasContact.fill(0); slotCount.fill(0);
+        b.fill(-99); seen.fill(0); fresh.fill(0);
+        length = s.length; count = s.count; contacts = s.contacts; prevContacts = s.prevContacts;
+        solveCount = ddCount = dwCount = 0;
+        tick = s.tick; closed = s.closed;
+        resting = s.resting; plateAwake = s.plateAwake; sleepingCount = s.sleepingCount;
+        gateLeft = s.gateLeft; gateRight = s.gateRight; gate2Left = s.gate2Left; gate2Right = s.gate2Right;
+        plate = s.plate; plateVelocity = s.plateVelocity; pressure = s.pressure; surface = s.surface;
+        plateTarget = s.plateTarget; plateLoad = s.plateLoad; compliantContacts = s.compliantContacts;
+        freeIds.length = 0;
+        for (let k = 0; k < s.freeIds.length; k++) freeIds.push(s.freeIds[k]);
+        x.set(s.x); y.set(s.y); vx.set(s.vx); vy.set(s.vy);
+        spin.set(s.spin); angle.set(s.angle);
+        radii.set(s.radii); invRadius.set(s.invRadius);
+        invMass.set(s.invMass); invInertia.set(s.invInertia); rim.set(s.rim);
+        if (compliance && s.compliance) compliance.set(s.compliance);
+        if (indentLimit && s.indentLimit) indentLimit.set(s.indentLimit);
+        present.set(s.present); awake.set(s.awake);
+        sleepTicks.set(s.sleepTicks); hasContact.set(s.hasContact); slotCount.set(s.slotCount);
+        a.set(s.a); b.set(s.b); seen.set(s.seen);
+        normalX.set(s.normalX); normalY.set(s.normalY);
+        normal.set(s.normal); tangent.set(s.tangent);
+        smoothN.set(s.smoothN); smoothT.set(s.smoothT);
+        invNorm.set(s.invNorm); invTan.set(s.invTan);
+        bias.set(s.bias); friction.set(s.friction); fresh.set(s.fresh);
+        active.set(s.active); prevActive.set(s.prevActive);
+        verletValid = Boolean(s.verletValid);
+        refPlate = s.refPlate; vlCount = s.vlCount; vwCount = s.vwCount;
+        refX.set(s.refX); refY.set(s.refY);
+        vlI.set(s.vlI); vlJ.set(s.vlJ); vlSlot.set(s.vlSlot);
+        vlSumR.set(s.vlSumR); vlSkinSq.set(s.vlSkinSq);
+        vlInvN.set(s.vlInvN); vlMinSq.set(s.vlMinSq);
+        vwI.set(s.vwI); vwWall.set(s.vwWall);
+        grip = null;
+        impStr.fill(0);
+        slipEnergy = 0;
+        return true;
+      },
       get count() { return count; }, get contacts() { return contacts; },
       get size() { return length; }, get plate() { return plate; }, get plateVelocity() { return plateVelocity; },
       get plateLoad() { return plateLoad; }, get resting() { return resting; }, get timeStep() { return dt; }

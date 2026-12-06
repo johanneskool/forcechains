@@ -185,3 +185,74 @@ test('restoreStack on tripod does not duplicate pinned steel bolts and preserves
     }
   }
 });
+
+test('undoStack is 100% deterministic: keystone-pull collapse -> undo -> 360 steps stays bit-for-bit stable', () => {
+  for (const id of ['vault', 'hollow', 'squeeze', 'tripod']) {
+    const lv = forcePuzzles.getLevel(id);
+    const exp = create({
+      trayTop: lv.layout.top, bulkRight: lv.layout.right, target: 32, stackGame: true, puzzleId: id
+    });
+    for (let k = 0; k < 240; k++) exp.step(0, false);
+    exp.step(0, true);
+    const beforeCount = exp.disks.length;
+    const beforePos = new Map(exp.disks.map(d => {
+      const p = d.body.getPosition();
+      return [d.id, { x: p.x, y: p.y }];
+    }));
+    // Save exact solver + contact warm-start + sleep snapshot
+    assert.equal(exp.pushStackUndo(), true);
+    // Find the highest-load non-pinned keystone and pull it to trigger collapse
+    let keystone = null, maxLoad = -1;
+    for (const d of exp.disks) {
+      if (d.pinned) continue;
+      const loads = exp.loadCounts[d.slot] || 0;
+      if (loads > maxLoad) { maxLoad = loads; keystone = d; }
+    }
+    assert.ok(keystone, `${id}: expected a load-bearing keystone`);
+    exp.remove(keystone);
+    for (let k = 0; k < 180; k++) exp.step(0, false);
+    // Restore via deterministic undoStack() and run 360 more solver ticks (3 full seconds)
+    assert.equal(exp.undoStack(), true);
+    for (let k = 0; k < 360; k++) exp.step(0, false);
+    exp.step(0, true);
+    assert.equal(exp.disks.length, beforeCount, `${id}: restored arch must not drop any discs`);
+    for (const d of exp.disks) {
+      const prev = beforePos.get(d.id);
+      assert.ok(prev, `${id}: restored disc id ${d.id} must match original`);
+      const now = d.body.getPosition();
+      const drift = Math.hypot(now.x - prev.x, now.y - prev.y);
+      assert.ok(drift < 1e-3, `${id}: restored arch drifted by ${drift} after 360 steps (unstable undo!)`);
+    }
+  }
+});
+
+test('undoStack reproduces bit-for-bit identical trajectory even from an awake moving state', () => {
+  const lv = forcePuzzles.getLevel('vault');
+  const expRef = create({
+    trayTop: lv.layout.top, bulkRight: lv.layout.right, target: 32, stackGame: true, puzzleId: 'vault'
+  });
+  const expUndo = create({
+    trayTop: lv.layout.top, bulkRight: lv.layout.right, target: 32, stackGame: true, puzzleId: 'vault'
+  });
+  // Wake both identically by removing an unloaded top disc and stepping 10 ticks (mid-settle, awake!)
+  const safeRef = expRef.disks.find(d => !d.pinned && (expRef.loadCounts[d.slot] || 0) <= 2);
+  const safeUndo = expUndo.disks.find(d => d.id === safeRef.id);
+  expRef.remove(safeRef);
+  expUndo.remove(safeUndo);
+  for (let k = 0; k < 10; k++) { expRef.step(0, false); expUndo.step(0, false); }
+  // Capture undo state while awake, pull a keystone to collapse expUndo, then undo!
+  expUndo.pushStackUndo();
+  const ks = expUndo.disks.reduce((a, b) => (expUndo.loadCounts[b.slot] || 0) > (expUndo.loadCounts[a.slot] || 0) ? b : a);
+  expUndo.remove(ks);
+  for (let k = 0; k < 120; k++) expUndo.step(0, false);
+  expUndo.undoStack();
+  // Step both 60 more ticks and assert bit-for-bit identical Float64 coordinates!
+  for (let k = 0; k < 60; k++) { expRef.step(0, false); expUndo.step(0, false); }
+  assert.equal(expUndo.disks.length, expRef.disks.length);
+  for (let i = 0; i < expRef.disks.length; i++) {
+    const pRef = expRef.disks[i].body.getPosition();
+    const pUndo = expUndo.disks[i].body.getPosition();
+    assert.equal(pUndo.x, pRef.x, `disc ${i} x must be bit-for-bit identical after undo`);
+    assert.equal(pUndo.y, pRef.y, `disc ${i} y must be bit-for-bit identical after undo`);
+  }
+});

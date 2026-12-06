@@ -224,6 +224,21 @@ self.onmessage = ({ data }) => {
       if (!accepted) return;
       break;
     }
+    case 'pushStackUndo':
+      simulation.pushStackUndo?.();
+      return;
+    case 'undoStack':
+      simulation.undoStack?.();
+      restoredAck = true;
+      needsSnapshot = true;
+      debt = 0;
+      if (!simulation.isMoving?.()) {
+        running = false;
+        quietTicks = quietLimit;
+        snapshot();
+        return;
+      }
+      break;
     case 'restoreStack':
       simulation.restoreStack(data.disks);
       restoredAck = true;

@@ -295,12 +295,16 @@ function loadGlobalRecords() {
 function formatGlobalScore(lv, val) {
   if (lv.goal.type === 'height') return `+${Number(val).toFixed(1)}`;
   if (lv.goal.type === 'excavate') return `${Math.round(val)}`;
-  if (lv.goal.type === 'unclog') return `${Math.round(val)}p`;
+  if (lv.goal.type === 'unclog') {
+    const n = Math.round(val);
+    return `${n} ${n === 1 ? 'pull' : 'pulls'}`;
+  }
   if (lv.goal.type === 'span') {
     const ref = lv.id === 'wedge' ? 4.4 : 5.2;
     return `${Math.round((Number(val) / ref) * 100)}%`;
   }
-  return `${Math.round(val)}m`;
+  const n = Math.round(val);
+  return `${n} ${n === 1 ? 'move' : 'moves'}`;
 }
 function checkWorldRecord(level, score) {
   if (!level || !Number.isFinite(score)) return false;
@@ -472,7 +476,6 @@ function puzzleGoalTag(level) {
   if (level.id === 'roman') return 'Remove 4 supports · load crown';
   if (level.id === 'lintel') return 'Widen span without cracking';
   if (level.id === 'wedge') return 'Extend the overhang';
-  if (level.id === 'blindspot') return 'Rotate dial · remove 4–8';
   if (level.id === 'cushion') return 'Cushion & stack high';
   if (g.type === 'height') return `Stack +${g.gold.toFixed(1)} high`;
   if (g.type === 'excavate') return `Remove ${g.bronze}–${g.gold} discs`;
@@ -531,6 +534,7 @@ function syncUndoButton() {
 
 function pushStackUndo() {
   if (!stackGame || !stackRound || !experiment?.disks?.length) return;
+  experiment.pushStackUndo?.();
   const disks = [];
   for (const d of experiment.disks) {
     if (d.hidden) continue;
@@ -593,9 +597,10 @@ function undoStackMove() {
   showStackAction(null);
   stackHelp.textContent = '';
   if (experiment.threaded) stackRestoring = true;
-  experiment.restoreStack?.(snap.disks);
+  if (experiment.undoStack) experiment.undoStack();
+  else experiment.restoreStack?.(snap.disks);
   quietTicks = 0;
-  framesLeft = 240;
+  framesLeft = experiment.isMoving?.() ? 240 : 0;
   pathSnapshot = null;
   keystoneSnapshot = null;
   stressRevision++;
@@ -704,7 +709,13 @@ function resize(fresh = false) {
     ? Math.max(leftMargin, (newWidth - (archLayout.right - chamber.left) * scaleX - rightBay * .5) / 2)
     : leftMargin;
   offsetX = sideInset - chamber.left * scaleX;
-  offsetY = board.height - floorInset - fallSpace - chamber.floor * scale;
+  let verticalLift = 0;
+  if (stackGame && newHeight > newWidth * 1.15) {
+    const chamberPx = (chamber.floor - occupiedTop) * scale;
+    const availH = Math.max(0, newHeight - floorInset - fallSpace - stackHudSpace);
+    verticalLift = Math.round(Math.max(0, availH - chamberPx) * .42);
+  }
+  offsetY = board.height - floorInset - fallSpace - verticalLift - chamber.floor * scale;
   trayTop = showingArchDemo ? archLayout.top : -offsetY / scale;
   trayRight = showingArchDemo ? archLayout.right
     : (waterfall || pusherAxis === 'y') && previous ? previous.homeRight : chamber.left + usableWidth / scale;
@@ -844,9 +855,7 @@ function resetStackRound() {
         stackRound.collapsed = true;
         audio?.glassCrack?.(0);
         vibrate(28);
-        stackHelp.textContent = info.reason === 'hogging_tension'
-          ? 'Top fiber snapped in hogging tension! Undo to balance the counterweights.'
-          : 'V-notch snapped in tension! Undo and drop brass counterweights on the ends.';
+        stackHelp.textContent = '';
         showStackAction('collapse');
         telemetry?.track('collapse', {
           level: currentPuzzle.id,
@@ -1197,13 +1206,14 @@ function render(now) {
   if ((!usesSolidDisks() || gpuScene) && (lens || gpuScene) && renderGpuOptics) drawForces(now);
   const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
   const onboardingPulse = Boolean(stackGame && currentPuzzle?.id === 'vault' && stackRound &&
-    stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches);
-  if (boardDirty || (usesSolidDisks() && opticsDirty) || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep || onboardingPulse ||
+    stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.medal && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches);
+  const collapsePulse = Boolean(stackGame && stackCollapseMark && stackRound?.collapsed && !reduceMotion.matches);
+  if (boardDirty || (usesSolidDisks() && opticsDirty) || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep || onboardingPulse || collapsePulse ||
       (lens && !renderGpuOptics && opticsDirty && now - lastOpticsAt >= opticsInterval - 1)) {
     boardDirty = false;
     paintBoard(now, holdProgress);
   }
-  if (shutterMoving || floating.length || stackPinnedFlash || stackMedalSweep || onboardingPulse || (!experiment.threaded && simulationMoving()) || (holding && selected) || (lens && opticsDirty)) requestFrame(false);
+  if (shutterMoving || floating.length || stackPinnedFlash || stackMedalSweep || onboardingPulse || collapsePulse || (!experiment.threaded && simulationMoving()) || (holding && selected) || (lens && opticsDirty)) requestFrame(false);
   else lastFrame = 0;
 }
 
@@ -1216,6 +1226,7 @@ function animateLift(disk, lift = 0) {
 function removeDiscs(disks, lift = 0) {
   disks = disks.filter(d => d && !d.pinned && !d.hidden);
   if (!disks.length) return;
+  if (stackGame && stackAction && !stackAction.hidden) showStackAction(null);
   if (stackGame) pushStackUndo();
   if (stackGame && disks.length === 1) {
     const target = disks[0];
@@ -1386,6 +1397,7 @@ board.addEventListener('pointerdown', event => {
   if (stackGame) {
     if (continuumSession) {
       if (continuumSession.onPointerDown(point, event.pointerType)) {
+        if (stackAction && !stackAction.hidden) showStackAction(null);
         gesture = { mode: 'continuum', pointer: event.pointerId, x: event.clientX, y: event.clientY, pointerType: event.pointerType };
         board.setPointerCapture(event.pointerId);
         board.style.cursor = 'grabbing';
@@ -1435,6 +1447,9 @@ board.addEventListener('pointerdown', event => {
       return;
     }
     const aiming = !startDisk && canPlaceInPuzzle() && stackHand.length > 0;
+    if ((startDisk && !startDisk.pinned) || aiming) {
+      if (stackAction && !stackAction.hidden) showStackAction(null);
+    }
     stackHoverPoint = point;
     stackHoverDisk = startDisk;
     gesture = { mode: 'stack', pointer: event.pointerId, x: event.clientX, y: event.clientY,
@@ -1824,6 +1839,9 @@ function setCircularOptics(enabled) {
   circularOptics = enabled;
   opticsPlaneButton?.setAttribute('aria-pressed', String(!enabled));
   opticsCircularButton?.setAttribute('aria-pressed', String(enabled));
+  if (stackGame) {
+    stage.classList.toggle('need-polarizer', !enabled || Boolean(currentPuzzle?.layout?.linearPolarizer));
+  }
   updateFilters();
 }
 opticsPlaneButton?.addEventListener('click', () => setCircularOptics(false));

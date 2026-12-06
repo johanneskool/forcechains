@@ -125,12 +125,15 @@ function showStackAction(kind) {
   const makeBtn = (label, cls, fn) => Object.assign(document.createElement('button'), {
     type: 'button', className: cls, textContent: label, onclick: fn
   });
-  const makeMedalBadge = tier => {
+  const makeMedalBadge = (tier, suffix = '') => {
     const key = puzzleCatalog?.MEDAL_KEYS[tier] || 'bronze';
     const name = puzzleCatalog?.MEDAL_NAMES[tier] || 'Bronze';
     const span = document.createElement('span');
     span.className = `action-medal medal-${key}`;
-    span.innerHTML = `<i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}`;
+    const dot = document.createElement('i');
+    dot.className = `medal-dot medal-${key}`;
+    dot.setAttribute('aria-hidden', 'true');
+    span.append(dot, document.createTextNode(suffix ? `${name} · ${suffix}` : name));
     return span;
   };
   const next = nextRecommendedPuzzle();
@@ -151,8 +154,6 @@ function showStackAction(kind) {
   } else if (kind === 'medal') {
     stage.classList.remove('is-collapsed');
     const tier = stackRound?.medal || 1;
-    const nextTarget = puzzleCatalog?.nextMedalTarget(currentPuzzle, tier);
-    const items = [makeMedalBadge(tier)];
     const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
     const hasCommunity = Boolean(gr && gr.clears >= 5 && gr.worldBest !== undefined);
     const scoreVal = currentPuzzle.engine === 'continuum' && Number.isFinite(stackRound.continuumScore)
@@ -167,59 +168,27 @@ function showStackAction(kind) {
     const beatWr = hasCommunity
       ? (lower ? scoreVal <= gr.worldBest : scoreVal >= gr.worldBest - (isFloat ? 0.03 : 0))
       : false;
-    const scoreChipText = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)}`
-      : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
-      : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'pull' : 'pulls'}`
-      : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
-      : `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'move' : 'moves'}`;
+    let rankSuffix = '';
     if (hasCommunity) {
       const beatP90 = gr.p90 !== undefined && (lower ? scoreVal <= gr.p90 : scoreVal >= gr.p90);
       const beatP50 = gr.p50 !== undefined && (lower ? scoreVal <= gr.p50 : scoreVal >= gr.p50);
       const est = estimatePercentileTop(gr.histogram, scoreVal, lower);
-      const tag = document.createElement('span');
-      tag.className = 'action-community' + (beatWr ? ' is-wr' : '');
-      const rankTxt = beatWr ? '★ WORLD RECORD'
+      rankSuffix = beatWr ? '★ WR'
         : (est && est.pct <= 50) ? `Top ${est.pct}%`
         : beatP90 ? 'Top 10%'
         : beatP50 ? 'Top 50%'
         : '';
-      const wrTxt = `WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
-      const label = beatWr ? rankTxt : (rankTxt ? `${rankTxt} · ${wrTxt}` : `${scoreChipText} · ${wrTxt}`);
-      if (gr.histogram?.counts?.length) {
-        const maxC = Math.max(1, ...gr.histogram.counts);
-        const histWrap = document.createElement('span');
-        histWrap.className = 'mini-hist';
-        histWrap.setAttribute('aria-hidden', 'true');
-        const span = Math.max(0.2, gr.histogram.max - gr.histogram.min);
-        const myBucket = est ? est.myBucket : Math.max(0, Math.min(gr.histogram.counts.length - 1, Math.floor(((scoreVal - gr.histogram.min) / span) * gr.histogram.counts.length)));
-        gr.histogram.counts.forEach((c, idx) => {
-          const bar = document.createElement('i');
-          if (idx === myBucket) bar.className = 'me';
-          bar.style.height = `${Math.max(18, Math.round((c / maxC) * 100))}%`;
-          histWrap.append(bar);
-        });
-        const lbl = document.createElement('span');
-        lbl.textContent = label;
-        tag.append(histWrap, lbl);
-      } else {
-        tag.textContent = label;
-      }
-      items.push(tag);
-    } else {
-      const scoreTag = document.createElement('span');
-      scoreTag.className = 'action-community';
-      scoreTag.textContent = scoreChipText;
-      items.push(scoreTag);
     }
+    const items = [makeMedalBadge(tier, rankSuffix)];
     if (hasCommunity && gr?.wrSilhouette?.length) {
-      items.push(makeBtn(showWrGhost ? 'Hide WR Ghost' : 'WR Ghost', 'action-secondary', () => {
+      items.push(makeBtn(showWrGhost ? 'Hide Ghost' : 'WR Ghost', 'action-secondary', () => {
         showWrGhost = !showWrGhost;
         telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'wr_ghost', meta: { wrGhost: showWrGhost } });
         showStackAction('medal');
         requestFrame();
       }));
     }
-    const shareBtn = makeBtn('Share Arch', 'action-secondary', async () => {
+    const shareBtn = makeBtn('Share', 'action-secondary', async () => {
       const shareText = buildShareArtifact(currentPuzzle, tier, scoreVal, stackRound.removed + stackRound.placed);
       const urlMatch = shareText.match(/https?:\/\/\S+/);
       const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)} discs`
@@ -248,26 +217,20 @@ function showStackAction(kind) {
             shareText,
             shareUrl: urlMatch ? urlMatch[0] : location.href
           });
-          shareBtn.textContent = res?.method === 'download' ? 'Saved PNG ✓' : 'Shared ✓';
-          setTimeout(() => { shareBtn.textContent = 'Share Arch'; }, 2000);
+          shareBtn.textContent = res?.method === 'download' ? 'Saved ✓' : 'Shared ✓';
+          setTimeout(() => { shareBtn.textContent = 'Share'; }, 2000);
           return;
         } catch { /* Fall through to text copy. */ }
       }
       navigator.clipboard?.writeText(shareText).then(() => {
         shareBtn.textContent = 'Copied ✓';
-        setTimeout(() => { shareBtn.textContent = 'Share Arch'; }, 1800);
+        setTimeout(() => { shareBtn.textContent = 'Share'; }, 1800);
       }).catch(() => {
         stackHelp.textContent = 'Challenge link ready in address bar.';
       });
     });
     items.push(shareBtn);
     if (hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
-    if (currentPuzzle?.goal.type === 'rescue' || currentPuzzle?.goal.type === 'unclog') {
-      if (nextTarget) items.push(makeBtn(`Retry for ${nextTarget.name}`, 'action-secondary', () => reset()));
-    } else {
-      const keepLabel = nextTarget ? `Go for ${nextTarget.name}` : 'Keep going';
-      items.push(makeBtn(keepLabel, 'action-secondary', () => showStackAction(null)));
-    }
     stackAction.replaceChildren(...items);
   }
 }
@@ -341,7 +304,8 @@ function renderLevelsTree() {
     dBtn.onclick = () => selectPuzzle(daily.id);
     return dBtn;
   };
-  const rootCleared = levelMedal('vault') >= 1;
+  const clearedTotal = clearedCount();
+  const rootCleared = clearedTotal > 0;
   const dailyBtn = makeDailyNode(rootCleared);
   if (!levelsTreeMode) {
     const listGrid = document.createElement('div');
@@ -350,9 +314,10 @@ function renderLevelsTree() {
     for (const id of order) listGrid.append(makeNode(id));
     if (dailyBtn) {
       const dailyRow = document.createElement('div');
-      dailyRow.className = 'levels-daily-row';
+      dailyRow.className = 'levels-daily-row' + (clearedTotal === 0 ? ' is-below' : '');
       dailyRow.append(dailyBtn);
-      levelsTree.replaceChildren(dailyRow, listGrid);
+      if (clearedTotal === 0) levelsTree.replaceChildren(listGrid, dailyRow);
+      else levelsTree.replaceChildren(dailyRow, listGrid);
     } else {
       levelsTree.replaceChildren(listGrid);
     }
@@ -564,7 +529,8 @@ function updateStackRound() {
     if (!simulationMoving() && stackRound.removed >= currentPuzzle.goal.bronze && dropped < minDrops && !stackRound.cleared) {
       stackRound.collapsed = true;
       audio?.collapse?.();
-      stackHelp.textContent = `Still jammed after ${stackRound.removed} pulls — undo or restart to find the keystone!`;
+      if (stackLastRemoved) stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
+      stackHelp.textContent = '';
       showStackAction('collapse');
       requestFrame();
     }
@@ -595,28 +561,16 @@ function updateStackRound() {
     updateStackGoalUi();
     audio?.collapse?.();
     vibrate(24);
-    const bankedName = stackRound.medal ? `${puzzleCatalog.MEDAL_NAMES[stackRound.medal]} banked — ` : '';
-    const prefix = bankedName || (stackRound.best < stackRound.start && currentPuzzle?.goal.type === 'height'
-      ? `Reached +${((stackRound.start - stackRound.best) / stackRound.diameter).toFixed(1)} — `
-      : 'Arch collapsed — ');
     const recentPlace = stackLastPlaced && (!stackLastRemoved || stackLastPlaced.time >= stackLastRemoved.time)
       && performance.now() - stackLastPlaced.time < 4500;
     if (bridgeLostReason) {
       if (stackLastRemoved) stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
-      stackHelp.textContent = bankedName ? `${bankedName}${bridgeLostReason}` : bridgeLostReason;
     } else if (recentPlace) {
       stackCollapseMark = { x: stackLastPlaced.x, y: stackLastPlaced.y, radius: stackLastPlaced.radius, wasKeystone: false, time: performance.now() };
-      stackHelp.textContent = prefix + (stackLastPlaced.heavy
-        ? 'the heavy impact shifted the arch!'
-        : 'the dropped disc shifted the arch under load.');
     } else if (stackLastRemoved) {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
-      stackHelp.textContent = prefix + (stackLastRemoved.wasKeystone
-        ? 'you pulled a load-bearing keystone!'
-        : isExcavate ? 'a disc fell — zero drops allowed!' : 'the arch shifted under load.');
-    } else {
-      stackHelp.textContent = bankedName ? `${bankedName}Arch collapsed.` : 'Arch collapsed.';
     }
+    stackHelp.textContent = '';
     showStackAction('collapse');
     const collapseReason = bridgeLostReason ? 'bridge_lost'
       : recentPlace ? 'impact'
@@ -725,6 +679,7 @@ function updateStackRound() {
 
 function placeStackDisc(point) {
   if (!canPlaceInPuzzle() || !stackHand.length || stackPlacing) return;
+  if (stackAction && !stackAction.hidden) showStackAction(null);
   if (!gesture?.lifted) pushStackUndo();
   const item = stackHand[0];
   stackPlacing = true;

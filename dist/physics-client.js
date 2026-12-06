@@ -131,6 +131,8 @@ function createThreadedCircleExperiment(options, updated, failed) {
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
     placeOnStack(x, y, radius, density = 1) { send('placeOnStack', { x, y, radius, density }); },
+    pushStackUndo() { send('pushStackUndo'); },
+    undoStack() { send('undoStack'); },
     restoreStack(disks) { send('restoreStack', { disks }); },
     removeMany(discs) { send('removeMany', { ids: discs.map(disk => disk.id) }); },
     grab(disk, point) { push = { disk }; send('grab', { id: disk.id, point }); },
