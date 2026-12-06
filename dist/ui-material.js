@@ -105,11 +105,14 @@
     return Boolean(el?.closest?.('.pm-root'));
   }
 
-  function ensureCanvasAspect(rect, isDial) {
+  function ensureCanvasAspect(rect, role) {
     if (!ctx) return;
-    const targetW = isDial ? 64 : 76;
+    const dpr = Math.min(2, root.devicePixelRatio || 1);
+    const isDial = role === 'dial';
+    const maxW = role === 'card' ? 220 : isDial ? 112 : 168;
+    const targetW = Math.min(maxW, Math.max(96, Math.round(rect.width * dpr)));
     const ratio = rect.width > 0 ? rect.height / rect.width : .5;
-    const targetH = isDial ? 64 : Math.max(28, Math.min(76, Math.round(targetW * ratio)));
+    const targetH = isDial ? targetW : Math.max(36, Math.min(180, Math.round(targetW * ratio)));
     if (surface.width !== targetW || surface.height !== targetH) {
       surface.width = targetW;
       surface.height = targetH;
@@ -130,7 +133,7 @@
     const solidApi = root.forcePhotoelasticSolid;
     if (!solidApi || !ctx || !frame) return false;
     const { control, role, material, rect } = p;
-    ensureCanvasAspect(rect, role === 'dial');
+    ensureCanvasAspect(rect, role);
     const aspect = Math.round((rect.height / Math.max(1, rect.width)) * 12) / 12;
     const entry = getModel(role, material, aspect);
     if (!entry) return false;
@@ -154,15 +157,17 @@
     } else if (role === 'card') {
       const nx = 2 * x - 1;
       const ny = (2 * y - 1) * entry.halfHeight;
-      const pullX = (x - p.startX) * 2.4;
-      const pullY = (y - p.startY) * 2.4;
-      response = entry.load(nx, ny, pullX, pullY, mat.forceScale * 1.1 * amplitude);
-      extentX = 1.04;
-      extentY = entry.halfHeight * 1.04;
+      const pullX = (x - p.startX) * 3.4;
+      const pullY = (y - p.startY) * 3.4;
+      response = entry.load(nx, ny, pullX, pullY, mat.forceScale * 3.6 * amplitude);
+      extentX = 1.035;
+      extentY = entry.halfHeight * 1.035;
     } else {
       response = entry.load(2 * x - 1, (2 * y - 1) * entry.halfHeight, mat.forceScale * amplitude);
     }
 
+    const specOff = Boolean(control.closest?.('[data-pm-specular="off"]'));
+    const highContrast = Boolean(control.closest?.('[data-pm-contrast="high"]'));
     const coordinates = solidApi.paint(frame, entry.solid, response, {
       angle: liveAngle,
       circular: optics.circular,
@@ -172,7 +177,8 @@
       tint: mat.tint,
       light: optics.polarized,
       lightPos: [x, y],
-      gloss: mat.gloss
+      gloss: specOff ? 0 : mat.gloss,
+      highContrast
     });
 
     if (role !== 'dial') {
@@ -198,7 +204,7 @@
     }
     ctx.closePath();
     ctx.strokeStyle = rim;
-    ctx.lineWidth = 1.15;
+    ctx.lineWidth = Math.max(1.2, 1.15 * (surface.width / Math.max(1, rect.width)));
     ctx.stroke();
     return true;
   }
@@ -262,6 +268,8 @@
       lastFrame: now,
       released
     };
+    ensureCanvasAspect(box, press.role);
+    if (ctx) ctx.clearRect(0, 0, surface.width, surface.height);
     control.prepend(surface);
     schedulePaint();
   }

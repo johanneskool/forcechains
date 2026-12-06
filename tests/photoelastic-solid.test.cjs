@@ -55,11 +55,39 @@ test('standalone 3D FEM builders (card, dial, presets) work without continuum-fe
 
   const card = buildCard(null, .75, 'polycarbonate');
   const cRes = card.load(.7, .5, .4, .3, 12);
+  const cMaxDisp = Math.max(...Array.from(cRes.displacement, Math.abs));
+  assert.ok(cMaxDisp > 1e-4 && cMaxDisp < .25, `card cantilever displacement must be bounded and physical, got ${cMaxDisp}`);
   assert.ok(cRes.stress.some(([q, u]) => Math.hypot(q, u) > 1e5));
+  const cImg = { width: 120, height: 84, data: new Uint8ClampedArray(120 * 84 * 4) };
+  paint(cImg, card.solid, cRes, {
+    angle: Math.PI / 2, circular: true, extentX: 1.035, extentY: card.halfHeight * 1.035,
+    tilt: card.material.tilt, tint: card.material.tint, light: true, gloss: card.material.gloss
+  });
+  let filled = 0;
+  for (let i = 3; i < cImg.data.length; i += 4) if (cImg.data[i] > 0) filled++;
+  assert.ok(filled > cImg.width * cImg.height * .6, `card peel must render visible cap pixels, got ${filled}`);
 
   const dial = buildDial(null, 'acrylic');
   const dRes = dial.load(.7, 0, 14, 0, 1);
   // Central hub node 0 remains fixed across all layers
   assert.deepEqual([...dRes.displacement.subarray(0, 3)], [0, 0, 0]);
   assert.ok(dRes.stress.some(([q, u]) => Math.hypot(q, u) > 1e5));
+
+  // Bright-field (0°) exposure compensation keeps light UI ink above WCAG AA contrast (>= 4.5:1)
+  const bfImg = { width: 96, height: 48, data: new Uint8ClampedArray(96 * 48 * 4) };
+  const bfRes = poly.load(0, 0, 16);
+  paint(bfImg, poly.solid, bfRes, {
+    angle: 0, circular: true, extentX: 1.015, extentY: poly.halfHeight * 1.015,
+    tilt: poly.material.tilt, tint: poly.material.tint, light: true, gloss: poly.material.gloss
+  });
+  let sumR = 0, sumG = 0, sumB = 0, count = 0;
+  for (let i = 0; i < bfImg.data.length; i += 4) {
+    if (bfImg.data[i + 3] < 200) continue;
+    sumR += bfImg.data[i]; sumG += bfImg.data[i + 1]; sumB += bfImg.data[i + 2]; count++;
+  }
+  const srgb = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
+  const yBg = .2126 * srgb(sumR / count) + .7152 * srgb(sumG / count) + .0722 * srgb(sumB / count);
+  const yFg = .2126 * srgb(241) + .7152 * srgb(247) + .0722 * srgb(243);
+  const wcag = (yFg + .05) / (yBg + .05);
+  assert.ok(wcag >= 4.5, `bright-field button contrast must remain >= 4.5:1, got ${wcag.toFixed(2)}`);
 });

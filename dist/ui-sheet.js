@@ -10,9 +10,9 @@
   const wavelengths = [630e-9, 540e-9, 460e-9];
 
   const SHEET_PRESETS = {
-    polycarbonate: { maxPull: .10, damping: .68, springHeld: .011, springFree: .028, opticalGain: 370, specGain: 26, refrGain: .028, baseTint: [23, 39, 33], fringeTint: [78, 90, 86] },
-    elastomer:     { maxPull: .14, damping: .74, springHeld: .008, springFree: .020, opticalGain: 220, specGain: 18, refrGain: .042, baseTint: [30, 39, 45], fringeTint: [64, 78, 86] },
-    acrylic:       { maxPull: .085, damping: .64, springHeld: .014, springFree: .034, opticalGain: 165, specGain: 40, refrGain: .034, baseTint: [25, 34, 43], fringeTint: [66, 78, 90] }
+    polycarbonate: { maxPull: .10, damping: .68, springHeld: .011, springFree: .028, opticalGain: 390, specGain: 22, refrGain: .026, baseTint: [16, 25, 21], fringeTint: [54, 62, 58] },
+    elastomer:     { maxPull: .14, damping: .74, springHeld: .008, springFree: .020, opticalGain: 230, specGain: 15, refrGain: .040, baseTint: [20, 27, 32], fringeTint: [46, 56, 62] },
+    acrylic:       { maxPull: .085, damping: .64, springHeld: .014, springFree: .034, opticalGain: 175, specGain: 32, refrGain: .032, baseTint: [17, 23, 30], fringeTint: [48, 56, 64] }
   };
 
   function getPreset(name) {
@@ -112,7 +112,7 @@
     const p = Math.hypot(q, shear);
     if (!p) {
       const c = Math.cos(angle);
-      return circular ? Math.sin(angle) ** 2 : c * c;
+      return c * c;
     }
     const phase = Math.PI * 1.15e-9 * p / wavelengths[channel];
     const s = Math.sin(phase);
@@ -128,7 +128,7 @@
   }
 
   if (typeof module === 'object') {
-    module.exports = { createSheet, SHEET_PRESETS };
+    module.exports = { createSheet, SHEET_PRESETS, standaloneTransmission };
     return;
   }
 
@@ -140,11 +140,22 @@
   const surface = doc.createElement('canvas');
   surface.className = 'pm-sheet-surface';
   surface.setAttribute('aria-hidden', 'true');
-  surface.width = 160;
-  surface.height = 128;
+  surface.width = 240;
+  surface.height = 144;
   const ctx = surface.getContext('2d');
   if (!ctx) return;
-  const frame = ctx.createImageData(surface.width, surface.height);
+  let frame = ctx.createImageData(surface.width, surface.height);
+
+  function ensureSheetCanvas(box) {
+    const aspect = box.height / Math.max(1, box.width);
+    const targetW = Math.min(360, Math.max(180, Math.round(box.width * .45)));
+    const targetH = Math.min(260, Math.max(112, Math.round(targetW * aspect)));
+    if (surface.width !== targetW || surface.height !== targetH) {
+      surface.width = targetW;
+      surface.height = targetH;
+      frame = ctx.createImageData(targetW, targetH);
+    }
+  }
   const q = new Float32Array(count), shear = new Float32Array(count);
   const nx = new Float32Array(count), ny = new Float32Array(count);
   const spectrum = Array.from({ length: 3 }, () => new Float32Array(count));
@@ -201,11 +212,16 @@
       }
     }
     const [red, green, blue] = spectrum;
-    const [br, bg, bb] = preset.baseTint;
-    const [fr, fg, fb] = preset.fringeTint;
+    const highContrast = Boolean(current.panel.closest?.('[data-pm-contrast="high"]'));
+    const brightField = opt.polarized ? Math.cos(opt.angleRad) ** 2 : 0;
+    const baseScale = highContrast ? .72 : 1;
+    const fringeScale = (1 - .42 * brightField) * (highContrast ? .78 : 1);
+    const br = preset.baseTint[0] * baseScale, bg = preset.baseTint[1] * baseScale, bb = preset.baseTint[2] * baseScale;
+    const fr = preset.fringeTint[0] * fringeScale, fg = preset.fringeTint[1] * fringeScale, fb = preset.fringeTint[2] * fringeScale;
     const gridX = current.width / 24, gridY = current.height / 24;
     const refr = preset.refrGain;
-    const specGain = preset.specGain;
+    const specDisabled = current.panel.closest?.('[data-pm-specular="off"]');
+    const specGain = specDisabled ? 0 : preset.specGain * (highContrast ? .55 : 1) * (1 - .3 * brightField);
     for (let j = 0; j < height; j++) {
       const v = (j + .5) / height;
       for (let i = 0; i < width; i++) {
@@ -216,10 +232,11 @@
         const rx = u - dx - refr * snx;
         const ry = v - dy - refr * sny;
         const line = Math.max(gridPulse(rx * gridX), gridPulse(ry * gridY));
-        // Live studio specular reflection off the tilted surface normal.
-        const ndh = Math.max(0, .78 + .42 * snx - .52 * sny);
-        const spec = specGain * Math.max(0, ndh * ndh - .58);
-        const gloss = 10 * (1 - ry) + 11 * line + spec;
+        // Live studio specular reflection off the tilted surface normal (luminance-bounded for text APCA).
+        const invLen = 1 / Math.hypot(snx, sny, 1);
+        const ndh = Math.max(0, (.82 + .36 * snx - .44 * sny) * invLen);
+        const spec = specGain * Math.min(1, Math.pow(ndh, 5) * Math.min(1.4, Math.hypot(snx, sny) * 2.4));
+        const gloss = 7 * (1 - ry) + 8 * line + spec;
         const offset = (j * width + i) * 4;
         data[offset]     = Math.min(255, br + gloss + fr * sample(red, rx, ry));
         data[offset + 1] = Math.min(255, bg + gloss + fg * sample(green, rx, ry));
@@ -272,6 +289,7 @@
   function ensureActiveSheet(panel) {
     const box = panel.getBoundingClientRect();
     if (!box.width || !box.height) return null;
+    ensureSheetCanvas(box);
     if (current?.panel === panel) {
       current.width = box.width;
       current.height = box.height;
@@ -311,6 +329,7 @@
       const box = panel.getBoundingClientRect();
       if (!box.width || !box.height) return;
       clearSheet();
+      ensureSheetCanvas(box);
       const sheet = createSheet(box.height / box.width, resolveMaterial(panel));
       sheet.grip((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
       current = {

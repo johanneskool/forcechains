@@ -5,17 +5,23 @@
   const dialBtn = document.querySelector('#demo-dial');
   const dialAxis = document.querySelector('#demo-dial-axis');
   const dialReadout = document.querySelector('#demo-dial-readout');
+  const angleReadout = document.querySelector('#demo-angle-readout');
   const polarizedBtn = document.querySelector('#demo-polarized');
   const circularBtn = document.querySelector('#demo-circular');
+  const specularBtn = document.querySelector('#demo-specular');
+  const contrastBtn = document.querySelector('#demo-contrast');
   const impulseBtn = document.querySelector('#demo-impulse');
   const benchEl = document.querySelector('.demo-bench');
+  const drawerEl = document.querySelector('#demo-drawer');
 
   let angleDeg = 90;
   let polarized = true;
   let circular = true;
 
   function syncOptics() {
-    if (dialReadout) dialReadout.value = Math.round(angleDeg) + '°';
+    const label = Math.round(angleDeg) + '°';
+    if (dialReadout) dialReadout.value = label;
+    if (angleReadout) angleReadout.value = label;
     if (angleSlider) angleSlider.value = String(Math.round(angleDeg));
     if (dialAxis) dialAxis.style.setProperty('--demo-dial-rot', Math.round(angleDeg) + 'deg');
     if (typeof PhotoelasticUI !== 'undefined') {
@@ -42,6 +48,14 @@
       latch.setAttribute('aria-pressed', String(next));
       if (latch === polarizedBtn) { polarized = next; syncOptics(); }
       if (latch === circularBtn) { circular = next; syncOptics(); }
+      if (latch === specularBtn) {
+        rootEl.dataset.pmSpecular = next ? 'on' : 'off';
+        if (drawerEl && typeof PhotoelasticUI !== 'undefined') PhotoelasticUI.impulseSheet(drawerEl, .5, .5, .025, .02);
+      }
+      if (latch === contrastBtn) {
+        rootEl.dataset.pmContrast = next ? 'high' : 'normal';
+        if (drawerEl && typeof PhotoelasticUI !== 'undefined') PhotoelasticUI.impulseSheet(drawerEl, .5, .65, -.02, .025);
+      }
     });
   }
 

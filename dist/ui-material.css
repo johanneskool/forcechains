@@ -7,15 +7,16 @@
  */
 
 .pm-root {
-  --pm-ink: #edf4ef;
+  --pm-ink: #f1f7f3;
   --pm-rim: #87a09288;
-  --pm-rim-active: #d3ebdaaf;
-  --pm-face: linear-gradient(180deg, #4b5f55 0%, #35473e 16%, #263830 66%, #2f4037 96%);
-  --pm-seat: linear-gradient(180deg, #324c3f, #243d33 55%, #2e4638);
-  --pm-well: #0d1613;
-  --pm-housing: linear-gradient(145deg, #293832 0%, #1b2723 28%, #121b18 86%);
+  --pm-rim-active: #d7efe0cc;
+  --pm-accent: #e6bd6f;
+  --pm-face: linear-gradient(180deg, #40534a 0%, #2d3e36 18%, #203029 68%, #283830 96%);
+  --pm-seat: linear-gradient(180deg, #192a23 0%, #21372e 55%, #1b2e26 100%);
+  --pm-well: #0b1310;
+  --pm-housing: linear-gradient(145deg, #212e29 0%, #16211d 32%, #0f1714 88%);
   --pm-highlight: inset 0 1px #e4f9e436, inset 0 -1px #050907d9;
-  --pm-sheen-color: #e6faee26;
+  --pm-sheen-color: #e6faee22;
   --pm-grid-line: #b4d7bf0d;
   --pm-radius: .48rem;
   --pm-panel-radius: .72rem;
@@ -25,28 +26,45 @@
 .pm-root [data-pm-material="elastomer"],
 .pm-root[data-pm-material="elastomer"] {
   --pm-rim: #92a8b488;
-  --pm-rim-active: #d2e4f0b5;
-  --pm-face: linear-gradient(180deg, #52616a 0%, #3d4b53 20%, #2d3940 70%, #35434b 98%);
-  --pm-seat: linear-gradient(180deg, #364750, #28363e 56%, #314149);
-  --pm-housing: linear-gradient(145deg, #2d3840 0%, #1e272e 30%, #151c21 88%);
-  --pm-sheen-color: #e4f2ff24;
+  --pm-rim-active: #d8e9f5cc;
+  --pm-face: linear-gradient(180deg, #45545d 0%, #334048 22%, #253037 72%, #2c3941 98%);
+  --pm-seat: linear-gradient(180deg, #1d282f 0%, #25343d 56%, #1f2d35 100%);
+  --pm-housing: linear-gradient(145deg, #242f36 0%, #182127 32%, #11181c 88%);
+  --pm-sheen-color: #e4f2ff20;
   --pm-radius: .62rem;
 }
 
 .pm-root [data-pm-material="acrylic"],
 .pm-root[data-pm-material="acrylic"] {
   --pm-rim: #9eb3c699;
-  --pm-rim-active: #e2f0ffcc;
-  --pm-face: linear-gradient(180deg, #4f5f6d 0%, #364450 15%, #26323c 65%, #303d48 96%);
-  --pm-seat: linear-gradient(180deg, #314250, #23323e 55%, #2d3c49);
-  --pm-housing: linear-gradient(145deg, #2a343e 0%, #1c242c 28%, #131920 86%);
-  --pm-sheen-color: #f0f7ff34;
+  --pm-rim-active: #e6f2ffdd;
+  --pm-face: linear-gradient(180deg, #435260 0%, #2e3b46 16%, #202b34 66%, #283440 96%);
+  --pm-seat: linear-gradient(180deg, #1a2530 0%, #22313f 55%, #1c2935 100%);
+  --pm-housing: linear-gradient(145deg, #212b34 0%, #161e26 30%, #0f151b 88%);
+  --pm-sheen-color: #f0f7ff2c;
   --pm-radius: .36rem;
 }
 
-/* Shared contact isolation */
+.pm-root [data-pm-specular="off"],
+.pm-root[data-pm-specular="off"] {
+  --pm-sheen-color: transparent;
+}
+
+.pm-root [data-pm-contrast="high"],
+.pm-root[data-pm-contrast="high"] {
+  --pm-ink: #ffffff;
+  --pm-rim: #c2dcd0dd;
+  --pm-rim-active: #f6db9c;
+  --pm-accent: #ffd278;
+  --pm-face: linear-gradient(180deg, #273730 0%, #1c2923 22%, #131d19 72%, #192520 96%);
+  --pm-seat: linear-gradient(180deg, #101b16 0%, #15251e 55%, #111f19 100%);
+  --pm-housing: linear-gradient(145deg, #16201c 0%, #0e1613 36%, #090f0d 88%);
+}
+
+/* Shared contact isolation & peak-fringe APCA readability guard */
 .pm-root [data-pm-role] {
   isolation: isolate;
+  text-shadow: 0 1px 2px rgba(4, 10, 8, .72);
 }
 
 /* Edge-supported plates, bistable latches, and peelable cards */
@@ -84,8 +102,14 @@
   --pm-cap: var(--pm-seat);
   background: var(--pm-well);
   border-color: var(--pm-control-rim, var(--pm-rim-active));
-  box-shadow: inset 0 2px 5px #050b09bd, inset 0 -1px #dafaed36;
+  box-shadow: inset 0 2px 6px rgba(4, 10, 8, .78), inset 0 -1px rgba(218, 250, 237, .24);
   opacity: 1;
+}
+
+/* Distinct seated detent edge for toggled plates (e.g., material presets) */
+.pm-root [data-pm-role="plate"][aria-pressed="true"] {
+  border-color: var(--pm-control-rim, var(--pm-accent));
+  box-shadow: inset 0 2px 6px rgba(3, 8, 6, .78), inset 0 -2px 0 var(--pm-accent), 0 0 0 1px rgba(230, 189, 111, .22);
 }
 
 /* Keep hit target stationary while the loaded 3D FEM cap carries the moving rim */
@@ -117,7 +141,11 @@
 }
 
 .pm-root [data-pm-role="latch"][aria-pressed="true"]::after {
-  background-position: 87% center, center;
+  border-color: #c2e3cf9e;
+  background:
+    radial-gradient(circle, #f7fcf9 22%, #bce0cc 54%, #6a9986 68%, transparent 74%) 87% center / .66rem .66rem no-repeat,
+    linear-gradient(#173328, #284b3c);
+  box-shadow: inset 0 1px 3px #040906bd, 0 0 6px rgba(154, 219, 184, .22);
 }
 
 /* Peelable plastic card */
@@ -147,7 +175,7 @@
   outline-offset: 3px;
 }
 
-/* Reusable 3D FEM stress face canvas */
+/* Reusable 3D FEM stress face canvas (normal dark-field compositing preserves APCA contrast) */
 .pm-root .pm-stress-face {
   position: absolute;
   inset: 0;
@@ -156,13 +184,13 @@
   height: 100%;
   border-radius: inherit;
   pointer-events: none;
-  mix-blend-mode: screen;
-  opacity: .76;
+  mix-blend-mode: normal;
+  opacity: 1;
 }
 
 .pm-root :is([data-pm-role="plate"], [data-pm-role="latch"], [data-pm-role="card"]) .pm-stress-face {
   clip-path: var(--pm-flex-shape, none);
-  opacity: .64;
+  opacity: 1;
 }
 
 /* Frame-pinned elastic backing sheet */
@@ -170,6 +198,7 @@
   position: relative;
   isolation: isolate;
   color: var(--pm-ink);
+  text-shadow: 0 1px 2px rgba(4, 9, 7, .55);
   background:
     radial-gradient(circle 160px at var(--pm-hx, 50%) var(--pm-hy, 0%), var(--pm-sheen-color), transparent 74%),
     repeating-linear-gradient(90deg, transparent 0 23px, var(--pm-grid-line) 23px 24px),

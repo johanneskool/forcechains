@@ -15,28 +15,28 @@
       youngs: 2.6e9,
       stressOptic: 78e-12,
       thickness: .08,
-      tint: [30, 50, 42],
+      tint: [19, 32, 27],
       forceScale: 16,
       tilt: 1.55,
-      gloss: 20
+      gloss: 14
     },
     elastomer: {
       youngs: .55e9,
       stressOptic: 28e-12,
       thickness: .11,
-      tint: [40, 50, 56],
+      tint: [24, 32, 38],
       forceScale: 7.5,
       tilt: 2.4,
-      gloss: 14
+      gloss: 10
     },
     acrylic: {
       youngs: 3.2e9,
       stressOptic: 26e-12,
       thickness: .085,
-      tint: [34, 44, 54],
+      tint: [20, 29, 37],
       forceScale: 18,
       tilt: 1.15,
-      gloss: 30
+      gloss: 20
     }
   };
 
@@ -286,7 +286,7 @@
 
   function paint(image, solid, response, {
     angle, circular, extentX, extentY, tilt = 0, tint, light = true,
-    opticalOnly = false, lightPos = null, gloss = 16
+    opticalOnly = false, lightPos = null, gloss = 16, highContrast = false
   }) {
     const { width, height, data } = image;
     const coordinates = [];
@@ -315,6 +315,13 @@
     }
     const lx = lightPos ? lightPos[0] * width : width * .36;
     const ly = lightPos ? lightPos[1] * height : height * .18;
+    // Neutral-density exposure compensation for parallel-polarizer bright-field (angle -> 0°)
+    // and high-contrast seat mode so light UI ink stays above WCAG AA contrast at every angle.
+    const brightField = light ? Math.cos(angle) ** 2 : 0;
+    const contrastScale = highContrast ? .76 : 1;
+    const tintScale = highContrast ? .72 : 1;
+    const spectralGain = (132 - 66 * brightField) * contrastScale;
+    const glossEff = gloss > 0 ? gloss * (1 - .35 * brightField) * (highContrast ? .55 : 1) : 0;
     const edge = (a, b, x, y) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
     for (const ids of solid.triangles) {
       const [a, b, c] = ids.map(id => coordinates[id]);
@@ -324,7 +331,7 @@
       const za = vertexDepth[ids[0]], zb = vertexDepth[ids[1]], zc = vertexDepth[ids[2]];
       const dzx = ((zb - za) * (c[1] - a[1]) - (zc - za) * (b[1] - a[1])) / area;
       const dzy = ((zc - za) * (b[0] - a[0]) - (zb - za) * (c[0] - a[0])) / area;
-      const slopeBoost = opticalOnly ? 0 : Math.min(34, Math.hypot(dzx, dzy) * 1400);
+      const slopeBoost = (opticalOnly || glossEff <= 0) ? 0 : Math.min(22, Math.hypot(dzx, dzy) * 1100) * (1 - .35 * brightField) * (highContrast ? .55 : 1);
       const left = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
       const right = Math.min(width, Math.ceil(Math.max(a[0], b[0], c[0])));
       const top = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])));
@@ -337,17 +344,17 @@
           if (Math.min(wa, wb, wc) < -1e-6) continue;
           const offset = (y * width + x) * 4;
           let highlight = 0;
-          if (!opticalOnly) {
+          if (!opticalOnly && glossEff > 0) {
             const dx = (x + .5 - lx) / width;
             const dy = (y + .5 - ly) / height;
-            const spec = Math.exp(-5.5 * (dx * dx + dy * dy));
-            highlight = (gloss * .65) * (1 - y / height) + gloss * spec + slopeBoost * (.4 + .6 * spec);
+            const spec = Math.exp(-6.5 * (dx * dx + dy * dy));
+            highlight = (glossEff * .55) * (1 - y / height) + glossEff * spec + slopeBoost * (.35 + .65 * spec);
           }
           for (let k = 0; k < 3; k++) {
             const spectral = wa * vertexColours[ids[0] * 3 + k] / weights[ids[0]]
               + wb * vertexColours[ids[1] * 3 + k] / weights[ids[1]]
               + wc * vertexColours[ids[2] * 3 + k] / weights[ids[2]];
-            data[offset + k] = opticalOnly ? 255 * spectral : Math.min(255, tint[k] + highlight + 172 * spectral);
+            data[offset + k] = opticalOnly ? 255 * spectral : Math.min(255, tint[k] * tintScale + highlight + spectralGain * spectral);
           }
           data[offset + 3] = 255;
         }
@@ -389,10 +396,11 @@
     const mesh = continuum?.createBoxMesh
       ? continuum.createBoxMesh(0, 0, 2, 2 * halfHeight, 8, 6)
       : makeBoxMesh(2, 2 * halfHeight, 8, 6);
-    // Seated along the top spine so pulling a lower corner bends the card diagonally.
+    // Clamped across the full thickness along the top spine (prevents hinge rigid-body mode)
+    // so pulling a lower corner bends the 3D cantilevered plate diagonally.
     const solid = createSolid(mesh, {
-      thickness: mat.thickness * .82, youngs: mat.youngs, stressOptic: mat.stressOptic, lengthMetres: .022,
-      support: (p, layer) => layer === 0 && p[1] < -halfHeight + .03
+      thickness: mat.thickness * .88, youngs: mat.youngs, stressOptic: mat.stressOptic, lengthMetres: .022,
+      support: p => p[1] < -halfHeight + .03
     });
     function load(x, y, pullX, pullY, newtons) {
       const forces = new Float64Array(solid.points.length * 3);
