@@ -1,0 +1,131 @@
+/* Contact response for the puzzle instrument's photoelastic controls. */
+(function () {
+  if (!document.documentElement.classList.contains('ui-photoelastic') || typeof forceOptics === 'undefined') return;
+
+  const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const forcedColors = matchMedia('(forced-colors: active)');
+  const lens = forceOptics.polarizers(0, Math.PI / 2, true);
+  const surface = document.createElement('canvas');
+  surface.className = 'material-stress-face';
+  surface.setAttribute('aria-hidden', 'true');
+  surface.width = 64;
+  surface.height = 30;
+  const ctx = surface.getContext('2d');
+  if (!ctx) return;
+  const frame = ctx.createImageData(surface.width, surface.height);
+  let press = null, scheduled = 0;
+
+  function showStress(now) {
+    scheduled = 0;
+    if (!press) return;
+    const { control, x, y, down, released } = press;
+    if (surface.parentNode !== control || !control.getClientRects().length || lessMotion.matches || forcedColors.matches) {
+      press = null;
+      surface.remove();
+      return;
+    }
+    const age = Math.max(0, now - down);
+    // Obtain a brief press even for a keyboard activation or a very quick tap.
+    const decay = released === null ? 1 : Math.max(0, 1 - (now - released) / 140);
+    if (!decay) {
+      press = null;
+      surface.remove();
+      return;
+    }
+    const amplitude = Math.min(1, .34 + age / 55) * decay * decay;
+    const dial = control.dataset.materialContact === 'dial';
+    for (let row = 0; row < surface.height; row++) {
+      const v = (row + .5) / surface.height;
+      for (let col = 0; col < surface.width; col++) {
+        const u = (col + .5) / surface.width;
+        const dx = u - x, dy = v - y;
+        const offset = (row * surface.width + col) * 4;
+        const contact = 105 * Math.exp(-65 * (dx * dx + dy * dy));
+        let q, shear;
+        if (dial) {
+          // A local tangential load transmits shear between the finger and the hub.
+          const rx = u - .5, ry = v - .5;
+          const radius = Math.hypot(rx, ry);
+          const along = (rx * (x - .5) + ry * (y - .5)) * 4;
+          const alongWeight = Math.max(0, along) * Math.max(0, 1 - (radius - .23) ** 2 * 11);
+          q = (contact + 115 * alongWeight * (rx * rx - ry * ry)) * amplitude;
+          shear = 245 * alongWeight * rx * ry * amplitude;
+        } else {
+          // Point load on a simply supported span. Its bending moment peaks at
+          // the load and goes to zero at the supports. Shear changes sign across it.
+          const depth = 2 * v - 1;
+          const moment = u < x ? (1 - x) * u : x * (1 - u);
+          const shearFactor = u < x ? 1 - x : -x;
+          q = (700 * moment * depth - contact) * amplitude;
+          shear = 180 * shearFactor * (1 - depth * depth) * amplitude;
+        }
+        for (let channel = 0; channel < 3; channel++) {
+          frame.data[offset + channel] = 255 * Math.sqrt(Math.max(0, forceOptics.transmission(q, shear, channel, lens)));
+        }
+        frame.data[offset + 3] = 255;
+      }
+    }
+    ctx.putImageData(frame, 0, 0);
+    if (released !== null || age < 55) schedulePaint();
+  }
+
+  function schedulePaint() {
+    if (!scheduled) scheduled = requestAnimationFrame(showStress);
+  }
+
+  function findContact(target) {
+    const control = target.closest?.('.stack-game [data-material-contact]');
+    return control && !control.disabled ? control : null;
+  }
+
+  function pressControl(control, x, y, pointer, released = null) {
+    if (lessMotion.matches || forcedColors.matches) return;
+    const clamp = n => Math.max(.12, Math.min(.88, n));
+    press = { control, x: clamp(x), y: clamp(y), pointer, down: performance.now(), released };
+    control.prepend(surface);
+    schedulePaint();
+  }
+
+  document.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const control = findContact(event.target);
+    if (!control) return;
+    const box = control.getBoundingClientRect();
+    if (box.width && box.height) {
+      pressControl(control, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, event.pointerId);
+    }
+  }, true);
+
+  for (const type of ['pointerup', 'pointercancel']) {
+    document.addEventListener(type, event => {
+      if (!press || event.pointerId !== press.pointer) return;
+      press.released = performance.now();
+      schedulePaint();
+    }, true);
+  }
+
+  document.addEventListener('pointermove', event => {
+    if (!press || event.pointerId !== press.pointer || press.released !== null || press.control.dataset.materialContact !== 'dial') return;
+    const box = press.control.getBoundingClientRect();
+    press.x = Math.min(.92, Math.max(.08, (event.clientX - box.left) / box.width));
+    press.y = Math.min(.92, Math.max(.08, (event.clientY - box.top) / box.height));
+    schedulePaint();
+  }, true);
+
+  document.addEventListener('click', event => {
+    const control = event.detail === 0 && findContact(event.target);
+    if (control) pressControl(control, .5, .42, null, performance.now());
+  }, true);
+
+  for (const panel of document.querySelectorAll('#controls-menu, #levels-menu')) {
+    const trigger = document.querySelector(`[popovertarget="${panel.id}"]`);
+    panel.addEventListener('toggle', event => {
+      if (event.newState !== 'open' || !trigger) return;
+      const anchor = trigger.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      if (!bounds.width) return;
+      const origin = Math.max(4, Math.min(bounds.width - 4, anchor.left + anchor.width / 2 - bounds.left));
+      panel.style.setProperty('--material-origin', `${origin}px`);
+    });
+  }
+})();

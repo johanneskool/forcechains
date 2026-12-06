@@ -25,6 +25,7 @@
   <title>Force Chains</title>
   <script src="boot.js?build=dev"></script>
   <link rel="stylesheet" href="style.css?build=dev">
+  <link rel="stylesheet" href="ui-material.css?build=dev">
   <script defer src="physics-geometry.js?build=dev"></script>
   <script defer src="daily-puzzles.js?build=dev"></script>
   <script defer src="puzzles.js?build=dev"></script>
@@ -39,6 +40,7 @@
   <script defer src="puzzle-ui.js?build=dev"></script>
   <script defer src="chamber-renderer.js?build=dev"></script>
   <script defer src="app.js?build=dev"></script>
+  <script defer src="ui-material.js?build=dev"></script>
 </head>
 <body>
   <main>
@@ -47,8 +49,8 @@
       <canvas id="optical-layer" aria-hidden="true"></canvas>
       <header class="top-tools">
         <span class="brand-mark tray-only" aria-hidden="true">Force Chains</span>
-        <button id="menu-button" type="button" popovertarget="controls-menu">Controls</button>
-        <button id="levels-button" type="button" popovertarget="levels-menu" hidden>1 · The Vault</button>
+        <button id="menu-button" data-material-contact="plate" type="button" popovertarget="controls-menu">Controls</button>
+        <button id="levels-button" data-material-contact="plate" type="button" popovertarget="levels-menu" hidden>1 · The Vault</button>
         <button id="undo-button" class="stack-only" type="button" title="Undo last move (Z)" aria-label="Undo last move" disabled>Undo</button>
         <button id="reset" type="button" hidden>Reset</button>
         <button id="fullscreen-button" class="stack-only" type="button" aria-label="Toggle fullscreen" title="Fullscreen" hidden><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
@@ -64,7 +66,7 @@
         <button id="delete-selected" type="button" hidden>Remove selected</button>
       </div>
       <div id="stack-action" class="stack-action" hidden></div>
-      <button id="polarizer-dial" class="polarizer-dial stack-only" type="button" aria-label="Drag or tap to rotate polarizing filter" title="Drag to rotate polarizer (0°–90°)">
+      <button id="polarizer-dial" data-material-contact="dial" class="polarizer-dial stack-only" type="button" aria-label="Drag or tap to rotate polarizing filter" title="Drag to rotate polarizer (0°–90°)">
         <span class="dial-ring" aria-hidden="true"><span class="dial-axis"></span></span>
         <span class="dial-deg" id="polarizer-deg" aria-hidden="true">90°</span>
       </button>
@@ -82,7 +84,7 @@
             <p class="levels-sub" id="levels-progress">0 of 13 cleared · 0 of 39 medals</p>
             <div class="medal-bar" aria-hidden="true"><div class="medal-bar-fill" id="levels-medal-fill"></div></div>
           </div>
-          <button id="levels-close" type="button" class="levels-close" aria-label="Close levels">Done</button>
+          <button id="levels-close" data-material-contact="plate" type="button" class="levels-close" aria-label="Close levels">Done</button>
         </div>
         <div id="levels-tree" class="levels-tree"></div>
       </aside>
@@ -159,7 +161,7 @@
         <input id="tempo" type="range" min="0.25" max="2" step="0.25" value="1">
       </div>
       <div class="controls-row stack-only">
-        <button id="realistic-disks" type="button" aria-pressed="false" aria-describedby="realistic-disks-help">Realistic disks (experimental)</button>
+        <button id="realistic-disks" data-material-contact="plate" type="button" aria-pressed="false" aria-describedby="realistic-disks-help">Realistic disks (experimental)</button>
         <span class="row-label" id="realistic-disks-help">Restarts the puzzle. Experimental scores are saved separately.</span>
       </div>
       <div class="controls-row stack-only telemetry-row">

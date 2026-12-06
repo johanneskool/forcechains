@@ -1,0 +1,109 @@
+/* The face carries transient contact stress. The seat shows persistent state. */
+.ui-photoelastic {
+  --material-ink: #edf4ef;
+  --material-rim: #839a8d88;
+  --material-rim-active: #cfe7d2ab;
+  --material-face: linear-gradient(166deg, #34443e 0%, #23302d 32%, #151f1d 88%);
+  --material-seat: linear-gradient(166deg, #263d36 0%, #172924 60%, #162620);
+  --material-housing: linear-gradient(143deg, #293732 0%, #1c2824 27%, #131c19 85%);
+  --material-highlight: inset 0 1px #e0f7df31, inset 0 -1px #050907d9;
+}
+
+.ui-photoelastic .stack-game [data-material-contact] {
+  isolation: isolate;
+}
+
+.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"] {
+  position: relative;
+  color: var(--material-ink);
+  background: var(--material-face);
+  border: 1px solid var(--material-rim);
+  border-radius: .45rem;
+  box-shadow: var(--material-highlight), 0 2px 6px #0007;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"]:enabled:hover {
+  border-color: var(--material-rim-active);
+  background: var(--material-face);
+}
+
+.ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"]:is(:active, [aria-pressed="true"]),
+.ui-photoelastic .stack-game:has(#controls-menu:popover-open) #menu-button,
+.ui-photoelastic .stack-game:has(#levels-menu:popover-open) #levels-button {
+  background: var(--material-seat);
+  border-color: var(--material-rim-active);
+  box-shadow: inset 0 2px 5px #050b09bd, inset 0 -1px #dafaed36;
+  opacity: 1;
+}
+
+.ui-photoelastic .stack-game [data-material-contact]:focus-visible {
+  outline: 2px solid #e4f6e5;
+  outline-offset: 3px;
+}
+
+.ui-photoelastic .stack-game .material-stress-face {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: .79;
+}
+
+.ui-photoelastic .stack-game #polarizer-dial {
+  color: var(--material-ink);
+  border-color: var(--material-rim);
+  background: radial-gradient(circle at 35% 22%, #465a52, #263631 50%, #111917 76%);
+  box-shadow: var(--material-highlight), 0 3px 8px #0008;
+}
+
+.ui-photoelastic .stack-game #polarizer-dial:active {
+  border-color: var(--material-rim-active);
+}
+
+.ui-photoelastic .stack-game #polarizer-dial .dial-ring {
+  background: radial-gradient(circle, #283c37aa, #17262144);
+  border-color: #9bb9a98c;
+}
+
+.ui-photoelastic .stack-game :is(#controls-menu, #levels-menu) {
+  color: var(--material-ink);
+  background: var(--material-housing);
+  border-color: var(--material-rim);
+  border-radius: .7rem;
+  box-shadow: var(--material-highlight), 0 16px 40px #030604b3;
+  transform-origin: var(--material-origin, 50%) 0;
+}
+
+.ui-photoelastic .stack-game #controls-menu { --material-origin: 80%; }
+.ui-photoelastic .stack-game #levels-menu { --material-origin: 20%; }
+
+.ui-photoelastic .stack-game :is(#controls-menu, #levels-menu) {
+  border-top: 2px solid #a1baaa;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-photoelastic .stack-game :is(#controls-menu, #levels-menu):popover-open {
+    animation: material-panel-open 170ms cubic-bezier(.2, .75, .3, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-photoelastic .stack-game :is(#controls-menu, #levels-menu) { transition: none; }
+}
+
+@keyframes material-panel-open {
+  from { transform: perspective(800px) rotateX(-6deg) translateY(-4px); opacity: .85; }
+  to { transform: perspective(800px) rotateX(0) translateY(0); opacity: 1; }
+}
+
+@media (forced-colors: active) {
+  .ui-photoelastic .stack-game .material-stress-face { display: none; }
+  .ui-photoelastic .stack-game [data-material-contact]:focus-visible { outline-color: Highlight; }
+  .ui-photoelastic .stack-game :is(#menu-button, #levels-button, #levels-close, #realistic-disks)[data-material-contact="plate"][aria-pressed="true"] { border-color: Highlight; }
+}
