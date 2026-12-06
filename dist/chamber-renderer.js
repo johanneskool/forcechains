@@ -1024,17 +1024,89 @@ function drawKeystones(now) {
   ctx.restore();
 }
 
+const solidMaterialModels = new Map();
+const solidDiskTiles = new WeakMap();
+let nextSolidDisk = 0;
+function drawSolidDisks() {
+  const size = 42, extent = 1.065;
+  const angle = Number(filterAngle.value) * Math.PI / 180;
+  const { disks, loadCounts, diskLoads, maxLoads } = experiment;
+  let updated = 0, pending = false;
+  const started = performance.now();
+  const first = nextSolidDisk % Math.max(1, disks.length);
+  for (let i = 0; i < disks.length; i++) {
+    const index = (i + first) % disks.length;
+    const disk = disks[index];
+    if (disk.hidden) continue;
+    const { x, y } = disk.body.getPosition(), radius = disk.radius;
+    if (disk.pinned) {
+      drawDisk(disk, x, y);
+      continue;
+    }
+    const material = disk.soft ? 'silicone' : disk.heavy ? 'brass' : 'polycarbonate';
+    const count = loadCounts[disk.slot];
+    const start = disk.slot * maxLoads * 4;
+    let tile = solidDiskTiles.get(disk);
+    let changed = !tile || count !== tile.count;
+    for (let k = 0; tile && !changed && k < count * 4; k++) {
+      if (Math.abs(tile.loads[k] - diskLoads[start + k]) > .12) changed = true;
+    }
+    const stale = changed || tile.angle !== angle || tile.circular !== circularOptics || tile.lens !== lens;
+    if (stale && updated && performance.now() - started > 5) {
+      pending = true;
+    } else if (stale) {
+      if (!solidMaterialModels.has(material)) {
+        solidMaterialModels.set(material, forcePhotoelasticSolid.buildDisc(forceContinuum, material));
+      }
+      const { solid, load } = solidMaterialModels.get(material);
+      if (!tile) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const drawing = canvas.getContext('2d');
+        tile = { canvas, drawing, image: drawing.createImageData(size, size), loads: new Float32Array(maxLoads * 4) };
+        solidDiskTiles.set(disk, tile);
+      }
+      if (changed) {
+        tile.loads.set(diskLoads.subarray(start, start + count * 4));
+        tile.count = count;
+        tile.response = load(tile.loads, 0, count);
+      }
+      const tint = disk.isTarget ? [112, 82, 25] : disk.heavy ? [120, 84, 34] : disk.soft ? [48, 79, 76] : [21, 41, 38];
+      forcePhotoelasticSolid.paint(tile.image, solid, tile.response, {
+        angle, circular: circularOptics, extentX: extent, extentY: extent, tilt: .2, tint, light: lens && !disk.heavy
+      });
+      tile.drawing.putImageData(tile.image, 0, 0);
+      tile.angle = angle;
+      tile.circular = circularOptics;
+      tile.lens = lens;
+      updated++;
+      nextSolidDisk = index + 1;
+    }
+    if (tile) {
+      const width = 2 * radius * extent;
+      ctx.drawImage(tile.canvas, x - width / 2, y - width / 2, width, width);
+    } else {
+      drawDisk(disk, x, y);
+    }
+  }
+  // Propagate the rendering budget even when the underlying puzzle is at rest.
+  opticsDirty = pending;
+  if (pending) requestFrame(true);
+}
+
 function paintBoard(now, holdProgress) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, board.width, board.height);
   ctx.setTransform(scaleX, 0, 0, scale, offsetX, offsetY);
   drawChamber(now);
-  if (!gpuScene) for (const disk of experiment.disks) {
+  const solid = usesSolidDisks();
+  if (solid) drawSolidDisks();
+  else if (!gpuScene) for (const disk of experiment.disks) {
     if (disk.hidden) continue;
     const { x, y } = disk.body.getPosition();
     drawDisk(disk, x, y);
   }
-  if (lens && !renderGpuOptics) drawForces(now);
+  if (!solid && lens && !renderGpuOptics) drawForces(now);
   // Reactive optical-bench lighting: subtle caustic bloom behind high-stress stones & soft lamp focus under hand.
   if (stackGame && experiment?.disks?.length) {
     ctx.save();
@@ -1077,7 +1149,7 @@ function paintBoard(now, holdProgress) {
     ctx.save();
     for (const disk of experiment.disks) {
       if (disk.hidden) continue;
-      if (!disk.pinned && !disk.heavy && !disk.isTarget) continue;
+      if (!disk.pinned && (solid || (!disk.heavy && !disk.isTarget))) continue;
       const { x, y } = disk.body.getPosition();
       const r = disk.radius;
       if (disk.pinned) {

@@ -6,7 +6,8 @@ const PUZZLES_ORIGIN = 'https://play.jkool.dev';
 const isPuzzlesHost = /^(puzzles|play|game)\./i.test(location.hostname);
 const isProdSandboxHost = /^forcechains\.jkool\.dev$/i.test(location.hostname);
 const stackGame = isPuzzlesHost || query.get('stack') === '1';
-const realisticDisks = stackGame && query.get('realistic') === '1';
+const solidDisks = stackGame && query.get('solid') === '1';
+const realisticDisks = stackGame && (solidDisks || query.get('realistic') === '1');
 const progressSuffix = realisticDisks ? '-realistic' : '';
 const buildStampEl = document.querySelector('#build-stamp');
 const buildId = buildStampEl?.textContent?.match(/Build\s*·\s*([0-9a-f]{7}|local dev)/i)?.[1] || 'dev';
@@ -251,7 +252,8 @@ function buildShareArtifact(level, tier, score, moves) {
     : `${Math.round(moves)} moves`;
   const url = new URL(isPuzzlesHost ? PUZZLES_ORIGIN + '/' : location.href);
   url.searchParams.delete('stack');
-  if (realisticDisks) url.searchParams.set('realistic', '1');
+  if (solidDisks) url.searchParams.set('solid', '1');
+  else if (realisticDisks) url.searchParams.set('realistic', '1');
   if (level.id !== 'vault') url.searchParams.set('level', level.id);
   else url.searchParams.delete('level');
   const sil = captureArchSilhouette();
@@ -946,6 +948,17 @@ function resetStackRound() {
   syncUndoButton();
 }
 
+function usesSolidDisks() {
+  return solidDisks && currentPuzzle?.engine !== 'continuum'
+    && typeof forcePhotoelasticSolid !== 'undefined' && typeof forceContinuum !== 'undefined';
+}
+
+function syncOpticalLayer() {
+  gpuScene = !usesSolidDisks() && Boolean(renderGpuOptics?.drawsScene);
+  stage.classList.toggle('gpu-scene', gpuScene);
+  opticalLayer.hidden = usesSolidDisks() || (!lens && !gpuScene) || !renderGpuOptics;
+}
+
 function reset(demo = false) {
   showingArchDemo = demo || stackGame;
   const topArch = demo && pusherAxis === 'y';
@@ -975,9 +988,8 @@ function reset(demo = false) {
     tileOwners = new Array(trayCapacity);
     tileSizes = new Uint8Array(trayCapacity);
     renderGpuOptics = createGpuOptics(opticalLayer, trayCapacity);
-    gpuScene = Boolean(renderGpuOptics?.drawsScene);
-    stage.classList?.toggle('gpu-scene', gpuScene);
   }
+  syncOpticalLayer();
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled || stackGame, bidisperse, timeStep: physicsTimeStep,
     topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame,
@@ -1174,11 +1186,11 @@ function render(now) {
     gesture.mode = 'removed';
     removeDiscs([selected]);
   }
-  if ((lens || gpuScene) && renderGpuOptics) drawForces(now);
+  if (!usesSolidDisks() && (lens || gpuScene) && renderGpuOptics) drawForces(now);
   const shutterMoving = floorOpenedAt !== null && !reduceMotion.matches && now - floorOpenedAt < 290;
   const onboardingPulse = Boolean(stackGame && currentPuzzle?.id === 'vault' && stackRound &&
     stackRound.removed === 0 && stackRound.placed === 0 && !stackRound.collapsed && !stackHand.length && !reduceMotion.matches);
-  if (boardDirty || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep || onboardingPulse ||
+  if (boardDirty || (usesSolidDisks() && opticsDirty) || floating.length || holding || shutterMoving || stackPinnedFlash || stackMedalSweep || onboardingPulse ||
       (lens && !renderGpuOptics && opticsDirty && now - lastOpticsAt >= opticsInterval - 1)) {
     boardDirty = false;
     paintBoard(now, holdProgress);
@@ -1683,7 +1695,7 @@ filterAngle.addEventListener('input', updateFilters);
 
 lensButton.addEventListener('click', () => {
   lens = !lens;
-  opticalLayer.hidden = (!lens && !gpuScene) || !renderGpuOptics;
+  syncOpticalLayer();
   opticsDirty = true;
   lensButton.setAttribute('aria-pressed', lens);
   filterAngle.disabled = !lens;
@@ -2008,8 +2020,10 @@ if (stackGame) {
   diskToggle.setAttribute('aria-pressed', String(realisticDisks));
   diskToggle.addEventListener('click', () => {
     const url = new URL(location.href);
-    if (realisticDisks) url.searchParams.delete('realistic');
-    else url.searchParams.set('realistic', '1');
+    if (realisticDisks) {
+      url.searchParams.delete('solid');
+      url.searchParams.delete('realistic');
+    } else url.searchParams.set('realistic', '1');
     location.assign(url);
   });
   const telemetryToggle = document.querySelector('#telemetry-toggle');
@@ -2095,6 +2109,15 @@ if (waterfall) {
 }
 setPushMode(true);
 reset();
+if (solidDisks) {
+  Promise.all([loadScript('continuum-fem.js'), loadScript('photoelastic-solid.js')])
+    .then(() => {
+      syncOpticalLayer();
+      opticsDirty = true;
+      requestFrame();
+    })
+    .catch(() => { /* Keep the compliant-disc preview available. */ });
+}
 new ResizeObserver(() => resize()).observe(board);
 
 document.addEventListener('visibilitychange', () => {

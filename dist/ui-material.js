@@ -38,6 +38,25 @@
     control.style.setProperty('--material-flex-shape', 'polygon(' + [...top, ...bottom].join(', ') + ')');
   }
 
+  const solidButtons = new Map();
+  function paintSolidButton(control, x, y, amplitude) {
+    const rect = control.getBoundingClientRect();
+    const aspect = Math.round(rect.height / rect.width * 12) / 12;
+    if (!solidButtons.has(aspect)) solidButtons.set(aspect, forcePhotoelasticSolid.buildButton(forceContinuum, aspect));
+    const { solid, load, halfHeight } = solidButtons.get(aspect);
+    const response = load(2 * x - 1, (2 * y - 1) * halfHeight, 16 * amplitude);
+    const coordinates = forcePhotoelasticSolid.paint(frame, solid, response, {
+      angle: Math.PI / 2, circular: true, extentX: 1.01, extentY: halfHeight * 1.012,
+      tilt: 1.5, tint: [28, 48, 39]
+    });
+    const contour = solid.boundary.map(i => {
+      const [u, v] = coordinates[i];
+      return (100 * u / surface.width).toFixed(2) + '% ' + (100 * v / surface.height).toFixed(2) + '%';
+    });
+    control.style.setProperty('--material-flex-shape', 'polygon(' + contour.join(', ') + ')');
+    ctx.putImageData(frame, 0, 0);
+  }
+
   function showStress(now) {
     scheduled = 0;
     if (!press) return;
@@ -55,6 +74,11 @@
     }
     const amplitude = Math.min(1, .34 + age / 55) * decay * decay;
     const dial = control.dataset.materialContact === 'dial';
+    if (!dial && typeof forcePhotoelasticSolid !== 'undefined' && typeof forceContinuum !== 'undefined') {
+      paintSolidButton(control, x, y, amplitude);
+      if (released !== null || age < 55) schedulePaint();
+      return;
+    }
     const patchLeft = x - .09, patchRight = x + .09;
     const patchWidth = patchRight - patchLeft;
     if (!dial) flexCap(control, x, amplitude, patchLeft, patchRight);
