@@ -48,10 +48,10 @@ const telemetry = typeof forceTelemetry !== 'undefined'
   : null;
 const puzzleAttemptCount = new Map();
 let stackRoundStartedAt = 0;
+let undoCount = 0; // aggregated into collapse/medal/record meta; no per-undo rows
+let stackTtfmMs = 0; // time to first move, reported with the level's first collapse/medal row
 const waterfall = !stackGame && query.get('waterfall') === '1';
 let pusherAxis = !stackGame && query.get('pusher') === 'top' ? 'y' : 'x';
-const sidePusherButton = document.querySelector('#pusher-side');
-const topPusherButton = document.querySelector('#pusher-top');
 // Detect JIT-less hardened browsers (e.g. GrapheneOS Vanadium, Lockdown Mode) and compact phone viewports.
 const jitless = typeof WebAssembly === 'undefined';
 function isCompactScreen() { return Math.min(innerWidth, innerHeight) < 620; }
@@ -102,28 +102,17 @@ let lastOpticsAt = -Infinity;
 const exposure = texture.getContext('2d');
 const image = exposure.createImageData(textureSize, textureSize);
 const motionImages = motionSizes.map(size => exposure.createImageData(size, size));
-const lensButton = document.querySelector('#lens');
-const pathsButton = document.querySelector('#paths');
-const keystonesButton = document.querySelector('#keystones');
 const pathCaption = document.querySelector('#path-caption');
 let pathsEnabled = false;
 let keystoneEnabled = false;
 let pathSnapshot, keystoneSnapshot;
 let lastPathsAt = -Infinity, lastKeystoneAt = -Infinity;
 const count = document.querySelector('#count');
-const floorButton = document.querySelector('#floor');
-const dropButton = document.querySelector('#drop');
-const pushButton = document.querySelector('#push');
-const liftButton = document.querySelector('#lift');
 const hint = document.querySelector('#hint');
 const resetButton = document.querySelector('#reset');
 const archButton = document.querySelector('#arch');
 const topArchButton = document.querySelector('#top-arch');
 const soundButton = document.querySelector('#sound');
-const grainMixedButton = document.querySelector('#grain-mixed');
-const grainUniformButton = document.querySelector('#grain-uniform');
-const opticsPlaneButton = document.querySelector('#optics-plane');
-const opticsCircularButton = document.querySelector('#optics-circular');
 const controlsMenu = document.querySelector('#controls-menu');
 const readout = document.querySelector('.readout');
 const topTools = document.querySelector('.top-tools');
@@ -368,10 +357,6 @@ const angleValue = document.querySelector('#angle-value');
 let filters;
 const pressure = document.querySelector('#pressure');
 const pressureValue = document.querySelector('#pressure-value');
-const friction = document.querySelector('#friction');
-const frictionValue = document.querySelector('#friction-value');
-const tempo = document.querySelector('#tempo');
-const tempoValue = document.querySelector('#tempo-value');
 const notice = document.querySelector('#notice');
 const deleteSelectedButton = document.querySelector('#delete-selected');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -584,17 +569,13 @@ function undoRigidMove() {
   keystoneSnapshot = null;
   stressRevision++;
   opticsDirty = true;
-  telemetry?.track('move', {
-    level: currentPuzzle?.id || 'vault',
-    attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
-    action: 'undo',
-    moves: stackRound.removed + stackRound.placed
-  });
+  undoCount++;
   return true;
 }
 
 function undoStackMove() {
   if (!stackGame || !puzzleSession || stackPlacing || !puzzleSession.undo()) return;
+  undoCount++;
   stage.classList.remove('is-collapsed');
   if (puzzleSession.medal >= 1 && currentPuzzle) showStackAction('medal');
   else showStackAction(null);
@@ -857,6 +838,7 @@ function resetStackRound() {
         audio?.glassCrack?.(0);
         vibrate(28);
         setStackHelp('');
+        stackCollapseNote = collapseNoteText(info.reason, currentPuzzle);
         showStackAction('collapse');
         telemetry?.track('collapse', {
           level: currentPuzzle.id,
@@ -865,7 +847,7 @@ function resetStackRound() {
           score: info.span,
           moves: puzzleSession?.moveCount || 0,
           durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
-          meta: { seq: info.seq, cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs }
+          meta: { seq: info.seq, cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs, undos: undoCount, ttfmMs: stackTtfmMs }
         });
         requestFrame(true);
       },
@@ -903,7 +885,7 @@ function resetStackRound() {
             moves: puzzleSession?.moveCount || 0,
             durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
             silhouette: info.silhouette,
-            meta: { cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs }
+            meta: { cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs, undos: undoCount, ttfmMs: stackTtfmMs }
           });
         } else if ((isRecord || isWr) && (currentPuzzle.goal.type !== 'excavate' || stackRound.medal >= 1)) {
           audio?.chime?.(isWr ? 4 : 3);
@@ -914,7 +896,7 @@ function resetStackRound() {
             moves: puzzleSession?.moveCount || 0,
             durationMs: stackRoundStartedAt ? Math.round(performance.now() - stackRoundStartedAt) : 0,
             silhouette: info.silhouette,
-            meta: { cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs }
+            meta: { cwUsed: info.cwUsed, fractureCount: info.fractureCount, femMs: info.femMs, undos: undoCount, ttfmMs: stackTtfmMs }
           });
         }
         requestFrame(true);
@@ -1148,27 +1130,18 @@ function reset(demo = false) {
   floating = [];
   framesLeft = experiment.threaded ? 0 : 420;
   resetButton.hidden = !(demo || stackGame);
-  floorButton.disabled = false;
-  floorButton.textContent = 'Open floor';
+  renderLevelGoal();
   const wantLinear = Boolean(stackGame && currentPuzzle?.layout?.linearPolarizer);
   circularOptics = !wantLinear;
-  opticsPlaneButton?.setAttribute('aria-pressed', String(!circularOptics));
-  opticsCircularButton?.setAttribute('aria-pressed', String(circularOptics));
   stage.classList.toggle('need-polarizer', wantLinear);
   filterAngle.value = wantLinear ? (currentPuzzle.layout.initialPolarizerDeg ?? 0) : (waterfall ? 84 : 90);
   filterAngle.dispatchEvent(new Event('input'));
   updateFilters();
-  filterAngle.disabled = !lens;
-  if (stackFilterAngle) stackFilterAngle.disabled = !lens;
-  if (polarizerDial) polarizerDial.disabled = !lens;
   const initialPressure = stackGame ? 0 : waterfall || pusherAxis === 'y' ? 0 : defaultPressure;
   pressure.value = initialPressure;
-  friction.value = defaultFriction;
   syncSlider(pressure);
-  syncSlider(friction);
-  syncSlider(tempo);
-  frictionValue.textContent = defaultFriction + '%';
   pressureValue.textContent = initialPressure + '%';
+  syncDiscScale();
   notice.hidden = true;
   accumulator = 0;
   quietTicks = 0;
@@ -1176,27 +1149,6 @@ function reset(demo = false) {
   updateCount();
   requestFrame();
 }
-
-pathsButton.addEventListener('click', () => {
-  pathsEnabled = !pathsEnabled;
-  pathsButton.setAttribute('aria-pressed', String(pathsEnabled));
-  pathCaption.hidden = !(pathsEnabled || keystoneEnabled);
-  experiment.setPaths?.(pathsEnabled || keystoneEnabled || stackGame);
-  pathSnapshot = null;
-  keystoneSnapshot = null;
-  boardDirty = true;
-  requestFrame();
-});
-
-keystonesButton?.addEventListener('click', () => {
-  keystoneEnabled = !keystoneEnabled;
-  keystonesButton.setAttribute('aria-pressed', String(keystoneEnabled));
-  pathCaption.hidden = !(pathsEnabled || keystoneEnabled);
-  experiment.setPaths?.(pathsEnabled || keystoneEnabled || stackGame);
-  keystoneSnapshot = null;
-  boardDirty = true;
-  requestFrame();
-});
 
 function trayIsMoving() {
   if (waterfall || Math.abs(experiment.piston.getLinearVelocity()[pusherAxis]) > .015) return true;
@@ -1446,17 +1398,11 @@ function removeDiscs(disks, lift = 0) {
         if (disk.isTarget) stackRound.targetRescued = true;
       }
     }
-    const ttfmMeta = !stackFirstMoveSent && stackRoundStartedAt
-      ? { ttfmMs: Math.round(performance.now() - stackRoundStartedAt) }
-      : undefined;
+    // No per-move telemetry row: first-move timing rides on the next collapse/medal event.
+    if (!stackFirstMoveSent && stackRoundStartedAt) {
+      stackTtfmMs = Math.round(performance.now() - stackRoundStartedAt);
+    }
     stackFirstMoveSent = true;
-    telemetry?.track('move', {
-      level: currentPuzzle?.id || 'vault',
-      attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
-      action: 'lift',
-      moves: (stackRound?.removed || 0) + (stackRound?.placed || 0),
-      ...(ttfmMeta ? { meta: ttfmMeta } : {})
-    });
     updateBoardCursor();
     setStackHelp('');
   } else if (!experiment.floorClosed) {
@@ -1789,28 +1735,9 @@ filterAngle.addEventListener('input', ev => {
   updateFilters();
 });
 
-lensButton.addEventListener('click', () => {
-  lens = !lens;
-  syncOpticalLayer();
-  opticsDirty = true;
-  lensButton.setAttribute('aria-pressed', lens);
-  filterAngle.disabled = !lens;
-  if (stackFilterAngle) stackFilterAngle.disabled = !lens;
-  if (polarizerDial) polarizerDial.disabled = !lens;
-  if (typeof PhotoelasticUI !== 'undefined') {
-    PhotoelasticUI.setOptics({ angleRad: Number(filterAngle.value) * Math.PI / 180, polarized: lens, circular: circularOptics });
-  }
-  requestFrame(true);
-});
 function setPushMode(enabled) {
   pushMode = enabled;
-  pushButton.setAttribute('aria-pressed', enabled);
-  liftButton.setAttribute('aria-pressed', !enabled);
-
 }
-
-pushButton.addEventListener('click', () => setPushMode(true));
-liftButton.addEventListener('click', () => setPushMode(false));
 resetButton.addEventListener('click', () => {
   if (showingArchDemo && !stackGame) startArchDemo(pusherAxis);
   else reset();
@@ -1838,8 +1765,6 @@ function releaseFloor(useArchGate = false) {
   }
   stressRevision++;
   opticsDirty = true;
-  floorButton.disabled = true;
-  floorButton.textContent = archGate ? 'Arch gate open' : 'Floor open';
   archPulled = 0;
   if (archGate) {
     notice.textContent = 'The gate is open. Try removing a disc.';
@@ -1875,7 +1800,6 @@ function maybeOpenArchFloor() {
   if (tick >= archJamTick || (settled && performance.now() >= archOpenAfter)) releaseFloor(true);
 }
 
-floorButton.addEventListener('click', () => releaseFloor(showingArchDemo));
 soundButton?.addEventListener('click', () => {
   const active = audio ? audio.setEnabled(!audio.enabled) : false;
   soundButton.setAttribute('aria-pressed', String(active));
@@ -1883,25 +1807,9 @@ soundButton?.addEventListener('click', () => {
 function setGrainMix(mixed) {
   if (bidisperse === mixed) return;
   bidisperse = mixed;
-  grainMixedButton?.setAttribute('aria-pressed', String(mixed));
-  grainUniformButton?.setAttribute('aria-pressed', String(!mixed));
   if (showingArchDemo && !stackGame) startArchDemo(pusherAxis);
   else reset(showingArchDemo);
 }
-grainMixedButton?.addEventListener('click', () => setGrainMix(true));
-grainUniformButton?.addEventListener('click', () => setGrainMix(false));
-function setCircularOptics(enabled) {
-  if (circularOptics === enabled) return;
-  circularOptics = enabled;
-  opticsPlaneButton?.setAttribute('aria-pressed', String(!enabled));
-  opticsCircularButton?.setAttribute('aria-pressed', String(enabled));
-  if (stackGame) {
-    stage.classList.toggle('need-polarizer', !enabled || Boolean(currentPuzzle?.layout?.linearPolarizer));
-  }
-  updateFilters();
-}
-opticsPlaneButton?.addEventListener('click', () => setCircularOptics(false));
-opticsCircularButton?.addEventListener('click', () => setCircularOptics(true));
 // Defer AudioContext creation until a user gesture (avoids autoplay console warnings on cold load).
 if (navigator.userActivation?.hasBeenActive) audio?.unlock(false);
 const unlockEvents = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
@@ -1915,21 +1823,6 @@ const unlockAudio = () => {
 for (const type of unlockEvents) window.addEventListener(type, unlockAudio, { capture: true, passive: true });
 function selectPusher(axis) {
   pusherAxis = axis;
-  sidePusherButton.setAttribute('aria-pressed', String(axis === 'x'));
-  topPusherButton.setAttribute('aria-pressed', String(axis === 'y'));
-  const url = new URL(location.href);
-  if (axis === 'y') url.searchParams.set('pusher', 'top');
-  else url.searchParams.delete('pusher');
-  if (url.href !== location.href) history.replaceState(null, '', url);
-}
-
-for (const [button, axis] of [[sidePusherButton, 'x'], [topPusherButton, 'y']]) {
-  button.addEventListener('click', () => {
-    if (axis === pusherAxis && !showingArchDemo) return;
-    selectPusher(axis);
-    reset();
-    controlsMenu.hidePopover?.();
-  });
 }
 
 function startArchDemo(axis) {
@@ -1948,52 +1841,47 @@ function startArchDemo(axis) {
 }
 archButton.addEventListener('click', () => startArchDemo('x'));
 topArchButton.addEventListener('click', () => startArchDemo('y'));
-dropButton.addEventListener('click', () => drop());
 pressure.addEventListener('input', () => setPressure(Number(pressure.value)));
-friction.addEventListener('input', () => {
-  quietTicks = 0;
-  estimatedTickMs = Math.max(estimatedTickMs, 2);
-  experiment.setFriction(Number(friction.value));
-  frictionValue.textContent = friction.value + '%';
-  syncSlider(friction);
-  framesLeft = 420;
-  requestFrame();
-});
-tempo.addEventListener('input', () => {
-  timeMultiplier = Number(tempo.value);
-  tempoValue.textContent = timeMultiplier.toLocaleString('en') + '×';
-  syncSlider(tempo);
-  puzzleSession?.setSpeed?.(timeMultiplier);
-  if (!stackGame) experiment.setRate?.(timeMultiplier);
-  requestFrame(false);
-});
-const scaleButtons = Array.from(document.querySelectorAll('.scale-presets button'));
-function syncScaleButtons() {
-  for (const btn of scaleButtons) {
-    btn.setAttribute('aria-pressed', String(Number(btn.dataset.discs) === targetDiscs));
-  }
+// Discs: a log-scale slider. Equal travel is equal ratio, so the useful
+// 40–300 range gets as much room as 1000–3000.
+const DISC_MIN = 40, DISC_MAX = 3000, DISC_POS_MAX = 1000;
+const discScale = document.querySelector('#disc-scale');
+const discScaleValue = document.querySelector('#disc-scale-value');
+function discsToPos(n) {
+  const clamped = Math.max(DISC_MIN, Math.min(DISC_MAX, n));
+  return Math.round(DISC_POS_MAX * Math.log(clamped / DISC_MIN) / Math.log(DISC_MAX / DISC_MIN));
 }
-for (const btn of scaleButtons) {
-  btn.addEventListener('click', () => {
-    const next = Number(btn.dataset.discs);
-    if (!next || next === targetDiscs) return;
+function posToDiscs(pos) {
+  const t = Math.max(0, Math.min(DISC_POS_MAX, Number(pos) || 0)) / DISC_POS_MAX;
+  const raw = DISC_MIN * Math.pow(DISC_MAX / DISC_MIN, t);
+  return Math.max(DISC_MIN, Math.min(DISC_MAX, Math.round(raw / 10) * 10));
+}
+function syncDiscScale() {
+  if (!discScale) return;
+  discScale.value = String(discsToPos(targetDiscs));
+  discScale.setAttribute('aria-valuetext', `${targetDiscs.toLocaleString('en')} discs`);
+  if (discScaleValue) discScaleValue.value = targetDiscs.toLocaleString('en');
+}
+let discScaleTimer = null;
+discScale?.addEventListener('input', () => {
+  const next = posToDiscs(discScale.value);
+  discScale.setAttribute('aria-valuetext', `${next.toLocaleString('en')} discs`);
+  if (discScaleValue) discScaleValue.value = next.toLocaleString('en');
+  clearTimeout(discScaleTimer);
+  // Rebuilding the tray is expensive; wait for the drag to settle.
+  discScaleTimer = setTimeout(() => {
+    if (next === targetDiscs) return;
     targetDiscs = next;
     meter = meterRequested || targetDiscs > 2000 ? meterEl : null;
     if (!meter) meterEl.hidden = true;
-    syncScaleButtons();
     const url = new URL(location.href);
     if (next === defaultDiscs) url.searchParams.delete('discs');
     else url.searchParams.set('discs', String(next));
     history.replaceState(null, '', url);
     reset(false);
-  });
-}
-syncScaleButtons();
-const scaleLink = document.querySelector('#disc-mode');
-if (targetDiscs === 1000) {
-  scaleLink.href = './';
-  scaleLink.textContent = 'Standard tray';
-}
+  }, 220);
+});
+syncDiscScale();
 selectPusher(pusherAxis);
 function openStackGame() {
   if (isProdSandboxHost) {
@@ -2062,20 +1950,10 @@ window.addEventListener('keydown', event => {
   if (event.defaultPrevented) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target?.tagName === 'INPUT') return;
-  if (event.key === 'k' || event.key === 'K') {
-    if (!waterfall && !(stackGame && currentPuzzle?.engine === 'continuum') && keystonesButton) {
-      event.preventDefault();
-      keystonesButton.click();
-    }
-    return;
-  }
   if (event.key === 'f' || event.key === 'F') {
     if (stackGame && fullscreenButton && !fullscreenButton.hidden) {
       event.preventDefault();
       fullscreenButton.click();
-    } else if (!stackGame && !waterfall && pathsButton) {
-      event.preventDefault();
-      pathsButton.click();
     }
     return;
   }

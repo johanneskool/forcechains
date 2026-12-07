@@ -400,6 +400,19 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
 .waterfall :is(.tray-only, .waterfall-hide, #count, #hint, #floor) { display: none; }
 .stack-game :is(.stack-hide, .tray-only, #count, #hint, #floor, #waterfall-mode, .readout) { display: none; }
 #stack-help { max-width: min(36rem, 96vw); }
+#level-goal {
+  max-width: min(34rem, 94vw);
+  padding: .36rem .72rem;
+  font: 500 .78rem/1.35 var(--sans);
+  color: #cfd8cd;
+  text-align: center;
+}
+.stack-game #level-goal { margin: 0 auto; }
+.action-note {
+  max-width: 26rem;
+  font: 500 .8rem/1.35 var(--sans);
+  color: #f0d9b5;
+}
 .waterfall .readout { width: min(21rem, calc(100% - 1.2rem)); margin-inline: auto; justify-content: center; gap: .65rem; padding-right: .9rem; }
 
 /* World-First Diegetic Optical Bench (No Website Navbar) */

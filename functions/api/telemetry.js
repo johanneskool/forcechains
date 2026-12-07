@@ -2,7 +2,7 @@
  * Strictly allowlists known gameplay fields; never reads or stores IP, User-Agent, or cookies.
  */
 const ALLOWED_TYPES = new Set([
-  'session_start', 'level_start', 'move', 'medal', 'record', 'collapse', 'restart', 'level_switch', 'signal'
+  'session_start', 'level_start', 'medal', 'record', 'collapse', 'restart', 'level_switch', 'signal'
 ]);
 
 const ALLOWED_ORIGINS = new Set([
@@ -67,21 +67,54 @@ const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS telemetry_events (
   meta TEXT
 )`;
 
+// Medal/record rows are mirrored here so a public GET (/api/records) never has
+// to scan telemetry_events, which holds the high-volume funnel rows.
+const CREATE_SCORES_SQL = `CREATE TABLE IF NOT EXISTS scores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  level TEXT NOT NULL,
+  sid TEXT NOT NULL,
+  score REAL,
+  moves INTEGER,
+  duration_ms INTEGER,
+  silhouette TEXT
+)`;
+
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.prepare(CREATE_TABLE_SQL).run();
   await db.prepare('CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type)').run();
   await db.prepare('CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at)').run();
-  try { await db.prepare('ALTER TABLE telemetry_events ADD COLUMN silhouette TEXT').run(); } catch { /* exists */ }
-  try { await db.prepare('ALTER TABLE telemetry_events ADD COLUMN meta TEXT').run(); } catch { /* exists */ }
+  await db.prepare(CREATE_SCORES_SQL).run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_scores_level ON scores(level)').run();
   schemaReady = true;
+}
+
+// Retention: Pages Functions has no scheduler, so prune opportunistically from
+// the write path and always bound how many rows one request may delete.
+const PRUNE_AFTER = '-60 days';
+const PRUNE_LIMIT = 2000;
+const PRUNE_CHANCE = 0.0025;
+async function pruneOldRows(db) {
+  if (Math.random() >= PRUNE_CHANCE) return;
+  for (const table of ['telemetry_events', 'scores']) {
+    try {
+      await db.prepare(
+        `DELETE FROM ${table} WHERE id IN (
+           SELECT id FROM ${table}
+           WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)
+           LIMIT ${PRUNE_LIMIT}
+         )`
+      ).bind(PRUNE_AFTER).run();
+    } catch { /* Retention is best-effort. */ }
+  }
 }
 
 function cleanMeta(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
-  const keys = ['ttfmMs', 'fatalDiskId', 'wasKeystone', 'undoSaved', 'rageRestart', 'returnBucket', 'dialTurns', 'rackDrags', 'wrGhost', 'pocketPlace', 'cwUsed', 'fractureCount', 'femMs'];
+  const keys = ['ttfmMs', 'fatalDiskId', 'wasKeystone', 'undoSaved', 'rageRestart', 'returnBucket', 'dialTurns', 'rackDrags', 'undos', 'wrGhost', 'pocketPlace', 'cwUsed', 'fractureCount', 'femMs'];
   for (const k of keys) {
     if (!(k in v)) continue;
     const val = v[k];
@@ -206,10 +239,21 @@ export async function onRequestPost(context) {
           (sid, type, level, attempt, action, tier, reason, score, moves, dropped, duration_ms, viewport, gpu, build, silhouette, meta)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
       );
-      await env.TELEMETRY_DB.batch(rows.map(r => stmt.bind(
+      const statements = rows.map(r => stmt.bind(
         r.sid, r.type, r.level, r.attempt, r.action, r.tier, r.reason,
         r.score, r.moves, r.dropped, r.duration_ms, r.viewport, r.gpu, r.build, r.silhouette, r.meta
-      )));
+      ));
+      // Mirror only the score-bearing rows: /api/records reads this table.
+      const scoreStmt = env.TELEMETRY_DB.prepare(
+        `INSERT INTO scores (level, sid, score, moves, duration_ms, silhouette)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+      );
+      for (const r of rows) {
+        if ((r.type !== 'medal' && r.type !== 'record') || !r.level || r.score === null) continue;
+        statements.push(scoreStmt.bind(r.level, r.sid, r.score, r.moves, r.duration_ms, r.silhouette));
+      }
+      await env.TELEMETRY_DB.batch(statements);
+      await pruneOldRows(env.TELEMETRY_DB);
     } catch {
       // Never fail the player's request on telemetry storage hiccups.
     }
@@ -253,7 +297,7 @@ export async function onRequestGet(context) {
       SUM(CASE WHEN type = 'medal' AND tier = 2 THEN 1 ELSE 0 END) AS silver,
       SUM(CASE WHEN type = 'medal' AND tier = 3 THEN 1 ELSE 0 END) AS gold,
       SUM(CASE WHEN type = 'record' THEN 1 ELSE 0 END) AS records,
-      SUM(CASE WHEN type = 'move' AND action = 'undo' THEN 1 ELSE 0 END) AS undos
+      SUM(CASE WHEN meta IS NOT NULL THEN CAST(json_extract(meta, '$.undos') AS INTEGER) ELSE 0 END) AS undos
     FROM telemetry_events
     WHERE level IS NOT NULL
     GROUP BY level

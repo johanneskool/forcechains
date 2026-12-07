@@ -304,7 +304,10 @@ test('POST /api/telemetry strips overlapping or out-of-bounds troll silhouettes 
   }, { origin: 'https://play.jkool.dev', 'sec-fetch-site': 'same-origin' });
   const res = await onRequestPost({ request: req, env: { TELEMETRY_DB: db } });
   assert.equal(res.status, 204);
-  assert.equal(db.inserted.length, 1);
+  // One funnel row plus one mirrored row for /api/records.
+  assert.equal(db.inserted.length, 2);
   // silhouette is the 14th bind arg (index 13)
   assert.equal(db.inserted[0][13], null, 'overlapping troll silhouette must be stripped to null');
+  // scores row: (level, sid, score, moves, duration_ms, silhouette)
+  assert.equal(db.inserted[1][5], null, 'score mirror must not carry the troll silhouette either');
 });

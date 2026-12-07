@@ -23,6 +23,60 @@ function estimatePercentileTop(hist, scoreVal, lowerIsBetter) {
   return { pct, myBucket };
 }
 
+let stackCollapseNote = '';
+
+// One sentence per goal type, in the player's words, plus the interaction that
+// this level uses (HN: "in some puzzles you can move things, in some just pop discs").
+function goalSentence(level) {
+  const g = level?.goal;
+  if (!g) return '';
+  const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
+  switch (g.type) {
+    case 'height': return `Stack ${n(g.bronze)} discs higher for bronze, ${n(g.silver)} for silver, ${n(g.gold)} for gold.`;
+    case 'span': return `Stretch the unsupported span to ${n(g.bronze)} discs for bronze, ${n(g.silver)} silver, ${n(g.gold)} gold.`;
+    case 'rescue': return `Free the amber disc: nothing may rest on it. Silver at ${g.silver} pulls or fewer, gold at ${g.gold}.`;
+    case 'unclog': return `Pull discs so the pile flushes through the gap. ${g.bronze} pulls is bronze, ${g.gold} is gold; it collapses after ${g.minDrops || 8} drops.`;
+    case 'excavate': return `Remove ${g.bronze} discs for bronze, ${g.silver} silver, ${g.gold} gold — one dropped disc ends the attempt.`;
+    default: return '';
+  }
+}
+
+function levelInteraction(level) {
+  const t = level?.goal?.type;
+  if (t === 'excavate' || t === 'unclog' || t === 'rescue') return 'Tap a disc to pull it out; the pile must not collapse.';
+  return 'Drag a disc out of the rack and place it on the pile.';
+}
+
+function collapseNoteText(reason, level) {
+  const why = reason === 'bridge_lost' ? 'the bridge gave way'
+    : reason === 'impact' ? 'the last disc hit too hard'
+    : reason === 'keystone' ? 'a keystone was pulled'
+    : reason === 'drop' ? 'too many discs fell'
+    : reason === 'overload' ? 'the load crushed the pile'
+    : 'the pile gave way';
+  const g = level?.goal || {};
+  let need = '';
+  if (g.type === 'height') need = ` Bronze needs +${Math.round(g.bronze * 100) / 100} discs.`;
+  else if (g.type === 'excavate') need = ` Bronze needs ${g.bronze} discs removed with nothing dropped.`;
+  else if (g.type === 'unclog') need = ` Bronze needs ${g.bronze} pulls before the pile flushes.`;
+  else if (g.type === 'rescue') need = ' Free the amber disc without dropping the pile.';
+  else if (g.type === 'span') need = ` Bronze needs a ${g.bronze}-disc span.`;
+  return `Collapsed: ${why}.${need}`;
+}
+
+function renderLevelGoal() {
+  const el = document.getElementById('level-goal');
+  if (!el) return;
+  if (!stackGame || !currentPuzzle) { el.hidden = true; return; }
+  const parts = [];
+  if (currentPuzzle.prompt) parts.push(currentPuzzle.prompt);
+  const goal = goalSentence(currentPuzzle);
+  if (goal) parts.push(goal);
+  parts.push(levelInteraction(currentPuzzle));
+  el.textContent = parts.join(' ');
+  el.hidden = false;
+}
+
 function showStackAction(kind) {
   if (!stackAction) return;
   if (!kind) { stackAction.hidden = true; stackAction.replaceChildren(); return; }
@@ -47,15 +101,17 @@ function showStackAction(kind) {
   const nextLabel = hasNext ? (compact ? 'Next →' : `Next: ${next.title} →`) : '';
   if (kind === 'collapse') {
     stage.classList.add('is-collapsed');
-    // Spatial consistency: Undo & Restart stay permanently in the lower-right dock and light up in place!
-    // Only show a compact plaque if the player already banked a medal and can advance.
+    // Always say why the pile gave way and what the next tier needs: players
+    // reported getting no feedback on a failed attempt.
     const banked = Math.max(puzzleSession?.medal || stackRound?.medal || 0, currentPuzzle ? levelMedal(currentPuzzle.id) : 0);
-    if (banked > 0 && hasNext) {
-      stackAction.replaceChildren(makeMedalBadge(banked), makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
-    } else {
-      stackAction.hidden = true;
-      stackAction.replaceChildren();
-    }
+    const note = document.createElement('span');
+    note.className = 'action-note';
+    note.textContent = stackCollapseNote || 'The pile gave way.';
+    const kids = [note];
+    if (banked > 0 && hasNext) kids.unshift(makeMedalBadge(banked));
+    if (banked > 0 && hasNext) kids.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
+    stackAction.replaceChildren(...kids);
+    stackAction.hidden = false;
   } else if (kind === 'medal') {
     stage.classList.remove('is-collapsed');
     const tier = puzzleSession?.medal || stackRound?.medal || 1;
@@ -254,12 +310,7 @@ function finishStackPlacement(accepted) {
     if (pending) stackMoveSeq.push(pending);
     stackHand.shift();
     if (stackRound) stackRound.placed++;
-    telemetry?.track('move', {
-      level: currentPuzzle?.id || 'vault',
-      attempt: puzzleAttemptCount.get(currentPuzzle?.id || 'vault') || 1,
-      action: 'place',
-      moves: (stackRound?.removed || 0) + (stackRound?.placed || 0)
-    });
+    // Placement rows are no longer sent: moves are counted on the level's collapse/medal event.
     stackScorePending = true;
     setStackHelp('');
     audio?.clink(.26);
@@ -349,6 +400,7 @@ function updateStackRound() {
       audio?.collapse?.();
       if (stackLastRemoved) stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
       setStackHelp('');
+      stackCollapseNote = `Jam: nothing flushed through the gap. ${currentPuzzle.goal.bronze} pulls is bronze — pull fewer, calmer.`;
       showStackAction('collapse');
       requestFrame();
     }
@@ -388,11 +440,12 @@ function updateStackRound() {
       stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
     }
     setStackHelp('');
-    showStackAction('collapse');
     const collapseReason = bridgeLostReason ? 'bridge_lost'
       : recentPlace ? 'impact'
       : stackLastRemoved?.wasKeystone ? 'keystone'
       : dropped >= maxAllowedDrop ? 'drop' : 'other';
+    stackCollapseNote = collapseNoteText(collapseReason, currentPuzzle);
+    showStackAction('collapse');
     const scoreVal = currentPuzzle?.goal.type === 'height'
       ? Number(Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter).toFixed(2))
       : stackRound.removed;

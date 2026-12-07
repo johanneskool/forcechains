@@ -21,6 +21,8 @@ Multiple agents work in this repository. Follow these invariants on every change
 - **Check before editing:** Run `git status` / `git diff` first — another agent may have in-flight edits in `dist/` or `tests/`. Never overwrite or revert another agent's work without checking.
 - **Never stage `.sites-checkout/`** or temporary scratch files.
 - **Puzzle parity:** Whenever adding or renaming a level in `dist/puzzles.js`, update both `LEVEL_BOUNDS` in `functions/api/records.js` and `ALLOWED_LEVELS` in `functions/api/telemetry.js`.
+- **Telemetry economy:** Never write a per-action row. `move` is not an `ALLOWED_TYPES` entry; per-attempt counts (`moves`, `undos`, `ttfmMs`) ride on `collapse`/`medal`/`record`, and every medal/record row is mirrored into `scores`, which is the only table `/api/records` may read. A public GET must never scan `telemetry_events`.
+- **Control surface:** The simulator exposes only controls a first-time visitor needs (sound, pressure, disc count, filter angle, the demo scenes). Physics knobs belong in level/layout data or defaults, not in the UI; do not reintroduce toggles for polariscope type, polarized-view off, friction, grain mix, drag mode, press axis, or speed.
 - **Pre-push gate:** Run `node scripts/verify-all.mjs` (or at minimum `node --test tests/*.test.cjs`) before every commit/push. When adding a new endpoint or subdomain, run `node scripts/security-audit.mjs --live --local` after deploy.
 
 ## 4. Architecture & Module Map (Zero-Build, Vanilla JS)
@@ -29,7 +31,7 @@ Multiple agents work in this repository. Follow these invariants on every change
   - `boot.js`: Synchronous pre-paint script in `<head>` setting `.boot-stack` / `.boot-waterfall` to prevent Sandbox HUD FOUC.
   - `app.js`: Core orchestration, input/gestures, state, and lazy-loading of heavy engines.
   - `chamber-renderer.js`: 2D canvas drawing for the optical bench, jaws, height ruler, 3-slot staging rack (vertical desktop / horizontal mobile), and move/goal calibration pips.
-  - `puzzle-ui.js`: Puzzle Tree (`#levels-menu`, 4-branch SVG connectors), Victory/Collapse bar (`showStackAction`), CSP-safe Zachtronics histogram, and medal/record formatting.
+  - `puzzle-ui.js`: Puzzle Tree (`#levels-menu`, 4-branch SVG connectors), Victory/Collapse bar (`showStackAction`, including the collapse reason note), `#level-goal` (level prompt + goal sentence + interaction verb), CSP-safe Zachtronics histogram, and medal/record formatting.
   - `share-card.js`: Client-side `1200×675` photoelastic PNG postcard generator (`forceShareCard`) + Web Share / clipboard / download + Daily countdown.
 - **Physics & Optics (`dist/`):**
   - Rigid granular engine: `circle-solver.js` (Cryer PSOR + Cone-MPE), `circle-experiment.js`, `physics-geometry.js`, `physics-snapshot.js`, `physics-worker.js`, `physics-client.js`, `keystone.js`, `paths.js`.

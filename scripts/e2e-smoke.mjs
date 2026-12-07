@@ -304,6 +304,44 @@ const SCENARIOS = [
     check: (p, r) => Boolean(r?.labelVisible && p.photoelasticResources === 0)
   },
   {
+    name: 'Sandbox log disc slider',
+    path: '/?discs=200',
+    waitMs: 650,
+    minBrightPct: 1.0,
+    interact: async ({ evalJs }) => {
+      // The slider is log-mapped: half travel should not mean half the discs.
+      const before = await evalJs(`({ discs: experiment.disks.length, pos: Number(document.getElementById('disc-scale').value) })`);
+      await evalJs(`(() => {
+        const el = document.getElementById('disc-scale');
+        el.value = '1000';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+      // The tray rebuild runs in the physics worker: poll instead of guessing.
+      let after = null;
+      for (let i = 0; i < 25; i++) {
+        await new Promise(r => setTimeout(r, 200));
+        after = await evalJs(`({
+          discs: targetDiscs,
+          live: experiment.disks.length,
+          label: document.getElementById('disc-scale-value')?.value || '',
+          aria: document.getElementById('disc-scale')?.getAttribute('aria-valuetext') || '',
+          url: location.search
+        })`);
+        if (after?.discs === 3000 && after.live > before.discs) break;
+      }
+      return { before, after };
+    },
+    check: (p, r) => Boolean(
+      r?.before?.discs > 0 &&
+      r.after?.discs === 3000 &&
+      r.after?.live > r.before.discs &&
+      /3,000/.test(r.after?.label || '') &&
+      /3,000 discs/.test(r.after?.aria || '') &&
+      /discs=3000/.test(r.after?.url || '') &&
+      p.photoelasticResources === 0)
+  },
+  {
     name: 'L1 Vault (desktop)',
     path: '/?stack=1&level=vault',
     waitMs: 650,
@@ -350,32 +388,27 @@ const SCENARIOS = [
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: menuPt.x, y: menuPt.y, button: 'left', clickCount: 1 }, sessionId);
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: menuPt.x, y: menuPt.y, button: 'left', clickCount: 1 }, sessionId);
       await new Promise(r => setTimeout(r, 120));
-      const opticsTest = await evalJs(`(() => {
-        const lens = document.getElementById('lens');
-        const angle = document.getElementById('stack-filter-angle');
-        const plane = document.getElementById('optics-plane');
-        const circ = document.getElementById('optics-circular');
-        const ks = document.getElementById('keystones');
-        lens.click();
-        const disabledOff = angle.disabled;
-        lens.click();
-        const enabledOn = !angle.disabled;
-        plane.click();
-        const needPol = document.querySelector('.experiment').classList.contains('need-polarizer');
-        circ.click();
-        ks.click();
-        const ksOn = ks.getAttribute('aria-pressed') === 'true';
-        ks.click();
+      const menuTest = await evalJs(`(() => {
+        const disc = document.getElementById('disc-scale');
+        const press = document.getElementById('pressure');
+        const sound = document.getElementById('sound');
+        const before = sound.getAttribute('aria-pressed');
+        sound.click();
+        const toggled = sound.getAttribute('aria-pressed') !== before;
+        sound.click();
+        const gone = ['lens', 'paths', 'keystones', 'friction', 'optics-plane', 'optics-circular',
+          'grain-mixed', 'grain-uniform', 'pusher-side', 'pusher-top', 'tempo', 'floor', 'drop',
+          'stack-filter-angle', 'telemetry-toggle'].filter(id => document.getElementById(id));
         document.getElementById('controls-menu').hidePopover?.();
-        return { disabledOff, enabledOn, needPol, ksOn };
+        return { disc: Boolean(disc), discAria: disc?.getAttribute('aria-valuetext') || '', press: Boolean(press), toggled, gone };
       })()`);
-      return { ui, lvlPop, opticsTest };
+      return { ui, lvlPop, menuTest };
     },
     check: (p, r) => Boolean(p.bootStack && p.stackGame && p.photoelasticResources === 0 &&
       r?.ui?.noDead && r.ui.helpEmpty && r.ui.menuLbl === 'Optics' && r.ui.quickLbl === 'Sandbox' &&
       !r.ui.overlap && r.ui.allMinSize && r.ui.noHOverflow &&
       r?.lvlPop?.open && r.lvlPop.inView && r.lvlPop.nodes === 16 && r.lvlPop.daily === 1 &&
-      r?.opticsTest?.disabledOff && r.opticsTest.enabledOn && r.opticsTest.needPol && r.opticsTest.ksOn)
+      r?.menuTest?.disc && /\d+ discs/.test(r.menuTest.discAria || '') && r.menuTest.press && r.menuTest.toggled && r.menuTest.gone.length === 0)
   },
   {
     name: 'L1 Vault (mobile 390x844)',
@@ -534,25 +567,22 @@ const SCENARIOS = [
         await new Promise(r => setTimeout(r, 100));
       }
       const ui = await evalJs(`(() => {
-        const ks = document.getElementById('keystones');
-        const ksHidden = ks ? getComputedStyle(ks).display === 'none' : false;
-        const lensBtn = document.getElementById('lens');
-        const angleInput = document.getElementById('stack-filter-angle');
-        lensBtn.click();
-        const lensOffDisabled = angleInput.disabled;
-        lensBtn.click();
-        const lensOnEnabled = !angleInput.disabled;
-        const tempo = document.getElementById('tempo');
-        tempo.value = '2';
-        tempo.dispatchEvent(new Event('input', { bubbles: true }));
-        const fastTxt = document.getElementById('tempo-value')?.textContent;
-        tempo.value = '0.25';
-        tempo.dispatchEvent(new Event('input', { bubbles: true }));
-        const slowTxt = document.getElementById('tempo-value')?.textContent;
-        tempo.value = '1';
-        tempo.dispatchEvent(new Event('input', { bubbles: true }));
+        const el = id => document.getElementById(id);
+        const shown = id => { const n = el(id); if (!n) return false; const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const goal = el('level-goal');
         document.getElementById('board').focus();
-        return { ksHidden, lensOffDisabled, lensOnEnabled, fastTxt, slowTxt, initScore: puzzleSession.score };
+        return {
+          goalShown: Boolean(goal && !goal.hidden && (goal.textContent || '').trim().length > 20),
+          goalText: (goal?.textContent || '').trim(),
+          soundExists: Boolean(el('sound')),
+          discHiddenOnStack: (() => {
+            const n = el('disc-scale');
+            const wrap = n && n.closest('.stack-hide');
+            return Boolean(wrap && getComputedStyle(wrap).display === 'none');
+          })(),
+          removed: ['lens', 'keystones', 'stack-filter-angle', 'tempo', 'paths', 'friction'].filter(id => el(id)),
+          initScore: puzzleSession.score
+        };
       })()`);
       const sendKey = async key => {
         await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key }, sessionId);
@@ -568,7 +598,8 @@ const SCENARIOS = [
       const afterUndo = await evalJs(`({ score: puzzleSession.score, moveCount: puzzleSession.moveCount })`);
       return { ui, afterKb, afterUndo };
     },
-    check: (_p, r) => Boolean(r?.ui?.ksHidden && r.ui.lensOffDisabled && r.ui.lensOnEnabled && r.ui.fastTxt === '2×' && r.ui.slowTxt === '0.25×' &&
+    check: (_p, r) => Boolean(r?.ui?.goalShown && /bronze/i.test(r.ui.goalText) && r.ui.soundExists && r.ui.discHiddenOnStack &&
+      r.ui.removed.length === 0 &&
       r.afterKb?.moveCount >= 1 && r.afterKb.score > r.ui.initScore && !r.afterKb.undoDisabled &&
       r.afterUndo?.moveCount === 0 && r.afterUndo.score === r.ui.initScore)
   },

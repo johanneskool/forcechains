@@ -81,8 +81,9 @@
         ts: Date.now(),
         ...fields
       });
-      if (queue.length >= 8) flush();
-      else if (!flushTimer) flushTimer = setTimeout(flush, 6000);
+      // One beacon per 25 events: request count is the other half of the edge cost.
+      if (queue.length >= 25) flush();
+      else if (!flushTimer) flushTimer = setTimeout(flush, 10000);
     }
 
     if (typeof document !== 'undefined') {

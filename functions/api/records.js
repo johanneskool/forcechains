@@ -90,24 +90,49 @@ export async function onRequestGet(context) {
     'Content-Type': 'application/json',
     'Cache-Control': 'public, max-age=60, stale-while-revalidate=300'
   };
+  const EDGE_CACHE_KEY = 'https://forcechains.internal/api/records';
+  let edgeCache = null;
+  try { edgeCache = globalThis.caches?.default || null; } catch { /* No cache API here. */ }
+  if (edgeCache) {
+    try {
+      const hit = await edgeCache.match(EDGE_CACHE_KEY);
+      if (hit) return hit;
+    } catch { /* Fall through to D1. */ }
+  }
   if (!env?.TELEMETRY_DB) {
     return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels: {} }), { headers });
   }
   try {
-    // Pull verified medal/record rows; deduplicate per (level, sid) keeping best score + its silhouette.
+    // Read the mirrored score table only; telemetry_events holds the high-volume
+    // funnel rows and scanning it here is what burned the D1 row-read budget.
     const res = await env.TELEMETRY_DB.prepare(`
       SELECT level, sid, score, moves, duration_ms, silhouette
-      FROM telemetry_events
-      WHERE type IN ('medal', 'record')
-        AND level IS NOT NULL
+      FROM scores
+      WHERE level IS NOT NULL
         AND score IS NOT NULL
         AND (duration_ms IS NULL OR duration_ms >= 800)
       ORDER BY id DESC
       LIMIT 4000
     `).all();
+    // Self-healing window: an existing deployment whose score table has not been
+    // backfilled yet still serves records from the funnel table.
+    let results = res.results || [];
+    if (!results.length) {
+      const legacy = await env.TELEMETRY_DB.prepare(`
+        SELECT level, sid, score, moves, duration_ms, silhouette
+        FROM telemetry_events
+        WHERE type IN ('medal', 'record')
+          AND level IS NOT NULL
+          AND score IS NOT NULL
+          AND (duration_ms IS NULL OR duration_ms >= 800)
+        ORDER BY id DESC
+        LIMIT 4000
+      `).all();
+      results = legacy.results || [];
+    }
 
     const perSession = new Map();
-    for (const row of res.results || []) {
+    for (const row of results) {
       const cfg = resolveLevelBounds(row.level);
       if (!cfg) continue;
       const val = Number(row.score);
@@ -159,7 +184,17 @@ export async function onRequestGet(context) {
       };
     }
 
-    return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels }), { headers });
+    const payload = JSON.stringify({ updatedAt: new Date().toISOString(), levels });
+    // Cache at the edge: /api/records is polled by every client and each miss
+    // costs D1 row reads. 60 s is the same TTL the response advertises.
+    if (edgeCache) {
+      try {
+        await edgeCache.put(EDGE_CACHE_KEY, new Response(payload, {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }
+        }));
+      } catch { /* Cache is best-effort. */ }
+    }
+    return new Response(payload, { headers });
   } catch {
     // Graceful empty response before table exists or on transient D1 error.
     return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels: {} }), { headers });

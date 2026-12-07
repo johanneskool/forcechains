@@ -60,6 +60,7 @@
         <output id="worker-meter" hidden aria-label="Physics timing"></output>
         <p id="notice" role="status" hidden></p>
         <p id="stack-help" role="status" hidden></p>
+        <p id="level-goal" hidden></p>
         <button id="delete-selected" type="button" hidden>Remove selected</button>
       </div>
       <div id="stack-action" class="stack-action" hidden></div>
@@ -91,23 +92,18 @@
       <div class="readout">
         <label for="filter-angle">Filter angle <output id="angle-value" for="filter-angle">90°</output></label>
         <input id="filter-angle" type="range" min="0" max="90" value="90">
-        <button id="floor" type="button">Open floor</button>
       </div>
       <aside id="controls-menu" data-pm-sheet popover aria-label="Simulator controls">
-      <div class="toolbar" role="group" aria-label="View and sound">
-        <button id="lens" data-pm-role="plate" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Polarized view</button>
-        <button id="paths" class="tray-only" aria-pressed="false" aria-controls="path-caption" type="button">Force paths</button>
-        <button id="keystones" data-pm-role="plate" class="waterfall-hide" aria-pressed="false" aria-controls="path-caption" type="button">Keystones</button>
+      <div class="toolbar" role="group" aria-label="Sound">
         <button id="sound" data-pm-role="plate" aria-pressed="true" type="button"><i class="indicator" aria-hidden="true"></i>Sound</button>
       </div>
       <div class="controls tray-only">
         <label for="pressure">Pressure <output id="pressure-value" for="pressure">45%</output></label>
         <input id="pressure" type="range" min="0" max="100" value="45">
-        <label for="friction">Glass backing contact <output id="friction-value" for="friction">0%</output></label>
-        <input id="friction" type="range" min="0" max="100" value="0">
-        <div class="chamber-actions">
-          <button id="drop" type="button"><span aria-hidden="true">+</span> Add disc</button>
-        </div>
+      </div>
+      <div class="tempo stack-hide">
+        <label for="disc-scale">Discs <output id="disc-scale-value" for="disc-scale">800</output></label>
+        <input id="disc-scale" type="range" min="0" max="1000" step="1" value="0">
       </div>
       <div class="toolbar demo-controls" role="group" aria-label="Demos">
         <span class="row-label">Demos</span>
@@ -115,66 +111,14 @@
         <button id="top-arch" type="button" class="tray-only">Top-push arch</button>
         <button id="waterfall-mode" type="button">Waterfall</button>
       </div>
-      <div class="controls-row tray-only">
-        <span class="row-label">Drag action</span>
-        <div class="gesture-controls row-spacer" role="group" aria-label="Disc controls">
-          <button id="push" aria-pressed="true" type="button">Drag</button>
-          <button id="lift" aria-pressed="false" type="button">Lift</button>
-        </div>
-      </div>
-      <div class="controls-row tray-only">
-        <span class="row-label">Disc sizes</span>
-        <div class="gesture-controls row-spacer" role="group" aria-label="Disc size mix">
-          <button id="grain-mixed" aria-pressed="true" type="button">Mixed</button>
-          <button id="grain-uniform" aria-pressed="false" type="button">Uniform</button>
-        </div>
-      </div>
-      <div class="controls-row">
-        <span class="row-label">Polariscope</span>
-        <div class="gesture-controls row-spacer" role="group" aria-label="Polariscope optics">
-          <button id="optics-circular" aria-pressed="true" type="button">Circular</button>
-          <button id="optics-plane" aria-pressed="false" type="button">Plane</button>
-        </div>
-      </div>
-      <div class="controls-row stack-hide">
-        <span class="row-label">Disc count</span>
-        <div class="gesture-controls row-spacer scale-presets" role="group" aria-label="Disc count presets">
-          <button type="button" data-discs="200">200</button>
-          <button type="button" data-discs="800">800</button>
-          <button type="button" data-discs="1500">1.5k</button>
-          <button type="button" data-discs="2500">2.5k</button>
-        </div>
-      </div>
-      <div class="controls-row tray-only">
-        <span class="row-label">Press</span>
-        <div class="gesture-controls row-spacer" role="group" aria-label="Pusher orientation">
-          <button id="pusher-side" type="button" aria-pressed="true">Side</button>
-          <button id="pusher-top" type="button" aria-pressed="false">Top</button>
-        </div>
-      </div>
-      <div class="tempo stack-only">
-        <label for="stack-filter-angle">Filter angle <output id="stack-angle-value" for="stack-filter-angle">90°</output></label>
-        <input id="stack-filter-angle" type="range" min="0" max="90" value="90">
-      </div>
-      <div class="tempo">
-        <label for="tempo">Speed <output id="tempo-value" for="tempo">1×</output></label>
-        <input id="tempo" type="range" min="0.25" max="2" step="0.25" value="1">
-      </div>
-      <div class="controls-row stack-only telemetry-row">
-        <button id="telemetry-toggle" type="button" aria-pressed="true"><i class="indicator" aria-hidden="true"></i>Anonymous telemetry</button>
-        <a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">Privacy notice</a>
-      </div>
       <details>
         <summary>About the simulation</summary>
-        <p class="tray-only">Tap to select discs. Hold a disc or drag it up in Lift mode to remove it. Double-tap the press handle to apply or release full pressure. Switching presses resets the tray.</p>
+        <p class="tray-only">Tap to select discs. Hold a disc or drag it up to remove it. Drag the press to load the pile.</p>
         <p>The colors show how unevenly each disc is stressed. Turning the filter changes what you see while the forces stay the same. A dark disc can still carry load.</p>
-        <p>The model treats discs as rigid in 2D and estimates the optical pattern from forces at their edges. Glass backing contact adjusts drag against the back plate.</p>
+        <p>The model treats discs as rigid in 2D and estimates the optical pattern from forces at their edges.</p>
         <div class="info-links">
-          <a class="tray-only" id="disc-mode" href="?discs=1000">1,000 discs</a>
           <a href="https://github.com/johanneskool/forcechains">Source code</a>
           <a href="https://www.youtube.com/watch?v=FaxbxdI64UM">Steve Mould’s experiment</a>
-          <a href="diagnostics.html">Performance diagnostics</a>
-          <a href="continuum.html">Emergent FEM lab</a>
         </div>
         <p class="build-stamp" id="build-stamp">Build · local dev</p>
       </details>
