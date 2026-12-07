@@ -724,6 +724,25 @@ const SCENARIOS = [
       await clickUndo();
       const goldToSilver = await readHud();
 
+      // The plaque can be rebuilt by a late collapse check after Undo; wait for
+      // the Share affordance instead of measuring one frame too early.
+      for (let i = 0; i < 12; i++) {
+        const state = await evalJs(`({
+          has: Boolean([...document.querySelectorAll('#stack-action button')].find(b => b.textContent.trim() === 'Share')),
+          collapsed: Boolean(stackRound && stackRound.collapsed)
+        })`);
+        if (state && state.has) break;
+        // Undo can re-settle the pile into a collapse, which replaces the medal
+        // plaque with the collapse one; step it back before measuring.
+        if (state && state.collapsed) {
+          await evalJs(`(() => {
+            const u = document.getElementById('undo-button');
+            if (u && !u.disabled) u.click();
+            return true;
+          })()`);
+        }
+        await new Promise(r => setTimeout(r, 150));
+      }
       const sharePt = await evalJs(`(() => {
         window.__e2eCapturedPngBlob = null;
         window.__e2eShareMethod = '';
@@ -770,7 +789,10 @@ const SCENARIOS = [
         const r = btn.getBoundingClientRect();
         return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
       })()`);
-      if (!sharePt) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, goldToSilver, pngWidth: 0 };
+      if (!sharePt) {
+        const dbgBtns = await evalJs(`[...document.querySelectorAll('#stack-action button')].map(b => b.textContent.trim())`);
+        return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, goldToSilver, pngWidth: 0, dbgBtns, dbgCollapsed: await evalJs(`Boolean(stackRound && stackRound.collapsed)`) };
+      }
 
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: sharePt.x, y: sharePt.y, button: 'left', clickCount: 1 }, sessionId);
       await new Promise(r => setTimeout(r, 40));
@@ -793,7 +815,10 @@ const SCENARIOS = [
         })()`);
         if (shareRes) break;
       }
-      if (!shareRes?.pngB64) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, goldToSilver, pngWidth: 0 };
+      if (!shareRes?.pngB64) {
+        const dbg = await evalJs(`({ btns: [...document.querySelectorAll('#stack-action button')].map(b => b.textContent.trim()), blob: Boolean(window.__e2eCapturedPngBlob), method: window.__e2eShareMethod })`);
+        return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, goldToSilver, pngWidth: 0, dbg };
+      }
 
       // Silver -> Undo -> Bronze, then arch_buckle collapse -> Undo
       await clickUndo();
@@ -1103,8 +1128,10 @@ async function main() {
 
     // Run scenarios in parallel batches of 4 for speed!
     const results = [];
-    for (let i = 0; i < SCENARIOS.length; i += 4) {
-      const batch = SCENARIOS.slice(i, i + 4);
+    const ONLY = process.env.ONLY || '';
+    const SCEN = ONLY ? SCENARIOS.filter(s => s.name.includes(ONLY)) : SCENARIOS;
+    for (let i = 0; i < SCEN.length; i += 4) {
+      const batch = SCEN.slice(i, i + 4);
       const out = await Promise.all(batch.map(s => runScenario(cdp, baseUrl, s)));
       results.push(...out);
     }

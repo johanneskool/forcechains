@@ -36,7 +36,10 @@ jobs:
         run: |
           SHA="${GITHUB_SHA::7}"
           STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          sed -i "s|local dev|${SHA} · ${STAMP}|g" dist/index.html
+          # Fail loudly: an unmatched sed is how the live stamp goes stale while the
+          # deploy still reports success.
+          grep -q 'id="build-stamp">Build · local dev<' dist/index.html || { echo "::error::build-stamp placeholder missing from dist/index.html"; exit 1; }
+          sed -i "s|id=\"build-stamp\">Build · local dev<|id=\"build-stamp\">Build · ${SHA} · ${STAMP}<|" dist/index.html
           sed -i "s|?build=dev|?build=${GITHUB_SHA}|g" dist/*.html
 
       - name: Provision Cloudflare domain, DNS, and D1 binding (manual opt-in)

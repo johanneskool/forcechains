@@ -112,16 +112,15 @@ function showStackAction(kind) {
   const nextLabel = hasNext ? (compact ? 'Next →' : `Next: ${next.title} →`) : '';
   if (kind === 'collapse') {
     stage.classList.add('is-collapsed');
-    // Always say why the pile gave way and what the next tier needs: players
-    // reported getting no feedback on a failed attempt.
-    const banked = Math.max(puzzleSession?.medal || stackRound?.medal || 0, currentPuzzle ? levelMedal(currentPuzzle.id) : 0);
+    // A collapse is a failure: say why, and offer the thing the player actually
+    // wants next — another attempt. A medal badge or a "Next level" button here
+    // reads as if the collapse earned something and as a nudge to skip the level.
     const note = document.createElement('span');
     note.className = 'action-note';
     note.textContent = stackCollapseNote || 'The pile gave way.';
-    const kids = [note];
-    if (banked > 0 && hasNext) kids.unshift(makeMedalBadge(banked));
-    if (banked > 0 && hasNext) kids.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
-    stackAction.replaceChildren(...kids);
+    const retry = makeBtn('Retry', 'action-win', () => reset());
+    const levels = makeBtn('Levels', 'action-secondary', () => levelsButton?.click());
+    stackAction.replaceChildren(note, retry, levels);
     stackAction.hidden = false;
   } else if (kind === 'medal') {
     stage.classList.remove('is-collapsed');

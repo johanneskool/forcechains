@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
@@ -322,6 +323,38 @@ test('LEVEL_BOUNDS in functions/api/records.js stays in parity with all puzzles 
       assert.ok(v >= b.min && v <= b.max,
         `Puzzle "${lvl.id}" ${tier}=${v} falls outside LEVEL_BOUNDS [${b.min}, ${b.max}]`);
     }
+  }
+});
+
+test('deploy.yml still rewrites the #build-stamp placeholder', () => {
+  // The live stamp is the only proof a deploy landed (BACKLOG rule 2). It is produced
+  // by a sed in deploy.yml; if either side of that pair drifts, the deploy succeeds and
+  // the stamp silently stays on the old commit.
+  const htmlPath = path.join(DIST, 'index.html');
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  const stamps = html.match(/id="build-stamp"[^>]*>[^<]*</g) || [];
+  assert.equal(stamps.length, 1, 'dist/index.html must carry exactly one #build-stamp element');
+  assert.equal(stamps[0], 'id="build-stamp">Build · local dev<',
+    'stamp placeholder drifted from the one deploy.yml rewrites');
+
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'deploy.yml'), 'utf8');
+  const sedLine = wf.split('\n').map(l => l.trim())
+    .find(l => l.startsWith('sed -i') && l.includes('build-stamp'));
+  assert.ok(sedLine, 'deploy.yml must contain a one-line sed that stamps #build-stamp');
+
+  // Run the workflow's own sed line against a scratch copy: prove it transforms the
+  // shipped file instead of matching nothing.
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-stamp-'));
+  try {
+    fs.mkdirSync(path.join(scratch, 'dist'));
+    fs.copyFileSync(htmlPath, path.join(scratch, 'dist', 'index.html'));
+    execFileSync('bash', ['-c', `set -euo pipefail\nSHA=deadbee\nSTAMP="2026-12-08 07:00 UTC"\n${sedLine}`], { cwd: scratch });
+    const out = fs.readFileSync(path.join(scratch, 'dist', 'index.html'), 'utf8');
+    assert.match(out, /id="build-stamp">Build · deadbee · 2026-12-08 07:00 UTC</,
+      'deploy.yml sed did not stamp the build hash');
+    assert.ok(!out.includes('Build · local dev'), 'placeholder survived the rewrite');
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
 
