@@ -971,11 +971,8 @@ function drawPaths(now) {
     pathSnapshot = forcePaths.analyze(experiment);
     pathSnapshot.moving = moving;
     lastPathsAt = now;
-    let caption = 'Gold shows strong contacts. Dashes show weaker contacts.';
-    if (!experiment.floorClosed) caption = pathSnapshot.route.length
-      ? 'Blue shows one continuous load path across the tray.'
-      : 'No continuous load path across the tray.';
-    if (pathCaption.textContent !== caption) pathCaption.textContent = caption;
+    // The path caption element went with the overlay toggles; the paths are still
+    // drawn on the puzzle face, where the goal line carries the explanation.
   }
   ctx.save();
   ctx.lineCap = 'round';
@@ -1007,12 +1004,6 @@ function drawKeystones(now) {
     keystoneSnapshot = forceKeystone.computeKeystones(experiment);
     keystoneSnapshot.moving = moving;
     lastKeystoneAt = now;
-    if (!pathsEnabled) {
-      const caption = keystoneSnapshot.criticalCount
-        ? 'Red rings mark likely supports. Cyan dots mark discs ranked less critical.'
-        : 'No key supports detected.';
-      if (pathCaption.textContent !== caption) pathCaption.textContent = caption;
-    }
   }
   const { criticality, axisX, axisY, peakSlot } = keystoneSnapshot;
   const disks = experiment.disks;
@@ -1101,6 +1092,28 @@ function drawGhostSilhouette(targetCtx, silhouette, isFriend, cssScale = 1, scor
   targetCtx.restore();
 }
 
+// Rescue affordance: what still rests on the amber keystone. Measured from live
+// geometry every frame (never a stored flag), so the marker cannot claim the disc
+// is free while a stone still presses on it. Null on every other goal type.
+function rescueTargetState() {
+  if (!stackGame || currentPuzzle?.goal?.type !== 'rescue') return null;
+  const disks = experiment?.disks;
+  if (!disks?.length) return null;
+  const target = disks.find(d => d.isTarget && !d.hidden);
+  if (!target) return null;
+  const tp = target.body.getPosition();
+  let resting = 0;
+  for (const disk of disks) {
+    if (disk === target || disk.hidden) continue;
+    const p = disk.body.getPosition();
+    const dy = p.y - tp.y;
+    if (dy >= -0.02) continue; // +y is down: only stones above can rest on it
+    const reach = (target.radius + disk.radius) * 1.06;
+    if (Math.hypot(p.x - tp.x, dy) <= reach) resting++;
+  }
+  return { resting, x: tp.x, y: tp.y, r: target.radius };
+}
+
 function paintBoard(now, holdProgress) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, board.width, board.height);
@@ -1114,6 +1127,7 @@ function paintBoard(now, holdProgress) {
   if (lens && !renderGpuOptics) drawForces(now);
   // Reactive optical-bench lighting: subtle caustic bloom behind high-stress stones & soft lamp focus under hand.
   if (stackGame && experiment?.disks?.length) {
+    const rescue = rescueTargetState();
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const disk of experiment.disks) {
@@ -1125,7 +1139,10 @@ function paintBoard(now, holdProgress) {
       const haloR = r * (disk.isTarget ? 2.1 : 1.75);
       const glow = ctx.createRadialGradient(x, y, r * .25, x, y, haloR);
       if (disk.isTarget) {
-        glow.addColorStop(0, 'rgba(255, 206, 98, 0.16)');
+        // The level prompt promises the glow fades once nothing rests on it.
+        const buried = rescue ? rescue.resting > 0 : true;
+        const alpha = buried ? 0.16 : 0.02;
+        glow.addColorStop(0, `rgba(255, 206, 98, ${alpha})`);
         glow.addColorStop(1, 'rgba(255, 206, 98, 0)');
       } else {
         const intensity = Math.min(.11, (loads - 2) * .025);
@@ -1136,6 +1153,27 @@ function paintBoard(now, holdProgress) {
       ctx.beginPath();
       ctx.arc(x, y, haloR, 0, Math.PI * 2);
       ctx.fill();
+    }
+    if (rescue && rescue.resting > 0) {
+      // Dashed "still buried" halo on the amber keystone: the picture for
+      // "free it — nothing may rest on it". It disappears the moment the last
+      // stone above lifts, so the goal is readable without reading the prompt.
+      const css = ratio / scale;
+      const still = reduceMotion.matches;
+      const pulse = still ? 1 : .8 + .2 * Math.sin(now / 360);
+      const alpha = Math.min(.85, .38 + .12 * rescue.resting) * pulse;
+      const ring = rescue.r * (still ? 1.34 : 1.34 + .05 * Math.sin(now / 520));
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = `rgba(255, 214, 120, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = Math.max(.03, 2.2 * css);
+      ctx.setLineDash([6.5 * css, 5.5 * css]);
+      ctx.lineDashOffset = still ? 0 : -now / 46;
+      ctx.beginPath();
+      ctx.arc(rescue.x, rescue.y, ring, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+      ctx.globalCompositeOperation = 'lighter';
     }
     if (stackHoverPoint && canPlaceInPuzzle() && stackHand.length) {
       const lamp = ctx.createRadialGradient(stackHoverPoint.x, stackHoverPoint.y, .15, stackHoverPoint.x, stackHoverPoint.y, 2.4);
