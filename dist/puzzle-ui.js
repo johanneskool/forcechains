@@ -27,10 +27,20 @@ let stackCollapseNote = '';
 
 // One sentence per goal type, in the player's words, plus the interaction that
 // this level uses (HN: "in some puzzles you can move things, in some just pop discs").
-function goalSentence(level) {
+function goalSentence(level, compact = false) {
   const g = level?.goal;
   if (!g) return '';
   const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
+  if (compact) {
+    switch (g.type) {
+      case 'height': return `Bronze +${n(g.bronze)} \u00b7 Silver +${n(g.silver)} \u00b7 Gold +${n(g.gold)} discs.`;
+      case 'span': return `Bronze ${n(g.bronze)} \u00b7 Silver ${n(g.silver)} \u00b7 Gold ${n(g.gold)} span.`;
+      case 'rescue': return `Free the amber disc: nothing on top. Silver \u2264${g.silver} pulls, gold \u2264${g.gold}.`;
+      case 'unclog': return `${g.bronze} pulls bronze, ${g.gold} gold; ${g.minDrops || 8} drops ends it.`;
+      case 'excavate': return `Bronze ${g.bronze} \u00b7 Silver ${g.silver} \u00b7 Gold ${g.gold} removed, no drops.`;
+      default: return '';
+    }
+  }
   switch (g.type) {
     case 'height': return `Stack ${n(g.bronze)} discs higher for bronze, ${n(g.silver)} for silver, ${n(g.gold)} for gold.`;
     case 'span': return `Stretch the unsupported span to ${n(g.bronze)} discs for bronze, ${n(g.silver)} silver, ${n(g.gold)} gold.`;
@@ -41,10 +51,10 @@ function goalSentence(level) {
   }
 }
 
-function levelInteraction(level) {
-  const t = level?.goal?.type;
-  if (t === 'excavate' || t === 'unclog' || t === 'rescue') return 'Tap a disc to pull it out; the pile must not collapse.';
-  return 'Drag a disc out of the rack and place it on the pile.';
+function levelInteraction(level, compact = false) {
+  const pull = ['excavate', 'unclog', 'rescue'].includes(level?.goal?.type);
+  if (compact) return pull ? 'Tap to pull discs.' : 'Drag discs from the rack.';
+  return pull ? 'Tap a disc to pull it out; the pile must not collapse.' : 'Drag a disc out of the rack and place it on the pile.';
 }
 
 function collapseNoteText(reason, level) {
@@ -68,11 +78,12 @@ function renderLevelGoal() {
   const el = document.getElementById('level-goal');
   if (!el) return;
   if (!stackGame || !currentPuzzle) { el.hidden = true; return; }
+  const compact = innerWidth <= 480;
   const parts = [];
   if (currentPuzzle.prompt) parts.push(currentPuzzle.prompt);
-  const goal = goalSentence(currentPuzzle);
+  const goal = goalSentence(currentPuzzle, compact);
   if (goal) parts.push(goal);
-  parts.push(levelInteraction(currentPuzzle));
+  parts.push(levelInteraction(currentPuzzle, compact));
   el.textContent = parts.join(' ');
   el.hidden = false;
 }
