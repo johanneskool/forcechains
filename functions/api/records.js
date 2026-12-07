@@ -105,30 +105,44 @@ export async function onRequestGet(context) {
   try {
     // Read the mirrored score table only; telemetry_events holds the high-volume
     // funnel rows and scanning it here is what burned the D1 row-read budget.
-    const res = await env.TELEMETRY_DB.prepare(`
-      SELECT level, sid, score, moves, duration_ms, silhouette
-      FROM scores
-      WHERE level IS NOT NULL
-        AND score IS NOT NULL
-        AND (duration_ms IS NULL OR duration_ms >= 800)
-      ORDER BY id DESC
-      LIMIT 4000
-    `).all();
-    // Self-healing window: an existing deployment whose score table has not been
-    // backfilled yet still serves records from the funnel table.
-    let results = res.results || [];
-    if (!results.length) {
-      const legacy = await env.TELEMETRY_DB.prepare(`
+    // Each query is isolated so a missing table, a quota stop, or a cold schema
+    // can never turn into a silent empty leaderboard.
+    let degraded = false;
+    let results = [];
+    try {
+      const res = await env.TELEMETRY_DB.prepare(`
         SELECT level, sid, score, moves, duration_ms, silhouette
-        FROM telemetry_events
-        WHERE type IN ('medal', 'record')
-          AND level IS NOT NULL
+        FROM scores
+        WHERE level IS NOT NULL
           AND score IS NOT NULL
           AND (duration_ms IS NULL OR duration_ms >= 800)
         ORDER BY id DESC
         LIMIT 4000
       `).all();
-      results = legacy.results || [];
+      results = res.results || [];
+    } catch (err) {
+      degraded = true;
+      console.error('records: scores query failed', err?.message || err);
+    }
+    // Self-healing window: an existing deployment whose score table has not been
+    // created or backfilled yet still serves records from the funnel table.
+    if (!results.length) {
+      try {
+        const legacy = await env.TELEMETRY_DB.prepare(`
+          SELECT level, sid, score, moves, duration_ms, silhouette
+          FROM telemetry_events
+          WHERE type IN ('medal', 'record')
+            AND level IS NOT NULL
+            AND score IS NOT NULL
+            AND (duration_ms IS NULL OR duration_ms >= 800)
+          ORDER BY id DESC
+          LIMIT 4000
+        `).all();
+        results = legacy.results || [];
+      } catch (err) {
+        degraded = true;
+        console.error('records: fallback query failed', err?.message || err);
+      }
     }
 
     const perSession = new Map();
@@ -184,10 +198,13 @@ export async function onRequestGet(context) {
       };
     }
 
-    const payload = JSON.stringify({ updatedAt: new Date().toISOString(), levels });
+    const body = { updatedAt: new Date().toISOString(), levels };
+    if (degraded) body.degraded = true;
+    const payload = JSON.stringify(body);
     // Cache at the edge: /api/records is polled by every client and each miss
-    // costs D1 row reads. 60 s is the same TTL the response advertises.
-    if (edgeCache) {
+    // costs D1 row reads. 60 s is the same TTL the response advertises. Never
+    // cache a degraded answer, or one D1 hiccup hides the leaderboard for a minute.
+    if (edgeCache && !degraded) {
       try {
         await edgeCache.put(EDGE_CACHE_KEY, new Response(payload, {
           headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }
