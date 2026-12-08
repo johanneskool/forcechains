@@ -25,30 +25,75 @@ function estimatePercentileTop(hist, scoreVal, lowerIsBetter) {
 
 let stackCollapseNote = '';
 
-// One sentence per goal type, in the player's words, plus the interaction that
-// this level uses (HN: "in some puzzles you can move things, in some just pop discs").
-function goalSentence(level, compact = false) {
-  const g = level?.goal;
-  if (!g) return '';
-  const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
-  if (compact) {
-    switch (g.type) {
-      case 'height': return `Bronze +${n(g.bronze)} \u00b7 Silver +${n(g.silver)} \u00b7 Gold +${n(g.gold)} discs.`;
-      case 'span': return `Bronze ${n(g.bronze)} \u00b7 Silver ${n(g.silver)} \u00b7 Gold ${n(g.gold)} span.`;
-      case 'rescue': return `Free the amber disc: nothing on top. Silver \u2264${g.silver} pulls, gold \u2264${g.gold}.`;
-      case 'unclog': return `${g.bronze} pulls bronze, ${g.gold} gold; ${g.minDrops || 8} drops ends it.`;
-      case 'excavate': return `Bronze ${g.bronze} \u00b7 Silver ${g.silver} \u00b7 Gold ${g.gold} removed, no drops.`;
-      default: return '';
-    }
+// The live value of the current level's goal in its own unit — added disc
+// height for height levels, pulls for the carving ones, clear span for the
+// masonry ones — or null before the round has produced a number.
+function liveGoalValue(level) {
+  const type = level?.goal?.type;
+  if (!type || typeof stackRound === 'undefined' || !stackRound) return null;
+  if (type === 'height') {
+    if (!(stackRound.diameter > 0) || !Number.isFinite(stackRound.start) || !Number.isFinite(stackRound.best)) return 0;
+    return Math.max(0, Number(((stackRound.start - stackRound.best) / stackRound.diameter).toFixed(2)));
   }
+  if (type === 'span') return Number.isFinite(stackRound.continuumScore) ? stackRound.continuumScore : null;
+  return Number(stackRound.removed) || 0;
+}
+
+const TIER_NAMES = ['', 'Bronze', 'Silver', 'Gold'];
+function tierValue(level, tier) {
+  const g = level?.goal || {};
+  return [null, g.bronze, g.silver, g.gold][tier];
+}
+
+// One tier in the level's own unit: "Bronze +0.6 discs", "Silver ≤4 pulls".
+function tierTargetText(level, tier) {
+  const g = level?.goal || {};
+  const name = TIER_NAMES[tier] || '';
+  const value = tierValue(level, tier);
+  const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
   switch (g.type) {
-    case 'height': return `Stack ${n(g.bronze)} discs higher for bronze, ${n(g.silver)} for silver, ${n(g.gold)} for gold.`;
-    case 'span': return `Stretch the unsupported span to ${n(g.bronze)} discs for bronze, ${n(g.silver)} silver, ${n(g.gold)} gold.`;
-    case 'rescue': return `Free the amber disc: nothing may rest on it. Silver at ${g.silver} pulls or fewer, gold at ${g.gold}.`;
-    case 'unclog': return `Pull discs so the pile flushes through the gap. ${g.bronze} pulls is bronze, ${g.gold} is gold; it collapses after ${g.minDrops || 8} drops.`;
-    case 'excavate': return `Remove ${g.bronze} discs for bronze, ${g.silver} silver, ${g.gold} gold — one dropped disc ends the attempt.`;
+    case 'height': return `${name} +${n(value)} discs`;
+    case 'span': return `${name} ${n(value)} span`;
+    case 'excavate': return `${name} ${value} removed`;
+    case 'unclog': return `${name} \u2264${value} pulls`;
+    case 'rescue': return tier === 1 ? `${name}: free the amber disc` : `${name} \u2264${value} pulls`;
     default: return '';
   }
+}
+
+// The full triple belongs in the Levels popover (puzzleGoalTag); the line above
+// the board names only the tier the player can still reach, so a failure is never
+// shown next to a gold target.
+function goalSentence(level, compact = false) {
+  const value = liveGoalValue(level);
+  const tier = value === null ? 0 : (puzzleCatalog?.medalFor(level, value) ?? 0);
+  if (tier >= 3) return `${tierTargetText(level, 3)} \u2014 met.`;
+  const target = tierTargetText(level, Math.max(1, Math.min(3, tier + 1)));
+  if (!target) return '';
+  return compact ? `${target}.` : `Next tier: ${target.toLowerCase()}.`;
+}
+
+// After a collapse: what the attempt reached and what the next tier needs.
+function goalGapSentence(level) {
+  const g = level?.goal || {};
+  const value = liveGoalValue(level);
+  if (!g.type || value === null) return '';
+  const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
+  const you = g.type === 'height' ? `+${n(value)} discs`
+    : g.type === 'span' ? `${n(value)} span`
+    : g.type === 'rescue' || g.type === 'unclog' ? `${Math.round(value)} ${Math.round(value) === 1 ? 'pull' : 'pulls'}`
+    : `${Math.round(value)} removed`;
+  const tier = puzzleCatalog?.medalFor(level, value) ?? 0;
+  const next = Math.max(1, Math.min(3, tier + 1));
+  const target = tierValue(level, next);
+  const name = (TIER_NAMES[next] || '').toLowerCase();
+  let gap;
+  if (g.type === 'height') gap = `${name} +${n(target)}`;
+  else if (g.type === 'rescue' && next === 1) gap = 'bronze: free the amber disc';
+  else if (g.type === 'unclog' || g.type === 'rescue') gap = `${name} \u2264${target}`;
+  else if (g.type === 'span') gap = `${name} ${n(target)}`;
+  else gap = `${name} ${target}`;
+  return `You: ${you} \u00b7 ${gap}.`;
 }
 
 function levelInteraction(level, compact = false) {
@@ -79,12 +124,14 @@ function renderLevelGoal() {
   if (!el) return;
   if (!stackGame || !currentPuzzle) { el.hidden = true; return; }
   const compact = innerWidth <= 480;
+  const failed = Boolean(stackRound?.collapsed);
   const parts = [];
   if (currentPuzzle.prompt) parts.push(currentPuzzle.prompt);
-  const goal = goalSentence(currentPuzzle, compact);
+  const goal = failed ? goalGapSentence(currentPuzzle) : goalSentence(currentPuzzle, compact);
   if (goal) parts.push(goal);
-  parts.push(levelInteraction(currentPuzzle, compact));
-  el.textContent = parts.join(' ');
+  if (!failed) parts.push(levelInteraction(currentPuzzle, compact));
+  const text = parts.join(' ').replace(/\s+/g, ' ').trim();
+  if (el.textContent !== text) el.textContent = text;
   el.hidden = false;
 }
 
@@ -92,6 +139,9 @@ function showStackAction(kind) {
   if (!stackAction) return;
   if (!kind) { stackAction.hidden = true; stackAction.replaceChildren(); return; }
   stackAction.hidden = false;
+  // The line above the board follows the bar: a collapse shows the gap, a medal
+  // shows the tier that was met.
+  if (kind === 'collapse' || kind === 'medal') renderLevelGoal();
   const makeBtn = (label, cls, fn) => Object.assign(document.createElement('button'), {
     type: 'button', className: cls, textContent: label, onclick: fn
   });

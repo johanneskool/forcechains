@@ -473,18 +473,21 @@ function puzzleDisplayNum(level) {
   return idx >= 0 ? idx + 1 : level.num;
 }
 
+// The Levels popover is where the full tier ladder lives; the line above the
+// board names one tier at a time (puzzle-ui.js goalSentence).
 function puzzleGoalTag(level) {
   if (!level) return '';
   const g = level.goal;
+  const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
   if (level.id === 'roman') return 'Remove 4 supports · load crown';
   if (level.id === 'lintel') return 'Widen span without cracking';
   if (level.id === 'wedge') return 'Extend the overhang';
   if (level.id === 'cushion') return 'Cushion & stack high';
-  if (g.type === 'height') return `Stack +${g.gold.toFixed(1)} high`;
-  if (g.type === 'excavate') return `Remove ${g.bronze}–${g.gold} discs`;
-  if (g.type === 'unclog') return `Flush in ${g.gold}–${g.bronze} pulls`;
-  if (g.type === 'span') return 'Widen clear span';
-  return 'Free the gold disc';
+  if (g.type === 'height') return `Bronze +${n(g.bronze)} · Silver +${n(g.silver)} · Gold +${n(g.gold)} discs`;
+  if (g.type === 'excavate') return `Bronze ${g.bronze} · Silver ${g.silver} · Gold ${g.gold} removed`;
+  if (g.type === 'unclog') return `Bronze ${g.bronze} · Silver ${g.silver} · Gold ${g.gold} pulls`;
+  if (g.type === 'span') return `Bronze ${n(g.bronze)} · Silver ${n(g.silver)} · Gold ${n(g.gold)} span`;
+  return `Free the amber disc · Silver \u2264${g.silver} · Gold \u2264${g.gold} pulls`;
 }
 
 function currentPuzzleRecord() {

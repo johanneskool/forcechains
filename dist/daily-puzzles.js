@@ -19,7 +19,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Brass Span",
@@ -37,7 +37,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Keystone Drift",
@@ -55,7 +55,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Twin Viaduct",
@@ -73,7 +73,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Amber Crown",
@@ -91,7 +91,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Slate Bridge",
@@ -109,7 +109,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Counterweight",
@@ -129,7 +129,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Narrow Arch",
@@ -147,7 +147,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Catenary Study",
@@ -165,7 +165,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Hollow Rib",
@@ -183,7 +183,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Glass Buttress",
@@ -201,7 +201,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Twin Pier",
@@ -219,7 +219,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Silent Keystone",
@@ -239,7 +239,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Heavy Crown",
@@ -257,7 +257,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Deep Span",
@@ -275,7 +275,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Polarized Vault",
@@ -293,7 +293,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Cantilever",
@@ -311,7 +311,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Double Keystone",
@@ -329,7 +329,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Vesper Arch",
@@ -349,7 +349,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Stone Lattice",
@@ -367,7 +367,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Ochre Bridge",
@@ -385,7 +385,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Equilibrium",
@@ -403,7 +403,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "High Saddle",
@@ -421,7 +421,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Split Span",
@@ -439,7 +439,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Quiet Crown",
@@ -459,7 +459,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Load Path",
@@ -477,7 +477,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Granular Vault",
@@ -495,7 +495,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   },
   {
     "title": "Iron Abutment",
@@ -513,7 +513,7 @@
       "silver": 1.2,
       "gold": 1.7
     },
-    "prompt": "Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold."
+    "prompt": "Daily Arch: build higher without collapse."
   },
   {
     "title": "Meridian Arch",
@@ -531,7 +531,7 @@
       "silver": 6,
       "gold": 7
     },
-    "prompt": "Daily Carve: zero drops while keeping a bridge intact. 4 Bronze · 6 Silver · 7 Gold."
+    "prompt": "Daily Carve: zero drops while keeping a bridge intact."
   },
   {
     "title": "Solstice Span",
@@ -549,7 +549,7 @@
       "silver": 4,
       "gold": 2
     },
-    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold."
+    "prompt": "Daily Rescue: unload stones above the amber crystal, then extract it."
   }
 ];
 

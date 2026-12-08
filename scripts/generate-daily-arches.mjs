@@ -123,7 +123,7 @@ function testCandidate(spec) {
       if (removed < 5) return null;
       const gold = Math.min(7, removed);
       spec.goal = { type: 'excavate', bronze: Math.max(3, gold - 3), silver: Math.max(4, gold - 1), gold };
-      spec.prompt = `Daily Carve: zero drops while keeping a bridge intact. ${spec.goal.bronze} Bronze · ${spec.goal.silver} Silver · ${spec.goal.gold} Gold.`;
+      spec.prompt = 'Daily Carve: zero drops while keeping a bridge intact.';
     }
     return { ...spec, verifiedDyn: dyn.length, safeDark, fatalBright };
   } finally {
@@ -169,9 +169,9 @@ while (verified.length < 30 && seed < 500) {
       ? { type: 'excavate', bronze: 4, silver: 6, gold: 8 }
       : { type: 'rescue', bronze: 99, silver: 4, gold: 2 },
     prompt: mode === 'height'
-      ? 'Daily Arch: build higher without collapse. +0.6 Bronze · +1.2 Silver · +1.7 Gold.'
+      ? 'Daily Arch: build higher without collapse.'
       : mode === 'rescue'
-      ? 'Daily Rescue: unload stones above the amber crystal, then extract it. ≤4 Silver · ≤2 Gold.'
+      ? 'Daily Rescue: unload stones above the amber crystal, then extract it.'
       : 'Daily Carve: zero drops while keeping a bridge intact.'
   };
   const ok = testCandidate(spec);
