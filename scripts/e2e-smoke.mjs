@@ -704,22 +704,41 @@ const SCENARIOS = [
         actionText: document.querySelector('#stack-action:not([hidden])')?.textContent?.trim() || ''
       })`);
 
-      // Achieve Silver (load0) and Gold (load1), then test Gold -> Undo -> Silver
-      const load0Center = await evalJs(`(() => {
-        const b = puzzleSession.world.bodies.find(x => x.tag === 'load0');
+      // Achieve Silver (load0) and Gold (load1), then test Gold -> Undo -> Silver.
+      // B4: the ghost seat is drawn at y 4.05, whose 0.64-deep footprint (3.73..4.37)
+      // sits inside the arch extrados (crown top y 4.16). A load dropped exactly there is
+      // placed *interpenetrating* the wedge, and the solver is a coin flip: lift it clear
+      // (settles y 3.5-4.3, scores) or tunnel it through the crown (lands on the floor at
+      // y 7.34 and takes the already-seated load with it - measured 2 of 4 runs). So the
+      // drop point follows the load's own center (its spawn y 7.36 minus the same 3.31
+      // offset) but stops above the extrados instead of inside it, and a placement that
+      // still fails to score is retried once from wherever the body actually settled.
+      const seatY = 3.55; // 0.29 above the crown extrados, body bottom clears it
+      const readLoadCenter = tag => evalJs(`(() => {
+        const b = puzzleSession.world.bodies.find(x => x.tag === '${tag}');
         return b ? puzzleSession.world.bodyCenter(b) : null;
       })()`);
-      if (!load0Center) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0 };
-      await dragWorldPt(load0Center, { x: 5.77 - 0.9, y: 4.05 });
-      const silverSt = await waitMedal(2);
-      const load1Center = await evalJs(`(() => {
-        const b = puzzleSession.world.bodies.find(x => x.tag === 'load1');
-        return b ? puzzleSession.world.bodyCenter(b) : null;
-      })()`);
-      if (!silverSt || !load1Center) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0 };
-      await dragWorldPt(load1Center, { x: 5.77 + 0.9, y: 4.05 });
-      const goldSt = await waitMedal(3);
-      if (!goldSt) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0 };
+      const seatLoad = async (tag, slotX, targetMedal) => {
+        const trail = [];
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          const c = await readLoadCenter(tag);
+          if (!c) { trail.push({ attempt, error: 'body missing' }); break; }
+          const to = { x: slotX, y: Math.min(c.y - 3.31, seatY) };
+          await dragWorldPt(c, to);
+          const st = await waitMedal(targetMedal);
+          trail.push({ attempt, from: c, to, settled: await readLoadCenter(tag), medal: st?.medal ?? 0, score: st?.continuumScore ?? null });
+          if (st) return { st, trail };
+        }
+        if (process.env.E2E_DEBUG) console.log(`   [L14] ${tag} not seated:`, JSON.stringify(trail));
+        return { st: null, trail };
+      };
+
+      const silver = await seatLoad('load0', 5.77 - 0.9, 2);
+      const silverSt = silver.st;
+      if (!silverSt) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0, seatTrail: silver.trail };
+      const gold = await seatLoad('load1', 5.77 + 0.9, 3);
+      const goldSt = gold.st;
+      if (!goldSt) return { ...won, scafCount: scafPts.pts.length, sameSize: scafPts.sameSize, pngWidth: 0, seatTrail: [...silver.trail, ...gold.trail] };
 
       await clickUndo();
       const goldToSilver = await readHud();
