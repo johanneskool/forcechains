@@ -52,6 +52,10 @@ let undoCount = 0; // aggregated into collapse/medal/record meta; no per-undo ro
 let restartArmedUntil = 0; // two-step confirm for the destructive Restart
 let stackTtfmMs = 0; // time to first move, reported with the level's first collapse/medal row
 const waterfall = !stackGame && query.get('waterfall') === '1';
+// Sandbox experiments, still work in progress: a toroidal chamber (no side walls) and a
+// point mass instead of uniform gravity. Sandbox only; the game never sees them.
+const rigWrap = !stackGame && query.get('wrap') === '1';
+const rigPlanet = !stackGame ? Math.max(0, Math.min(400, Number(query.get('planet')) || 0)) : 0;
 let pusherAxis = !stackGame && query.get('pusher') === 'top' ? 'y' : 'x';
 // Detect JIT-less hardened browsers (e.g. GrapheneOS Vanadium, Lockdown Mode) and compact phone viewports.
 const jitless = typeof WebAssembly === 'undefined';
@@ -1171,7 +1175,11 @@ function reset(demo = false) {
     // Soft and heavy discs only behave soft when the solver's contact compliance is
     // on; a level asks for it through layout.compliant.
     realisticDisks: Boolean(stackGame && currentPuzzle?.layout?.compliant),
-    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null };
+    topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null,
+    wrapX: rigWrap,
+    gravityCenter: rigPlanet ? { x: (chamber.left + trayRight) / 2, y: chamber.floor / 2 } : null,
+    gravityStrength: rigPlanet
+  };
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
     maxLoads: 16, threaded: true, plateLoad: 0, floorClosed: false,
@@ -1938,8 +1946,9 @@ const drainButton = document.querySelector('#drain');
 drainButton?.addEventListener('click', () => {
   // avidiax's experiment: the floor goes away without a press to shape the pile
   // first. Whatever holds, held because of how the discs sit.
+  // No reset: the hole opens under whatever is standing now, so the pile you have been
+  // shaping is the one that gets tested.
   selectPusher('x');
-  reset(false);
   controlsMenu.hidePopover?.();
   // A narrow hole under an unpressed pile. A wide opening just empties the tray;
   // the question worth showing is whether a pile can bridge a small gap when
@@ -2132,6 +2141,26 @@ window.addEventListener('keydown', event => {
     }
   }
 });
+const torusButton = document.querySelector('#torus-mode');
+if (torusButton) {
+  torusButton.setAttribute('aria-pressed', rigWrap ? 'true' : 'false');
+  torusButton.addEventListener('click', () => {
+    const url = new URL(location.href);
+    if (rigWrap) url.searchParams.delete('wrap');
+    else url.searchParams.set('wrap', '1');
+    location.assign(url);
+  });
+}
+const planetButton = document.querySelector('#planet-mode');
+if (planetButton) {
+  planetButton.setAttribute('aria-pressed', rigPlanet ? 'true' : 'false');
+  planetButton.addEventListener('click', () => {
+    const url = new URL(location.href);
+    if (rigPlanet) url.searchParams.delete('planet');
+    else url.searchParams.set('planet', '120');
+    location.assign(url);
+  });
+}
 const waterfallButton = document.querySelector('#waterfall-mode');
 waterfallButton.textContent = waterfall ? 'Back to tray' : 'Waterfall';
 waterfallButton.addEventListener('click', () => {

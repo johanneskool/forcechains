@@ -5,7 +5,16 @@
   const glassFriction = .18;
   // At full backing contact the glass presses with a little under twice a disc’s weight.
   const backingLoadPerMass = 16;
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, contactRadius = radius, realisticDisks = false, deferCompliance = false }) {
+  // Experiment rig options. Off by default and free when off: sandbox toys, not the game.
+  //   wrapX:      the chamber has no side walls; a disc leaving one side arrives at the other
+  //   gravityCenter: {x, y} point mass instead of uniform downward gravity
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, contactRadius = radius, realisticDisks = false, deferCompliance = false, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip = 0, discFriction = polycarbonateFriction }) {
+    const chamberWidth = right - left;
+    let wrap = Boolean(wrapX);
+    let gravX = gravityCenter ? gravityCenter.x : 0;
+    let gravY = gravityCenter ? gravityCenter.y : 0;
+    let gravK = gravityCenter ? gravityStrength : 0;
+    const gravSoftSq = (radius * .35) * (radius * .35);
     const dt = timeStep;
     let compliantContacts = realisticDisks && !deferCompliance;
     // A damped spring regularizes the normal impulse. Material values are tuned
@@ -356,7 +365,7 @@
       invTan[slot] = 1 / (masses * 3);
       bias[slot] = targetBias;
       // Rubberized vertical vise jaws (0.80) let clamped granular arches hold against gravity (Janssen's law).
-      friction[slot] = j < 0 ? rubberFriction : polycarbonateFriction;
+      friction[slot] = j < 0 ? rubberFriction : discFriction;
     }
 
     function cellX(value) {
@@ -420,10 +429,11 @@
       for (let p = 0; p < vwCount; p++) {
         const i = vwI[p], w = vwWall[p], rI = radii[i];
         if (w === -2) {
+          if (wrap) continue;
           const sep = x[i] - left - rI;
           if (sep < skin) contactWall(i, -2, -1, 0, sep);
         } else if (w === -1) {
-          if (plateValid) {
+          if (plateValid && !wrap) {
             const sep = plateGap(i, rI);
             if (sep < skin) contactWall(i, -1, plateAxis, plateNormalY, sep);
           }
@@ -435,7 +445,7 @@
           if (sep < skin) contactWall(i, -4, 0, 1, sep);
         }
       }
-      if (!plateValid) {
+      if (!plateValid && !wrap) {
         // Plate moved past its Verlet shell: scan plate line O(N) without rebuilding the disc-disc list.
         for (let i = 0; i < length; i++) {
           if (!present[i]) continue;
@@ -835,7 +845,11 @@
     }
 
     function step() {
-      if (resting) return;
+      if (resting) {
+        // A sleeping chamber never steps again, so a point mass could not restart it.
+        if (gravK === 0) return;
+        wakeAll();
+      }
       tick++;
       const swap = prevActive; prevActive = active; active = swap;
       prevContacts = contacts;
@@ -852,17 +866,50 @@
         }
       }
       for (let i = 0; i < length; i++) {
+        // A point mass has to reach sleeping bodies too: a settled pile never wakes on
+        // its own, so switching the field on did nothing until something was disturbed.
+        if (gravK !== 0 && present[i] && invMass[i] !== 0) awake[i] = 1;
         if (!present[i] || !awake[i] || invMass[i] === 0) continue;
         vx[i] *= air;
-        vy[i] = (vy[i] + gravity * dt) * air;
+        if (gravK !== 0) {
+          // Point mass with softening: a = k * r_hat / (r^2 + soft^2)
+          const dx = gravX - x[i], dy = gravY - y[i];
+          const d2 = dx * dx + dy * dy + gravSoftSq;
+          const inv = gravK / (d2 * Math.sqrt(d2));
+          vx[i] += dx * inv * dt;
+          vy[i] += dy * inv * dt;
+        } else {
+          vy[i] = (vy[i] + gravity * dt) * air;
+        }
         spin[i] /= 1 + .35 * dt;
-        if (surface) {
+        // The plate drag is a floor-contact effect and it annihilates slow motion (it
+        // removes a fixed speed per step, so anything slower than ~3 units/s is zeroed).
+        // Without a floor — a point mass — it must not apply.
+        if (surface && gravK === 0) {
           const speed = Math.sqrt(vx[i]*vx[i] + vy[i]*vy[i]);
           const slipDrop = surface * glassFriction * backingLoadPerMass * dt;
           const retained = speed ? Math.max(0, 1 - slipDrop / speed) : 0;
           vx[i] *= retained; vy[i] *= retained;
           const spinDrop = slipDrop * (4 / 3) / radii[i];
           spin[i] = Math.abs(spin[i]) <= spinDrop ? 0 : spin[i] - Math.sign(spin[i]) * spinDrop;
+        }
+      }
+      if (floorGrip > 0) {
+        // Rubber floor: a disc touching the floor loses roll as well as glide, so it
+        // stops like a puck on a mat instead of skating for seconds.
+        for (let i = 0; i < length; i++) {
+          if (!present[i] || invMass[i] === 0) continue;
+          if (floor - y[i] - radii[i] >= skin) continue;
+          const damp = 1 / (1 + floorGrip * 9 * dt);
+          vx[i] *= damp;
+          spin[i] *= damp;
+        }
+      }
+      if (wrap) {
+        for (let i = 0; i < length; i++) {
+          if (!present[i]) continue;
+          if (x[i] < left) x[i] += chamberWidth;
+          else if (x[i] >= right) x[i] -= chamberWidth;
         }
       }
       applyGrip();
@@ -1050,7 +1097,10 @@
         let anyAwake = plateAwake || Boolean(grip);
         for (let i = 0; i < length; i++) {
           if (!present[i] || !awake[i]) continue;
-          if (!islandAwake[find(i)]) {
+          // With a point mass on, nothing is allowed to sleep: the sleep pass zeroes
+          // velocities at the end of the step, which cancelled the pull every frame and
+          // left a settled pile frozen under a running simulation.
+          if (gravK === 0 && !islandAwake[find(i)]) {
             awake[i] = 0;
             sleepingCount++;
             vx[i] = vy[i] = spin[i] = 0;
@@ -1307,7 +1357,7 @@
         slipEnergy = 0;
         return true;
       },
-      get count() { return count; }, get contacts() { return contacts; },
+      get count() { return count; }, get contacts() { return contacts; }, get rig() { return { wrap, gravX, gravY, gravK, floorGrip, resting, sleepingCount, x0: x[0], y0: y[0], vx0: vx[0], vy0: vy[0], awake0: awake[0] }; },
       get size() { return length; }, get plate() { return plate; }, get plateVelocity() { return plateVelocity; },
       get plateLoad() { return plateLoad; }, get resting() { return resting; }, get timeStep() { return dt; }
     };

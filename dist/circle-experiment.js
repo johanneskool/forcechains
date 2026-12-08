@@ -51,7 +51,7 @@
     return result;
   }
 
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const rawPuzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
     const puzzle = rawPuzzle && rawPuzzle.engine !== 'continuum' ? rawPuzzle : null;
@@ -73,7 +73,18 @@
       capacity, realisticDisks, deferCompliance: stackGame, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
       fixedSide: puzzle ? puzzle.layout.fixedSide !== false : stackGame,
       contactRadius: puzzle?.layout.contactRadius ?? (topArch ? topArchLayout.smallRadius : radius),
-      timeStep: timeStep || root.forceModel.timeStep || 1 / 120
+      timeStep: timeStep || root.forceModel.timeStep || 1 / 120,
+      // Experiment rig options (sandbox only): a toroidal chamber and a point mass.
+      wrapX: Boolean(wrapX),
+      gravityCenter: gravityCenter || null,
+      gravityStrength: gravityStrength || 0,
+      // The chamber floor is rubber, not glass: discs used to skate for seconds on a
+      // nudge. Measured on a single disc shoved at 1/3/6 units per second: with the grip
+      // off it slides 0.52 units and keeps creeping for 11.7 s; at 0.8 it stops inside
+      // 0.36/0.52/0.61 s having travelled 0.09/0.30/0.65.
+      // Only the stacking chamber gets the rubber floor: the tray scenes depend on discs
+      // sliding into arches and lose their structures when the floor bites.
+      floorGrip: floorGrip === undefined ? (stackGame ? .35 : 0) : floorGrip
     });
     const disks = [], byId = new Array(capacity);
     const slotOf = new Int32Array(capacity).fill(-1);
@@ -374,6 +385,8 @@
     }
     refreshLoads();
     return {
+      // What the solver actually believes about the rig, for the worker echo and tests.
+      get rig() { return solver.rig; },
       realisticDisks, stackGate, stackGate2, get puzzleTargetId() { return puzzleTargetId; }, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
       contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contactCount; } },
       setTrayBounds(top) { trayTop = top; solver.setTop(top); return false; },

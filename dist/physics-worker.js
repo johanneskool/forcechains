@@ -173,6 +173,9 @@ self.onmessage = ({ data }) => {
     simulation = forceCircleExperiment.createCircleExperiment(data.options);
     dt = simulation.timeStep || data.options?.timeStep || forceModel.timeStep;
     quietLimit = Math.max(8, Math.round(.25 / dt));
+    // A rig scene is never "quiet": a point mass keeps pulling and a torus keeps the
+    // ring circulating, so idling would freeze the experiment the moment it settles.
+    if (data.options?.wrapX || data.options?.gravityStrength) quietLimit = Infinity;
     speed = data.speed;
     includeContacts = Boolean(data.options.pathsEnabled);
     simulation.setPaths(includeContacts);

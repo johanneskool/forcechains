@@ -811,6 +811,18 @@ function clipDiskContacts(disk, x, y) {
 // Horizontal guides are etched into the backdrop rather than printed on top of the
 // heap: a dark cut, a lit lower lip and the tint sitting in the groove. They break at
 // every disc silhouette, so a guide reads as part of the wall behind the pile.
+// The tier he has actually earned on this level, not the one this attempt has reached:
+// a fresh attempt after gold used to advertise BRONZE again.
+function heldMedal(puzzle) {
+  let stored = 0;
+  try {
+    const raw = typeof localStorage !== 'undefined'
+      ? JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}') : {};
+    stored = Number(raw?.[puzzle.id]) || 0;
+  } catch { stored = 0; }
+  return Math.max(stored, stackRound?.medal || 0);
+}
+
 function guideSpans(y, x0, x1) {
   const spans = [];
   for (const d of experiment.disks) {
@@ -1380,7 +1392,7 @@ function paintBoard(now, holdProgress) {
               ctx.fillRect(bx, by, barW, bh);
               ctx.restore();
               if (est && est.pct <= 50) {
-                const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal);
+                const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, heldMedal(currentPuzzle));
                 const targetVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
                 const goalY = stackRound.start - targetVal * stackRound.diameter;
                 let tagY = by + bh * .5;
@@ -1413,7 +1425,10 @@ function paintBoard(now, holdProgress) {
         ctx.closePath();
         ctx.fill();
         const bestDelta = (stackRound.start - bestY) / stackRound.diameter;
-        const nextM = currentPuzzle?.goal.type === 'height' ? puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal) : null;
+        const grBest = globalRecords[currentPuzzle?.id];
+        const bestIsWr = Boolean(grBest && grBest.clears >= 5 && grBest.worldBest > 0
+          && Math.abs(grBest.worldBest - bestDelta) <= .02);
+        const nextM = currentPuzzle?.goal.type === 'height' ? puzzleCatalog?.nextMedalTarget(currentPuzzle, heldMedal(currentPuzzle)) : null;
         const goalVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
         const goalY = stackRound.start - goalVal * stackRound.diameter;
         ctx.font = `600 ${Math.max(.24, 11 * css)}px system-ui`;
@@ -1421,17 +1436,18 @@ function paintBoard(now, holdProgress) {
         const nearGoal = Math.abs(bestY - goalY) < Math.max(.58, .35 * stackRound.diameter);
         if (nearGoal || histBand) {
           ctx.textAlign = 'left';
+          const bestLabel = `+${forcePuzzles.scoreText(bestDelta)}${bestIsWr ? ' · WR' : ''}`;
           if (nearGoal && bestY > goalY + .02) {
             ctx.textBaseline = 'top';
-            ctx.fillText(`+${forcePuzzles.scoreText(bestDelta)}`, chamber.left + .16, bestY + .08);
+            ctx.fillText(bestLabel, chamber.left + .16, bestY + .08);
           } else {
             ctx.textBaseline = 'bottom';
-            ctx.fillText(`+${forcePuzzles.scoreText(bestDelta)}`, chamber.left + .16, bestY - .06);
+            ctx.fillText(bestLabel, chamber.left + .16, bestY - .06);
           }
         } else {
           ctx.textAlign = 'right';
           ctx.textBaseline = 'bottom';
-          ctx.fillText(`+${forcePuzzles.scoreText(bestDelta)}`, right - .14, bestY - .06);
+          ctx.fillText(`+${forcePuzzles.scoreText(bestDelta)}${bestIsWr ? ' · WR' : ''}`, right - .14, bestY - .06);
         }
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -1464,17 +1480,26 @@ function paintBoard(now, holdProgress) {
         }
       }
     }
-    // Etched in-world next-medal target line for Height puzzles (1 clean line at a time!).
+    // One etched line at a time, always the next thing worth reaching: the next medal he
+    // has not earned yet, then the world record, and nothing once he owns both.
     if (currentPuzzle?.goal.type === 'height') {
-      const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal);
-      const targetVal = nextM ? nextM.value : currentPuzzle.goal.gold;
-      const goalY = stackRound.start - targetVal * stackRound.diameter;
-      if (goalY > trayTop + .1) {
-        const lineCol = !nextM ? 'rgba(255, 210, 100, 0.85)'
+      const held = heldMedal(currentPuzzle);
+      const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, held);
+      const grRec = globalRecords[currentPuzzle.id];
+      const wrVal = grRec && grRec.clears >= 5 && grRec.worldBest > 0 ? grRec.worldBest : null;
+      const myVal = stackRound.best < stackRound.start - .02
+        ? (stackRound.start - stackRound.best) / stackRound.diameter : null;
+      const beatsMyBest = wrVal !== null && (myVal === null || wrVal > myVal + .02);
+      // Once gold is held the only thing left worth marking is a world record that is
+      // genuinely above his own best; equal-to-PB is folded into the best line below.
+      const targetVal = nextM ? nextM.value : (beatsMyBest ? wrVal : null);
+      const goalY = targetVal === null ? null : stackRound.start - targetVal * stackRound.diameter;
+      if (goalY !== null && goalY > trayTop + .1) {
+        const lineCol = !nextM ? 'rgba(126, 240, 196, 0.78)'
           : nextM.tier === 1 ? 'rgba(232, 160, 104, 0.72)'
           : nextM.tier === 2 ? 'rgba(212, 223, 230, 0.72)'
           : 'rgba(255, 210, 100, 0.78)';
-        const textCol = !nextM ? '#ffe79e'
+        const textCol = !nextM ? '#b9f5dd'
           : nextM.tier === 1 ? '#f6ba8a'
           : nextM.tier === 2 ? '#e4eef5'
           : '#ffe394';
@@ -1488,7 +1513,8 @@ function paintBoard(now, holdProgress) {
           ? right - histBand.maxBarW - .14
           : right - .14;
         ctx.fillText(
-          nextM ? `${nextM.name.toUpperCase()} +${forcePuzzles.scoreText(targetVal)}` : `★ GOLD +${forcePuzzles.scoreText(targetVal)}`,
+          nextM ? `${nextM.name.toUpperCase()} +${forcePuzzles.scoreText(targetVal)}`
+            : `★ WORLD RECORD +${forcePuzzles.scoreText(targetVal)}`,
           goalLabelX, goalY - .06
         );
       }
@@ -1568,7 +1594,7 @@ function paintBoard(now, holdProgress) {
           ctx.textBaseline = 'bottom';
           ctx.fillStyle = '#a9ccff';
           // Avoid colliding with the right-wall BRONZE/SILVER/GOLD label when near the target line.
-          const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal);
+          const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, heldMedal(currentPuzzle));
           const targetVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
           const goalY = stackRound.start - targetVal * stackRound.diameter;
           if (Math.abs(newTop - goalY) < .58) {
