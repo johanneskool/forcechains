@@ -480,9 +480,9 @@
         }
         return null;
       },
-      placeFree(x, y, r, density = 1, grace = 0) {
+      placeFree(x, y, r, density = 1, grace = 0, mode = 'axis') {
         let spot = this.canPlaceFree(x, y, r) ? { x, y } : null;
-        if (!spot && grace > 0) spot = this.resolvePlacement(x, y, r, grace);
+        if (!spot && grace > 0) spot = this.resolvePlacement(x, y, r, grace, mode);
         if (!spot) return null;
         const disk = add(spot.x, spot.y, r, density, false);
         if (disk) refreshLoads();

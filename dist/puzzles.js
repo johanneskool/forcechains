@@ -353,7 +353,16 @@
     return byId[id] || levels[0];
   }
 
-  const api = { levels, byId, getLevel, medalFor, nextMedalTarget, MEDAL_NAMES, MEDAL_KEYS };
+  // One formatter for every height score in the UI. A single decimal rounded 0.95
+  // to 0.9, which made silver sit on top of a 0.9 attempt and read as already met;
+  // two decimals keep every tier distinct without turning the numbers into noise.
+  function scoreText(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '0';
+    return String(Math.round(n * 100) / 100);
+  }
+
+  const api = { levels, byId, getLevel, medalFor, nextMedalTarget, MEDAL_NAMES, MEDAL_KEYS, scoreText };
   if (typeof module === 'object') module.exports = api;
   else root.forcePuzzles = api;
 })(globalThis);

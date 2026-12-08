@@ -342,7 +342,7 @@ function showStackAction(kind) {
         : '';
     }
     const scoreUnits = currentPuzzle.goal.type === 'height' ? ' discs' : '';
-    const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)}`
+    const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${puzzleCatalog.scoreText(scoreVal)}`
       : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
       : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'pull' : 'pulls'}`
       : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
@@ -433,6 +433,19 @@ function renderLevelsTree() {
       legend.className = 'levels-legend';
       legend.textContent = 'WR = world record, from everyone who cleared that level.';
       levelsProgress.after(legend);
+    }
+    // The ladder has an end. Say it once the last rung is cleared, instead of leaving
+    // a full board and no next move.
+    const total = menuLevels().length;
+    const done = clearedCount();
+    const existing = levelsProgress.parentElement.querySelector('.levels-complete');
+    if (done >= total && !existing) {
+      const doneLine = document.createElement('p');
+      doneLine.className = 'levels-complete';
+      doneLine.textContent = 'Every rung cleared. The records are the game now.';
+      levelsProgress.after(doneLine);
+    } else if (done < total && existing) {
+      existing.remove();
     }
   }
   const makeNode = id => {
@@ -841,10 +854,15 @@ function placeStackDisc(point, alreadyLifted = false) {
       if (spot) { free = true; px = spot.x; py = spot.y; }
     }
   }
-  if (experiment.threaded) experiment[free ? 'placeFree' : 'placeOnStack'](px, py, item.radius, item.density);
-  else {
+  // The worker resolves the grace itself, against its own positions: handing it a
+  // spot computed from a one-frame-old snapshot produced releases that lit the ghost
+  // green and then placed nothing.
+  if (experiment.threaded) {
+    if (free) experiment.placeFree(point.x, point.y, item.radius, item.density, reach, GRACE_MODE);
+    else experiment.placeOnStack(point.x, point.y, item.radius, item.density);
+  } else {
     const disk = free
-      ? experiment.placeFree(px, py, item.radius, item.density)
+      ? experiment.placeFree(point.x, point.y, item.radius, item.density, reach, GRACE_MODE)
       : experiment.placeOnStack(point.x, point.y, item.radius, item.density);
     finishStackPlacement(Boolean(disk));
     if (disk) { quietTicks = 0; framesLeft = 420; }

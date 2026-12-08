@@ -263,7 +263,7 @@ function formatSpanHuman(level, val) {
 function buildShareArtifact(level, tier, score, moves) {
   const emojis = ['', '🥉', '🥈', '🥇'];
   const pipBar = [1, 2, 3].map(t => (tier >= t ? emojis[t] : '▫️')).join('');
-  const scoreStr = level.goal.type === 'height' ? `+${Number(score).toFixed(1)} stones`
+  const scoreStr = level.goal.type === 'height' ? `+${puzzleCatalog?.scoreText(score) ?? Number(score).toFixed(2)} stones`
     : level.goal.type === 'excavate' ? `${Math.round(score)} removed (0 drops)`
     : level.goal.type === 'unclog' ? `unclogged in ${Math.round(score)} ${Math.round(score) === 1 ? 'pull' : 'pulls'}`
     : level.goal.type === 'span' ? formatSpanHuman(level, score)
@@ -311,7 +311,7 @@ function loadGlobalRecords() {
     .catch(() => { recordsUnavailable = true; updateWrLine(); });
 }
 function formatGlobalScore(lv, val) {
-  if (lv.goal.type === 'height') return `+${Number(val).toFixed(1)}`;
+  if (lv.goal.type === 'height') return `+${puzzleCatalog.scoreText(val)}`;
   if (lv.goal.type === 'excavate') return `${Math.round(val)}`;
   if (lv.goal.type === 'unclog') {
     const n = Math.round(val);
@@ -430,14 +430,9 @@ function updateWrLine() {
   const sessionBest = typeof puzzleSession !== 'undefined' && puzzleSession ? (puzzleSession.bestScore ?? 0) : 0;
   const own = Math.max(sessionBest, Number(puzzleRecords[currentPuzzle.id]) || 0);
   if (!gr || gr.clears < 5 || gr.worldBest === undefined) {
-    // Before five clears there is no honest community target, but the player's own
-    // best is still a target worth seeing — especially after a rules reset empties
-    // the board. Only say nothing when there is nothing at all to say.
-    if (own > 0) {
-      wrLine.textContent = `Your best ${formatGlobalScore(currentPuzzle, own)}`;
-      wrLine.hidden = false;
-      return;
-    }
+    // No community record to state. The player's own best is not said here: the
+    // board draws it as a dashed line at that height, and a sentence repeating a
+    // number that is already on screen is the thing to remove, not to add.
     wrLine.hidden = true;
     return;
   }

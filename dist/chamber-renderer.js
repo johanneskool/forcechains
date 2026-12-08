@@ -1287,7 +1287,7 @@ function paintBoard(now, holdProgress) {
           ctx.fillStyle = 'rgba(232, 238, 232, 0.72)';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'bottom';
-          ctx.fillText(`WR +${gr.worldBest.toFixed(1)}`, chamber.left + .16, wrY - .05);
+          ctx.fillText(`WR +${forcePuzzles.scoreText(gr.worldBest)}`, chamber.left + .16, wrY - .05);
           ctx.textBaseline = 'middle';
         }
         if (gr.histogram?.counts?.length) {
@@ -1375,15 +1375,15 @@ function paintBoard(now, holdProgress) {
           ctx.textAlign = 'left';
           if (nearGoal && bestY > goalY + .02) {
             ctx.textBaseline = 'top';
-            ctx.fillText(`+${bestDelta.toFixed(1)}`, chamber.left + .16, bestY + .08);
+            ctx.fillText(`+${forcePuzzles.scoreText(bestDelta)}`, chamber.left + .16, bestY + .08);
           } else {
             ctx.textBaseline = 'bottom';
-            ctx.fillText(`+${bestDelta.toFixed(1)}`, chamber.left + .16, bestY - .06);
+            ctx.fillText(`+${forcePuzzles.scoreText(bestDelta)}`, chamber.left + .16, bestY - .06);
           }
         } else {
           ctx.textAlign = 'right';
           ctx.textBaseline = 'bottom';
-          ctx.fillText(`+${bestDelta.toFixed(1)}`, right - .14, bestY - .06);
+          ctx.fillText(`+${forcePuzzles.scoreText(bestDelta)}`, right - .14, bestY - .06);
         }
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -1446,7 +1446,7 @@ function paintBoard(now, holdProgress) {
           ? right - histBand.maxBarW - .14
           : right - .14;
         ctx.fillText(
-          nextM ? `${nextM.name.toUpperCase()} +${targetVal.toFixed(1)}` : `★ GOLD +${targetVal.toFixed(1)}`,
+          nextM ? `${nextM.name.toUpperCase()} +${forcePuzzles.scoreText(targetVal)}` : `★ GOLD +${forcePuzzles.scoreText(targetVal)}`,
           goalLabelX, goalY - .06
         );
       }
@@ -1537,10 +1537,10 @@ function paintBoard(now, holdProgress) {
           const goalY = stackRound.start - targetVal * stackRound.diameter;
           if (Math.abs(newTop - goalY) < .58) {
             ctx.textAlign = 'left';
-            ctx.fillText(`+${delta.toFixed(1)}`, chamber.left + .92, newTop - .08);
+            ctx.fillText(`+${forcePuzzles.scoreText(delta)}`, chamber.left + .92, newTop - .08);
           } else {
             ctx.textAlign = 'right';
-            ctx.fillText(`+${delta.toFixed(1)}`, right - .14, newTop - .08);
+            ctx.fillText(`+${forcePuzzles.scoreText(delta)}`, right - .14, newTop - .08);
           }
         }
         // Saddle stability cue: count supporting contacts at (clampedX, landingY)

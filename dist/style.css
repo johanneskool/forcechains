@@ -1064,3 +1064,8 @@ body.doc-page { min-height: 100dvh; background: #101412; color: var(--fg); }
 .face-stack { display: none; }
 .stack-game .face-stack { display: block; }
 .stack-game .face-tray { display: none; }
+.levels-complete {
+  margin: .3rem 0 0;
+  font: 600 .78rem/1.35 var(--sans);
+  color: #f2ce80;
+}
