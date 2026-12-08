@@ -81,3 +81,69 @@ test('a freely placed disc falls, stays in the chamber and does not end up insid
     assert.ok(overlap < .2 * r, `free placement must not leave the disc buried in another (overlap ${overlap.toFixed(3)})`);
   }
 });
+
+// The seat-on-the-heap assist is positional, and its predicate used to be the
+// pile's bounding box: on a wall-to-wall level that is the whole chamber, so
+// every drop seated and free placement never happened. These pin the intent.
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function loadOverPile() {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'dist', 'puzzle-ui.js'), 'utf8');
+  const ctx = vm.createContext({
+    console, Math, Set, Map, JSON, Number, String, Boolean, Array, Object, URL,
+    Float32Array, Float64Array, Int32Array, Uint8Array, performance, setTimeout, clearTimeout,
+    innerWidth: 390, innerHeight: 844, devicePixelRatio: 1
+  });
+  vm.runInContext(src, ctx);
+  return ctx.overPileAt;
+}
+
+const disc = (x, y, radius) => ({ radius, hidden: false, pinned: false, body: { getPosition: () => ({ x, y }) } });
+
+test('a drop just above a disc seats on it', () => {
+  const overPileAt = loadOverPile();
+  const disks = [disc(5, 5, .7)];
+  assert.equal(overPileAt(disks, 5, 5 - .7 - .2, .7), true, 'release a fifth of a radius above the surface');
+});
+
+test('a drop well above the pile does not seat — that is a free drop', () => {
+  const overPileAt = loadOverPile();
+  const disks = [disc(5, 5, .7)];
+  assert.equal(overPileAt(disks, 5, 5 - .7 - 3, .7), false, 'three radii up is deliberate free placement');
+});
+
+test('a drop over a gap with nothing under it does not seat', () => {
+  const overPileAt = loadOverPile();
+  const disks = [disc(2, 5, .7), disc(9, 5, .7)];
+  assert.equal(overPileAt(disks, 5.5, 3.0, .7), false, 'no disc under the hand at all');
+});
+
+test('a wall-to-wall pile does not turn the whole chamber into "over the pile"', () => {
+  const overPileAt = loadOverPile();
+  const disks = [];
+  for (let x = 0.8; x <= 10.8; x += 1.4) disks.push(disc(x, 5, .7));
+  assert.equal(overPileAt(disks, 5.2, 5 - .7 - .1, .7), true, 'on the surface still seats');
+  assert.equal(overPileAt(disks, 5.2, 1.5, .7), false, 'high above a wide pile is free');
+});
+
+test('a disc released high falls and gains speed before it lands', () => {
+  const exp = build();
+  const r = level.layout.radius;
+  const ch = globalThis.forceModel.chamber;
+  const x = ch.left + 4;
+  const y = level.layout.top + r + .3;        // near the top of the chamber
+  const disk = exp.placeFree(x, y, r, 1);
+  assert.ok(disk, 'the chamber has room at the top');
+  const speed = () => {
+    const v = disk.body.getLinearVelocity();
+    return Math.hypot(v.x, v.y);
+  };
+  exp.step(0, false);
+  const early = speed();
+  for (let t = 0; t < 24; t++) exp.step(0, false);
+  const later = speed();
+  assert.ok(later > early, `falling should accelerate: ${early.toFixed(2)} -> ${later.toFixed(2)}`);
+  assert.ok(later > 0.5, `a drop from the ceiling should arrive with real speed, got ${later.toFixed(2)}`);
+});

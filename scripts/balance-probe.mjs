@@ -73,9 +73,11 @@ function overPile(exp, x, y, r) {
   if (!Number.isFinite(minX)) return false;
   return x > minX - r * .2 && x < maxX + r * .2 && y < topY + r * .6;
 }
-const place = (exp, x, y, r) => (overPile(exp, x, y, r) || !exp.canPlaceFree(x, y, r))
-  ? exp.placeOnStack(x, y, r, 1)
-  : exp.placeFree(x, y, r, 1);
+// The shipped default: release where the hand is, so the disc falls and gains
+// momentum. The seat assist (?seat=1) is the thing being compared against.
+const place = (exp, x, y, r) => exp.canPlaceFree(x, y, r)
+  ? exp.placeFree(x, y, r, 1)
+  : exp.placeOnStack(x, y, r, 1);
 
 function probe(level) {
   const exp = build(level);

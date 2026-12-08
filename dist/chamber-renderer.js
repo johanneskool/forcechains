@@ -1473,7 +1473,7 @@ function paintBoard(now, holdProgress) {
       // Free placement: the ghost follows the hand wherever a disc fits, and only
       // snaps onto the stack when the hand is over something it cannot occupy.
       const freeSpot = inZone && typeof experiment.canPlaceFree === 'function'
-        && (typeof FORCE_FREE !== 'undefined' && FORCE_FREE || !overPile(clampedX, stackHoverPoint.y, r))
+        && (typeof SEAT_ASSIST === 'undefined' || !SEAT_ASSIST || !overPile(clampedX, stackHoverPoint.y, r))
         && experiment.canPlaceFree(clampedX, stackHoverPoint.y, r);
       const previewY = inZone
         ? (freeSpot ? Math.min(chamber.floor - r, Math.max(trayTop + r, stackHoverPoint.y))
