@@ -776,6 +776,14 @@ function updateStackRound() {
 // gesture players already learned — while a drop anywhere else lands where the
 // hand is. Free placement everywhere made tower building worse: a disc released
 // above the apex rolled off instead of seating.
+// ?free=1 drops the seat-on-the-heap assist entirely, so a disc released above the
+// pile falls where it was let go. Measured worse for tower building (vault 0.00 vs
+// 0.86 with the assist), kept as a switch rather than the default so the difference
+// can be felt on a phone instead of argued about.
+const FORCE_FREE = (() => {
+  try { return new URLSearchParams(location.search).get('free') === '1'; } catch { return false; }
+})();
+
 function overPile(x, y, r) {
   const discs = (typeof experiment !== 'undefined' && experiment?.disks) || [];
   let minX = Infinity, maxX = -Infinity, topY = Infinity;
@@ -804,7 +812,7 @@ function placeStackDisc(point, alreadyLifted = false) {
   // the snapped stack surface when it would not fit there. "Always on top" made
   // every drop look like the game had already decided where it goes.
   const free = typeof experiment.canPlaceFree === 'function'
-    && !overPile(point.x, point.y, item.radius)
+    && (FORCE_FREE || !overPile(point.x, point.y, item.radius))
     && experiment.canPlaceFree(point.x, point.y, item.radius);
   if (experiment.threaded) experiment[free ? 'placeFree' : 'placeOnStack'](point.x, point.y, item.radius, item.density);
   else {
@@ -932,7 +940,7 @@ function createRigidPuzzleSession(level, host = {}) {
         round: localRound ? { ...localRound } : null
       });
     }
-    const free = typeof e.canPlaceFree === 'function' && !overPile(pt.x, pt.y, item.radius)
+    const free = typeof e.canPlaceFree === 'function' && (FORCE_FREE || !overPile(pt.x, pt.y, item.radius))
       && e.canPlaceFree(pt.x, pt.y, item.radius);
     const disk = free
       ? e.placeFree?.(pt.x, pt.y, item.radius, item.density)
