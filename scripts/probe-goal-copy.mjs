@@ -13,11 +13,12 @@
  *   - the 390px screenshot, run through tesseract when it is installed, contains
  *     neither word either (the check the item asks for is about pixels, not the DOM).
  *
- * Usage: node scripts/probe-goal-copy.mjs [baseUrl] [--level=roman]
+ * Usage: node scripts/probe-goal-copy.mjs [baseUrl] [--level=roman] [--width=360]
  *   default is a local 127.0.0.1 server on an OS-assigned port serving dist/ with the
  *   production CSP from dist/_headers; pass https://play.jkool.dev to test live.
- *   --level=roman runs the masonry half (U7): L14's prompt, its failure line, and a
- *   real continuum collapse on L15.
+ *   --level=roman runs the masonry half (U7/U8): L14's prompt, the tier ladder in
+ *   the Levels popover for all four masonry levels, and a real continuum collapse
+ *   on L15. --width= sets the viewport (390 default, 360 is the small-phone case).
  * Exit 0 = the copy holds, 1 = a regression, 2 = the collapse never happened.
  */
 import fs from 'node:fs';
@@ -33,7 +34,8 @@ const OUT = path.resolve(ROOT, '../artifacts');
 const ARGV = process.argv.slice(2);
 const ARG_LEVEL = (ARGV.find(a => a.startsWith('--level=')) || '--level=vault').slice('--level='.length);
 const ARG_BASE = ARGV.find(a => !a.startsWith('--')) || '';
-const VIEWPORT = { w: 390, h: 844 };
+const ARG_WIDTH = Number((ARGV.find(a => a.startsWith('--width=')) || '').slice('--width='.length)) || 390;
+const VIEWPORT = { w: ARG_WIDTH, h: ARG_WIDTH <= 360 ? 640 : 844 };
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -154,7 +156,7 @@ async function romanScenario({ cdp, BASE, note }) {
     await cdp.send('Page.navigate', { url: `${BASE}/?stack=1&level=${id}` }, sid);
     for (let i = 0; i < 80; i++) {
       await sleep(150);
-      const ready = await evalJs(`Boolean(typeof puzzleSession !== 'undefined' && puzzleSession?.engine === 'continuum' && typeof scale === 'number' && scale > 0 && typeof stackRound !== 'undefined' && stackRound)`);
+      const ready = await evalJs(`Boolean(typeof puzzleSession !== 'undefined' && puzzleSession && typeof scale === 'number' && scale > 0 && typeof stackRound !== 'undefined' && stackRound)`);
       if (ready) return true;
     }
     return false;
@@ -209,22 +211,44 @@ async function romanScenario({ cdp, BASE, note }) {
     fs.writeFileSync(path.join(OUT, 'goal-copy-roman-play-full-390.png'), Buffer.from(full.data, 'base64'));
   }
 
-  // 2. The popover tag for L14 names the goal and must not smuggle the ladder
-  //    back in next to the play line (U1's rule: the ladder lives in this
-  //    popover; for the masonry levels the tag is prose, not the triple — that
-  //    gap is filed in BACKLOG, not fixed here).
-  await evalJs(`document.getElementById('levels-button')?.click()`);
-  await sleep(400);
-  let menu = await evalJs(READ);
-  if (!menu.menuOpen) await evalJs(`document.getElementById('levels-menu')?.showPopover?.()`);
-  await sleep(300);
-  menu = await evalJs(READ);
-  console.log(`L14 popover: ${JSON.stringify(menu.activeGoal)}`);
-  note(/supports/i.test(menu.activeGoal) && /crown/i.test(menu.activeGoal),
-    'the Levels popover tag for L14 names its goal (remove the supports, load the crown)');
-  note(!REWARD.test(menu.activeGoal), `the popover tag for L14 carries no tier names: ${JSON.stringify(menu.activeGoal)}`);
-  await evalJs(`document.getElementById('levels-menu')?.hidePopover?.()`);
-  await sleep(250);
+  // 2. The Levels popover is where the full ladder lives (U1 moved it there; U8
+  //    found that app.js answered the four masonry ids with prose instead, so
+  //    L12-L16 showed no silver/gold target anywhere). Every masonry level must
+  //    now read the three targets in its own unit, and the screen in play must
+  //    still show none of them.
+  const LADDERS = {
+    lintel: 'Bronze 3 \u00b7 Silver 3.6 \u00b7 Gold 4.6 span',
+    roman: 'Bronze 4 \u00b7 Silver 5 \u00b7 Gold 6 \u2014 4 supports out, then a load per tier',
+    wedge: 'Bronze 2 \u00b7 Silver 2.8 \u00b7 Gold 3.5 span',
+    cushion: 'Bronze +0.6 \u00b7 Silver +1.3 \u00b7 Gold +2 discs'
+  };
+  for (const id of Object.keys(LADDERS)) {
+    if (!await openLevel(id)) throw new Error(`${id} never reached a live session`);
+    const inPlay = await evalJs(READ);
+    note(!REWARD.test(inPlay.visible), `${id} in play shows no Silver/Gold anywhere on screen: ${JSON.stringify(inPlay.visible.slice(0, 160))}`);
+    await evalJs(`document.getElementById('levels-button')?.click()`);
+    await sleep(400);
+    let open = await evalJs(POP);
+    if (!open) {
+      await evalJs(`document.getElementById('levels-menu')?.showPopover?.()`);
+      await sleep(300);
+      open = await evalJs(POP);
+    }
+    console.log(`${id} popover ladder: ${JSON.stringify(open?.text)} (${open ? `${open.w}x${open.h} px, ${open.lines} line(s), row ${open.rowH} px` : 'no active node'})`);
+    note(Boolean(open), `${id}: the Levels popover has an active row to measure`);
+    if (open) {
+      note(open.text === LADDERS[id], `${id}: the popover carries the ladder in its own unit (${JSON.stringify(open.text)})`);
+      note(/Bronze/.test(open.text) && /Silver/.test(open.text) && /Gold/.test(open.text), `${id}: all three tier names are on screen`);
+      note(!open.clipped, `${id}: the ladder tag is not clipped horizontally`);
+      note(open.lines <= 3, `${id}: the ladder fits in ${open.lines} line(s), not a paragraph`);
+      note(open.rowH <= 96, `${id}: the row stays ${open.rowH} px tall (min-height is 44)`);
+      note(open.menuScrolls === false, `${id}: the popover itself does not scroll sideways`);
+      note(open.pageScroll === false, `${id}: the page does not scroll sideways with the popover open`);
+      await evalJs(`document.getElementById('levels-menu')?.hidePopover?.()`);
+      await sleep(200);
+    }
+  }
+  if (!await openLevel('roman')) throw new Error('L14 reload failed');
 
   // 3. Can a real buckle be driven? Tap out the four centering blocks, then drop
   //    both heavy loads onto the crown from the top of the board.
@@ -351,6 +375,28 @@ const READ = `(() => {
 })()`;
 
 const REWARD = /silver|gold/i;
+
+// One popover row, measured: what it says and whether it fits its box.
+const POP = `(() => {
+  const active = document.querySelector('.level-node.active .node-goal');
+  const row = document.querySelector('.level-node.active');
+  const menu = document.getElementById('levels-menu');
+  if (!active || !row) return null;
+  const r = active.getBoundingClientRect();
+  const rr = row.getBoundingClientRect();
+  const cs = getComputedStyle(active);
+  const line = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.25) || 12;
+  return {
+    text: (active.textContent || '').replace(/\\s+/g, ' ').trim(),
+    w: Math.round(r.width * 10) / 10,
+    h: Math.round(r.height * 10) / 10,
+    lines: Math.max(1, Math.round(r.height / line)),
+    clipped: r.right > rr.right + 1 || active.scrollWidth > active.clientWidth + 1,
+    rowH: Math.round(rr.height * 10) / 10,
+    menuScrolls: menu ? menu.scrollWidth > menu.clientWidth + 1 : null,
+    pageScroll: document.documentElement.scrollWidth > innerWidth + 1
+  };
+})()`;
 
 function ocr(png) {
   const has = spawnSync('tesseract', ['--version'], { encoding: 'utf8' });

@@ -140,6 +140,62 @@ test('L14 names the mechanism, and its failure line carries no tier names', () =
   assert.doesNotMatch(el.textContent, /\b(bronze|silver|gold)\b/i);
 });
 
+test('the Levels popover carries the full ladder for every level, masonry included', () => {
+  // U8: U1 moved the triple into the popover, but app.js answered the four
+  // masonry ids with prose, so L12-L16 showed no silver/gold target anywhere.
+  const { ctx } = load();
+  const sawUnit = new Set();
+  for (const level of catalog.levels) {
+    const tag = ctx.puzzleGoalTag(level);
+    const g = level.goal;
+    if (g.type === 'rescue') {
+      // Its bronze is the amber disc, named in words rather than as "Bronze".
+      assert.match(tag, /Free the amber disc/i, `${level.id}: no bronze target in ${JSON.stringify(tag)}`);
+    } else {
+      assert.match(tag, /Bronze/i, `${level.id}: no bronze target in ${JSON.stringify(tag)}`);
+    }
+    assert.match(tag, /Silver/i, `${level.id}: no silver target in ${JSON.stringify(tag)}`);
+    assert.match(tag, /Gold/i, `${level.id}: no gold target in ${JSON.stringify(tag)}`);
+    for (const tier of ['bronze', 'silver', 'gold']) {
+      // The rescue level's bronze is a sentinel (99) — its bronze target is "free
+      // the amber disc", which the tag says in words.
+      if (level.goal.type === 'rescue' && tier === 'bronze') continue;
+      assert.ok(tag.includes(String(g[tier])), `${level.id}: ${tier} target ${g[tier]} missing from ${JSON.stringify(tag)}`);
+    }
+    sawUnit.add(tag.slice(tag.lastIndexOf(' ') + 1));
+  }
+  // The masonry levels are the regression: span in metres, height in discs.
+  assert.equal(ctx.puzzleGoalTag(catalog.byId.lintel), 'Bronze 3 \u00b7 Silver 3.6 \u00b7 Gold 4.6 span');
+  assert.equal(ctx.puzzleGoalTag(catalog.byId.wedge), 'Bronze 2 \u00b7 Silver 2.8 \u00b7 Gold 3.5 span');
+  assert.equal(ctx.puzzleGoalTag(catalog.byId.cushion), 'Bronze +0.6 \u00b7 Silver +1.3 \u00b7 Gold +2 discs');
+  // The Roman Arch's score is removed blocks *plus* seated crown loads and only
+  // four blocks exist, so "5 removed" / "6 removed" would name supports that are
+  // not on the board.
+  const roman = ctx.puzzleGoalTag(catalog.byId.roman);
+  assert.equal(roman, 'Bronze 4 \u00b7 Silver 5 \u00b7 Gold 6 \u2014 4 supports out, then a load per tier');
+  assert.doesNotMatch(roman, /\bremoved\b/, `L14 may not claim a fifth support: ${JSON.stringify(roman)}`);
+  assert.ok(sawUnit.size > 1, 'the ladder is not one hard-coded sentence for every level');
+  // One formatter only: the app must not carry its own copy of the ladder.
+  const app = fs.readFileSync(path.join(DIST, 'app.js'), 'utf8');
+  assert.doesNotMatch(app, /function\s+puzzleGoalTag\s*\(/, 'app.js carries a second ladder formatter');
+});
+
+test('the ladder never comes back onto the play line', () => {
+  // U8's "without putting a tier back on the play line": the popover above is the
+  // only place all three names may appear, so each masonry level in play still
+  // names exactly one tier.
+  const tier = /\b(bronze|silver|gold)\b/gi;
+  for (const id of ['lintel', 'roman', 'wedge', 'cushion']) {
+    const level = catalog.byId[id];
+    const round = { diameter: 1, start: 0, best: 0, removed: 0, collapsed: false, continuumScore: 0 };
+    const { ctx, el } = load({ level, round });
+    ctx.renderLevelGoal();
+    const names = el.textContent.match(tier) || [];
+    assert.ok(names.length <= 1, `${id}: play line names ${names.length} tiers: ${JSON.stringify(el.textContent)}`);
+    assert.match(el.textContent, /Bronze/i, `${id}: play line lost its next tier`);
+  }
+});
+
 test('no shipped prompt speaks a tier name', () => {
   // U1 moved the ladder into goalSentence() and the Levels popover; the prompts
   // are now the only copy that could put "Silver · Gold" next to a failure. The

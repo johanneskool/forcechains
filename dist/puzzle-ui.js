@@ -61,6 +61,38 @@ function tierTargetText(level, tier) {
   }
 }
 
+// The Levels popover is the one place a player can read all three targets before
+// banking any: the same three numbers and one unit word the rigid levels already
+// carry, so the masonry ones cannot drift into a second formatter (app.js used to
+// answer lintel/roman/wedge/cushion with prose instead of a ladder — U8).
+const LADDER_TAILS = {
+  // archScore (continuum-puzzles.js) counts removed centering blocks *plus*
+  // seated crown loads, and only the bronze tier's blocks exist, so silver and
+  // gold are that many blocks out plus one crown load each. A bare "removed"
+  // tail would name a fifth support that is not on the board.
+  roman: g => `\u2014 ${g.bronze} supports out, then a load per tier`
+};
+const LADDER_UNITS = { height: 'discs', span: 'span', unclog: 'pulls', excavate: 'removed' };
+
+function goalLadderText(level) {
+  const g = level?.goal;
+  if (!g) return '';
+  const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
+  if (g.type === 'rescue') {
+    return `Free the amber disc \u00b7 Silver \u2264${g.silver} \u00b7 Gold \u2264${g.gold} pulls`;
+  }
+  const triple = g.type === 'height'
+    ? `Bronze +${n(g.bronze)} \u00b7 Silver +${n(g.silver)} \u00b7 Gold +${n(g.gold)}`
+    : `Bronze ${n(g.bronze)} \u00b7 Silver ${n(g.silver)} \u00b7 Gold ${n(g.gold)}`;
+  const tail = LADDER_TAILS[level.id];
+  const unit = tail ? tail(g) : (LADDER_UNITS[g.type] || 'removed');
+  return `${triple} ${unit}`;
+}
+
+function puzzleGoalTag(level) {
+  return level ? goalLadderText(level) : '';
+}
+
 // The full triple belongs in the Levels popover (puzzleGoalTag); the line above
 // the board names only the tier the player can still reach, so a failure is never
 // shown next to a gold target.
