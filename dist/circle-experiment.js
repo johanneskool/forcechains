@@ -428,7 +428,11 @@
       // came from — the bottom-left corner of the Vault was permanently red.
       canPlaceFree(x, y, r) {
         if (!stackGame || !(r > 0) || r > radius + .01) return false;
-        const slop = Math.max(1e-4, radius * .002);
+        // A settled disc sits a sliver inside the floor and its neighbours (the solver's
+        // slop plus gravity), so the predicate has to allow that sliver or a removed disc
+        // can never be put back. 2% of a radius is a millimetre-scale overlap the solver
+        // resolves in one frame.
+        const slop = Math.max(2e-3, radius * .02);
         if (x - r < chamber.left - slop || x + r > bulkRight + slop) return false;
         if (y - r < trayTop - slop || y + r > chamber.floor + slop) return false;
         for (const d of disks) {

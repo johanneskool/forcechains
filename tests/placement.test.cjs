@@ -182,6 +182,8 @@ test('open space is never snapped: a free release stays exactly where it was let
 
 test('a disc can be put back exactly where it was resting', () => {
   const exp = build();
+  // settle first: a disc that is still moving is not resting against anything
+  for (let t = 0; t < 400; t++) exp.step(0, t === 399);
   const resting = exp.disks.filter(d => !d.hidden && !d.pinned);
   let checked = 0;
   for (const disk of resting.slice(0, 6)) {

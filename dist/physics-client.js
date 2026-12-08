@@ -183,7 +183,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
     canPlaceFree(x, y, radius) {
       if (!(radius > 0)) return false;
       const left = options.left, right = options.bulkRight, top = options.trayTop, floor = options.floor;
-      const slop = Math.max(1e-4, (options.radius || radius) * .002);
+      const slop = Math.max(2e-3, (options.radius || radius) * .02);
       if (Number.isFinite(left) && x - radius < left - slop) return false;
       if (Number.isFinite(right) && x + radius > right + slop) return false;
       if (Number.isFinite(top) && y - radius < top - slop) return false;
