@@ -8,12 +8,20 @@
   // Experiment rig options. Off by default and free when off: sandbox toys, not the game.
   //   wrapX:      the chamber has no side walls; a disc leaving one side arrives at the other
   //   gravityCenter: {x, y} point mass instead of uniform downward gravity
-  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, contactRadius = radius, realisticDisks = false, deferCompliance = false, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip = 0, discFriction = polycarbonateFriction }) {
+  function createCircleSolver({ capacity = 1200, left, right, top, floor, radius, gravity = 9, timeStep = 1 / 120, topPusher = false, fixedSide = false, contactRadius = radius, realisticDisks = false, deferCompliance = false, wrapX = false, gravityCenter = null, gravityStrength = 0, selfGravity = 0, selfDamping, floorGrip = 0, discFriction = polycarbonateFriction }) {
     const chamberWidth = right - left;
     let wrap = Boolean(wrapX);
     let gravX = gravityCenter ? gravityCenter.x : 0;
     let gravY = gravityCenter ? gravityCenter.y : 0;
     let gravK = gravityCenter ? gravityStrength : 0;
+    // Mutual attraction: the discs pull on each other through a coarse mass grid, so the
+    // cluster decides where the centre is instead of inheriting a privileged point.
+    let selfG = selfGravity || 0;
+    let selfDamp = selfDamping === undefined ? 6 : selfDamping;
+    const selfCols = 8, selfRows = 8;
+    const selfMass = new Float64Array(selfCols * selfRows);
+    const selfX = new Float64Array(selfCols * selfRows);
+    const selfY = new Float64Array(selfCols * selfRows);
     const gravSoftSq = (radius * .35) * (radius * .35);
     const dt = timeStep;
     let compliantContacts = realisticDisks && !deferCompliance;
@@ -887,8 +895,8 @@
 
     function step() {
       if (resting) {
-        // A sleeping chamber never steps again, so a point mass could not restart it.
-        if (gravK === 0) return;
+        // A sleeping chamber never steps again, so a field could not restart it.
+        if (gravK === 0 && selfG === 0) return;
         wakeAll();
       }
       tick++;
@@ -916,13 +924,47 @@
         plate = plateRest;
         plateVelocity = 0;
       }
+      let selfCellW = 0, selfCellH = 0, selfC0 = left, selfR0 = top;
+      if (selfG !== 0) {
+        selfCellW = chamberWidth / selfCols;
+        selfCellH = (floor - top) / selfRows;
+        selfMass.fill(0); selfX.fill(0); selfY.fill(0);
+        for (let i = 0; i < length; i++) {
+          if (!present[i]) continue;
+          let k = Math.floor((x[i] - left) / selfCellW);
+          if (k < 0) k = 0; else if (k >= selfCols) k = selfCols - 1;
+          let r = Math.floor((y[i] - top) / selfCellH);
+          if (r < 0) r = 0; else if (r >= selfRows) r = selfRows - 1;
+          const c = r * selfCols + k;
+          const m = Math.PI * radii[i] * radii[i] * (invMass[i] > 0 ? 1 / invMass[i] : 0);
+          selfMass[c] += m;
+          selfX[c] += x[i] * m;
+          selfY[c] += y[i] * m;
+        }
+        for (let c = 0; c < selfMass.length; c++) {
+          if (selfMass[c] > 0) { selfX[c] /= selfMass[c]; selfY[c] /= selfMass[c]; }
+        }
+      }
       for (let i = 0; i < length; i++) {
         // A point mass has to reach sleeping bodies too: a settled pile never wakes on
         // its own, so switching the field on did nothing until something was disturbed.
-        if (gravK !== 0 && present[i] && invMass[i] !== 0) awake[i] = 1;
+        if ((gravK !== 0 || selfG !== 0) && present[i] && invMass[i] !== 0) awake[i] = 1;
         if (!present[i] || !awake[i] || invMass[i] === 0) continue;
         vx[i] *= air;
-        if (gravK !== 0) {
+        if (selfG !== 0) {
+          let ax = 0, ay = 0;
+          for (let c = 0; c < selfMass.length; c++) {
+            const m = selfMass[c];
+            if (m === 0) continue;
+            const ddx = selfX[c] - x[i], ddy = selfY[c] - y[i];
+            const d2 = ddx * ddx + ddy * ddy + selfCellW * selfCellW * .25;
+            const a = Math.min(selfG * m / d2, 26) / Math.sqrt(d2);
+            ax += ddx * a; ay += ddy * a;
+          }
+          vx[i] += ax * dt; vy[i] += ay * dt;
+          const medium = 1 / (1 + selfDamp * dt);
+          vx[i] *= medium; vy[i] *= medium;
+        } else if (gravK !== 0) {
           // Point mass with softening: a = k * r_hat / (r^2 + soft^2)
           let dx = gravX - x[i];
           const dy = gravY - y[i];
@@ -1183,6 +1225,11 @@
 
     return {
       add, remove, step, x, y, vx, vy, spin, angle, present, awake, hasContact, cellY, radius,
+      setSelfGravity(strength = 0) {
+        selfG = strength;
+        resting = false;
+        wakeAll();
+      },
       setGravity({ center = null, strength = 0 } = {}) {
         gravX = center ? center.x : 0;
         gravY = center ? center.y : 0;

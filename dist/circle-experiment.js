@@ -51,7 +51,7 @@
     return result;
   }
 
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip, radiusScale = 1, scatter = false, uniformGravity }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true, wrapX = false, gravityCenter = null, gravityStrength = 0, selfGravity = 0, selfDamping, floorGrip, radiusScale = 1, scatter = false, uniformGravity, cloudSpin = 0 }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const rawPuzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
     const puzzle = rawPuzzle && rawPuzzle.engine !== 'continuum' ? rawPuzzle : null;
@@ -79,6 +79,8 @@
       timeStep: timeStep || root.forceModel.timeStep || 1 / 120,
       // Experiment rig options (sandbox only): a toroidal chamber and a point mass.
       wrapX: Boolean(wrapX),
+      selfGravity: selfGravity || 0,
+      selfDamping: selfDamping,
       gravityCenter: gravityCenter || null,
       gravityStrength: gravityStrength || 0,
       // The chamber floor is rubber, not glass: discs used to skate for seconds on a
@@ -175,8 +177,21 @@
       const down = Math.ceil(target / across);
       const dx = across > 1 ? spanX / (across - 1) : 0;
       const dy = down > 1 ? spanY / (down - 1) : 0;
+      const midX = (chamber.left + bulkRight) / 2, midY = (trayTop + chamber.floor) / 2;
+      // Nothing makes the middle special: the cloud starts off-centre by a random amount,
+      // so the mass decides where the cluster forms.
+      const shiftX = (Math.random() - .5) * spanX * .34;
+      const shiftY = (Math.random() - .5) * spanY * .30;
       for (let n = 0; n < target; n++) {
-        add(chamber.left + radius + (n % across) * dx, trayTop + radius + Math.floor(n / across) * dy);
+        const px = chamber.left + radius + (n % across) * dx + shiftX;
+        const py = trayTop + radius + Math.floor(n / across) * dy + shiftY;
+        const disk = add(px, py);
+        if (disk && cloudSpin) {
+          // A little rotation: a cloud with angular momentum spirals in instead of
+          // collapsing straight to a point, which is what makes it look alive.
+          solver.vx[disk.index] = -(py - midY) * cloudSpin;
+          solver.vy[disk.index] = (px - midX) * cloudSpin;
+        }
       }
       solver.takeAudioEvents();
     } else if (waterfall) {
@@ -407,6 +422,7 @@
       // What the solver actually believes about the rig, for the worker echo and tests.
       get rig() { return solver.rig; },
       setGravity(center, strength) { solver.setGravity({ center, strength }); },
+      setSelfGravity(strength) { solver.setSelfGravity(strength); },
       realisticDisks, stackGate, stackGate2, get puzzleTargetId() { return puzzleTargetId; }, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
       contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contactCount; } },
       setTrayBounds(top) { trayTop = top; solver.setTop(top); return false; },

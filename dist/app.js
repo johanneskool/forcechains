@@ -1187,10 +1187,15 @@ function reset(demo = false) {
     // The field is switched on after the scene settles, so the discs start spread out and
     // you watch them fall in rather than inheriting a pile that already balanced it.
     scatter: Boolean(rigPlanet),
+    cloudSpin: rigPlanet ? .12 : 0,
     uniformGravity: rigPlanet ? 0 : undefined
   };
   const rigCenter = { x: (chamber.left + trayRight) / 2, y: chamber.floor / 2 };
-  if (rigPlanet) setTimeout(() => experiment?.setGravity?.(rigCenter, rigPlanet), 1500);
+  if (rigPlanet) {
+    // Mutual attraction instead of one privileged point: the discs pull on each other
+    // through a coarse mass grid, so the cluster forms wherever the mass happens to be.
+    setTimeout(() => experiment?.setSelfGravity?.(rigPlanet * 15), 1500);
+  }
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
     maxLoads: 16, threaded: true, plateLoad: 0, floorClosed: false,

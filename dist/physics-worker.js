@@ -165,6 +165,13 @@ function wake() {
 }
 
 self.onmessage = ({ data }) => {
+  if (data.type === 'selfgravity') {
+    simulation?.setSelfGravity?.(data.strength || 0);
+    running = true;
+    wake();
+    snapshot();
+    return;
+  }
   if (data.type === 'gravity') {
     simulation?.setGravity?.(data.center, data.strength);
     running = true;
