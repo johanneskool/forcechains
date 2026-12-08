@@ -945,6 +945,36 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
 }
 .telemetry-banner .telemetry-ok { background: #2c372f; border-color: #677a6a; color: #f2f5f0; }
 
+/* U6: a tab open across a push keeps running the files it loaded. This pill is the
+   only way it learns a new build landed; it sits in the one corner no control uses
+   (bottom-left: dock is bottom-right, plaques and the telemetry banner are centred). */
+.build-pill {
+  position: fixed;
+  left: max(.7rem, env(safe-area-inset-left));
+  bottom: max(.55rem, env(safe-area-inset-bottom));
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: .3rem .72rem;
+  border: 1px solid #c59b52aa;
+  border-radius: 999px;
+  background: #1a1710f2;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px #00000077;
+  color: #ffe2a8;
+  font: 600 .78rem/1.2 var(--sans);
+  letter-spacing: .01em;
+  cursor: pointer;
+}
+.build-pill[hidden] { display: none; }
+.build-pill:hover { border-color: #e0b866; color: #fff4d4; }
+.build-pill:focus-visible { outline: 2px solid #e0b866; outline-offset: 2px; }
+@media (max-width: 560px) {
+  .build-pill { min-height: 40px; padding: .3rem .66rem; font-size: .76rem; }
+}
+
 /* Standalone legal/privacy document page */
 body.doc-page { min-height: 100dvh; background: #101412; color: var(--fg); }
 .doc-shell { max-width: 46rem; margin: 0 auto; padding: 2rem 1.2rem 4rem; height: auto; }

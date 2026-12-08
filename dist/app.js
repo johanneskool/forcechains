@@ -2126,3 +2126,36 @@ document.addEventListener('visibilitychange', () => {
   audio?.setPaused(document.hidden);
   experiment.setPaused?.(document.hidden);
 });
+
+// U6: a tab open across a push keeps running the files it loaded, so a fixed bug
+// still looks broken. Every deploy stamps dist/build.txt with the same short SHA
+// the page shows; poll that (same origin, no credentials, bounded body) and offer
+// a non-modal reload. The poll never touches game state — it only unhides a button.
+function watchForNewBuild() {
+  const pill = document.querySelector('#build-pill');
+  const shipped = /^[0-9a-f]{7}$/i.test(buildId) ? buildId : '';
+  if (!pill || !shipped) return; // local dev: nothing was ever stamped
+  // `?buildpoll=<ms>` is a probe hook, clamped so a tab cannot be talked into a hot loop.
+  const asked = Number.parseInt(query.get('buildpoll') || '', 10);
+  const periodMs = Number.isFinite(asked) ? Math.min(600000, Math.max(1000, asked)) : 180000;
+  let live = shipped;
+  let timer = 0;
+  const check = async () => {
+    if (document.visibilityState === 'hidden' || !pill.hidden) return;
+    try {
+      const res = await fetch('/build.txt', { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!res.ok) return;
+      const next = (await res.text()).slice(0, 32).trim().toLowerCase();
+      if (!/^[0-9a-f]{7}$/.test(next) || next === live) return;
+      live = next;
+      pill.hidden = false;
+      clearInterval(timer);
+    } catch { /* offline or blocked: try again on the next tick */ }
+  };
+  pill.addEventListener('click', () => location.reload());
+  timer = setInterval(check, periodMs);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && pill.hidden) check();
+  });
+}
+watchForNewBuild();
