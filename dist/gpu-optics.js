@@ -54,7 +54,11 @@ function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
           vec2 boundary = loads[i].xy;
           float edge = length(boundary);
           if (edge > 0. && edge < (matId == 7 ? 1.02 : .999)) {
-            float flatten = matId == 7 ? .2 : 0.;
+            // Depth follows the contact force, so a cushion that is only brushed
+            // stays round and one carrying the pile flattens: a uniform bite on
+            // every contact read as damage rather than elasticity.
+            float contactForce = length(loads[i].zw);
+            float flatten = matId == 7 ? clamp(.02 + .0065 * contactForce, .03, .22) : 0.;
             coverage = min(coverage, clamp((edge - flatten - dot(point, boundary) / edge) * pixelRadius + .5, 0., 1.));
           }
         }
@@ -94,6 +98,7 @@ ${color}
       .replaceAll(' * pixelRadius', ' * discInfo.x')
       .replaceAll('i >= count', 'i >= int(discInfo.y)')
       .replace('vec2 boundary = loads[i].xy;', 'vec2 boundary = texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0).xy;')
+      .replace('float contactForce = length(loads[i].zw);', 'float contactForce = length(texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0).zw);')
       .replace('vec4 load = loads[i];', 'vec4 load = texelFetch(loadTexture, ivec2((slot & 15) * 16 + i, slot >> 4), 0);')
       .replace('float a2 = clamp(.0025 + .0005 * length(load.zw), .0025, .055);', 'float a2 = clamp(.0025 + (matId == 7 ? .0016 : .0005) * length(load.zw), .0025, matId == 7 ? .12 : .055);')
       .replace('texture2D(', 'texture(')
@@ -243,7 +248,9 @@ ${atlasSample}
         float radius = length(point);
         float stressCoverage = clamp((.98 - radius) * discInfo.x + .5, 0., 1.);
         if (scene) {
-          float bevel = clamp((radius - .905) / .095, 0., 1.);
+          // A flattened contact is a pressed glass edge, not a bite: give the cut
+          // band the same rim shading the round edge gets, so it reads as contact.
+          float bevel = max(clamp((radius - .905) / .095, 0., 1.), clamp((1. - coverage) * 3., 0., .85));
           // Single hardware-bilinear tap into cached optical-bench FBO (zero per-pixel procedural grid ALU).
           vec2 pxShift = point * ((.075 + .36 * bevel * bevel) * discInfo.x);
           vec3 through = texture(backdropTexture, (gl_FragCoord.xy + vec2(-pxShift.x, pxShift.y)) / sceneSize).rgb;
@@ -592,6 +599,16 @@ ${atlasSample}
       deformLocations.set(activeProgram, deformLoc);
     }
     if (deformLoc) gl.uniform1i(deformLoc, Number(Boolean(experiment.realisticDisks)));
+    // Test hook: a uniform that lands on the wrong program (or nowhere, because the
+    // location came back null) looks exactly like a shader that ignores the flag.
+    // Exposes what was actually bound so the e2e can assert it rather than eyeball pixels.
+    if (typeof window !== 'undefined' && window.__deformProbe) {
+      window.__deformProbe({
+        path: atlasMode ? 'atlas' : atlas?.direct ? 'direct' : 'program',
+        found: Boolean(deformLoc),
+        value: deformLoc ? Number(Boolean(experiment.realisticDisks)) : null
+      });
+    }
     if (atlasMode || atlas?.direct) {
       const solid = scene?.solidSurface;
       const solidUniform = atlasMode ? atlas.solidDisplay : atlas.solidDirect;
