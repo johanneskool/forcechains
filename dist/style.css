@@ -1036,6 +1036,7 @@ body.doc-page { min-height: 100dvh; background: #101412; color: var(--fg); }
 .sheet-action.is-armed { border-color: #a2563c; color: #ffd9a0; }
 .controls-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .levels-parked {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: .6rem;

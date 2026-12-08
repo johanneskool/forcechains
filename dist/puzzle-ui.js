@@ -514,6 +514,9 @@ function renderLevelsTree() {
 }
 
 function selectPuzzle(id) {
+  // If the leaderboard was down when the page loaded, one level change is a
+  // fair moment to look again (the retry itself is rate-limited in app.js).
+  if (typeof retryRecordsIfStale === 'function') retryRecordsIfStale();
   if (!puzzleCatalog) return;
   if (currentPuzzle && stackRound) {
     telemetry?.track('level_switch', {

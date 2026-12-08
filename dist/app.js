@@ -207,6 +207,8 @@ let stackPinnedFlash = null, stackMedalSweep = null;
 let puzzleMedals = {};
 let puzzleRecords = {};
 let globalRecords = {};
+let recordsUnavailable = false;
+let recordsTriedAt = 0;
 let showWrGhost = false;
 let friendGhost = null;
 const stackRackSlots = [];
@@ -293,23 +295,21 @@ function pickRackSlot(point) {
 }
 function loadGlobalRecords() {
   if (!stackGame || (!isPuzzlesHost && query.get('records') !== '1')) return;
+  recordsTriedAt = Date.now();
   fetch('/api/records', { cache: 'default' })
     .then(r => r.ok ? r.json() : null)
     .then(data => {
-      if (!data?.levels) {
-        if (wrLine && stackGame) { wrLine.textContent = 'Records unavailable'; wrLine.hidden = false; }
-        return;
+      // A leaderboard that is down must say so for the rest of the session, not
+      // flash once and then vanish on the next placement.
+      recordsUnavailable = !data?.levels || Boolean(data.degraded);
+      if (data?.levels) {
+        globalRecords = data.levels;
+        renderLevelsTree();
       }
-      if (data.degraded && wrLine && stackGame) {
-        wrLine.textContent = 'Records unavailable';
-        wrLine.hidden = false;
-      }
-      globalRecords = data.levels;
-      renderLevelsTree();
-      if (!data.degraded) updateWrLine();
+      updateWrLine();
       requestFrame();
     })
-    .catch(() => { /* Optional community benchmarks. */ });
+    .catch(() => { recordsUnavailable = true; updateWrLine(); });
 }
 function formatGlobalScore(lv, val) {
   if (lv.goal.type === 'height') return `+${Number(val).toFixed(1)}`;
@@ -408,9 +408,18 @@ introCloseBtn?.addEventListener('click', () => {
 syncIntro();
 
 const wrLine = document.querySelector('#wr-line');
+function retryRecordsIfStale() {
+  if (recordsUnavailable && Date.now() - recordsTriedAt > 60000) loadGlobalRecords();
+}
+
 function updateWrLine() {
   if (!wrLine) return;
   if (!stackGame || !currentPuzzle) { wrLine.hidden = true; return; }
+  if (recordsUnavailable) {
+    wrLine.textContent = 'Records unavailable';
+    wrLine.hidden = false;
+    return;
+  }
   const gr = globalRecords[currentPuzzle.id];
   const sessionBest = typeof puzzleSession !== 'undefined' && puzzleSession ? (puzzleSession.bestScore ?? 0) : 0;
   const own = Math.max(sessionBest, Number(puzzleRecords[currentPuzzle.id]) || 0);
@@ -2033,11 +2042,14 @@ if (quickModeButton) {
       // Leaving mid-attempt costs the run; ask once, like Restart does.
       leaveArmedUntil = now + 3500;
       quickModeButton.classList.add('is-armed');
-      quickModeButton.textContent = 'Leave attempt?';
+      // Only the label changes: textContent here would delete the button's icon.
+      if (quickLabel) quickLabel.textContent = 'Leave attempt?';
+      else quickModeButton.textContent = 'Leave attempt?';
       setTimeout(() => {
         if (performance.now() >= leaveArmedUntil) {
           quickModeButton.classList.remove('is-armed');
-          quickModeButton.textContent = 'Sandbox';
+          if (quickLabel) quickLabel.textContent = 'Sandbox';
+          else quickModeButton.textContent = 'Sandbox';
         }
       }, 3600);
       return;
