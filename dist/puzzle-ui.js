@@ -103,6 +103,74 @@ function levelInteraction(level, compact = false) {
   return pull ? 'Tap a disc to pull it out; the pile must not collapse.' : 'Drag a disc out of the rack and place it on the pile.';
 }
 
+// Which levels have already shown their interaction line. The dock verb differs
+// per level type (drag vs pull), so it is worth one line on a level's first
+// visit and noise after that: the owner's L1 read "Drag dark unloaded discs onto
+// the top. Bronze +0.6 discs. Drag discs from the rack." — one instruction twice.
+// Storage is untrusted: the array is capped at 64 ids, every id is re-checked
+// before it can be used, and a bad or oversized blob is treated as "nothing seen".
+const LEVEL_VISITS_KEY = 'force-chains-levels-visited';
+const LEVEL_VISITS_MAX = 64;
+
+function readLevelVisits() {
+  let raw;
+  try { raw = localStorage.getItem(LEVEL_VISITS_KEY); } catch { return []; }
+  if (typeof raw !== 'string' || raw.length > 2048) return [];
+  let data;
+  try { data = JSON.parse(raw); } catch { return []; }
+  const list = Array.isArray(data) ? data : (Array.isArray(data?.levels) ? data.levels : null);
+  if (!list) return [];
+  const seen = list.filter(id => typeof id === 'string' && /^[a-z0-9-]{1,24}$/.test(id)).slice(-LEVEL_VISITS_MAX);
+  // Rewrite the bounded form when the stored blob was anything else, so junk
+  // does not survive a visit that never re-records the level.
+  if (JSON.stringify(seen) !== raw) {
+    try { localStorage.setItem(LEVEL_VISITS_KEY, JSON.stringify(seen)); } catch { /* storage is optional */ }
+  }
+  return seen;
+}
+
+function noteLevelVisited(level) {
+  const id = level?.id;
+  if (typeof id !== 'string' || !/^[a-z0-9-]{1,24}$/.test(id)) return;
+  const seen = readLevelVisits();
+  const next = seen.includes(id) ? seen : seen.concat(id).slice(-LEVEL_VISITS_MAX);
+  try { localStorage.setItem(LEVEL_VISITS_KEY, JSON.stringify(next)); } catch { /* storage is optional */ }
+}
+
+function interactionHintDue(level) {
+  return Boolean(level?.id) && !readLevelVisits().includes(level.id);
+}
+
+// Copy stop list for the "does the prompt add anything" check: function words
+// and the verbs every level already carries in its goal or interaction line.
+const COPY_STOP = new Set(('a an the to of on onto into it its and or for from with in at is are be been ' +
+  'you your this that these those then than while as by so if no not up down over under out off all any ' +
+  'some one more most less until when after before only just still again also there their them').split(' '));
+
+function copyWords(text) {
+  const words = String(text || '').toLowerCase().replace(/[^a-z0-9+\u2264\s-]/g, ' ').split(/\s+/);
+  const out = [];
+  for (const word of words) {
+    if (!word) continue;
+    const w = word.replace(/-+$/, '');
+    if (w.length < 3 || COPY_STOP.has(w)) continue;
+    out.push(w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+  }
+  return out;
+}
+
+// A prompt earns its line only when it carries a word the goal sentence and the
+// interaction line do not. Compared against both the compact and the full form
+// of the level's own copy, since either can be the one on screen. Deliberately
+// lexical and conservative: an unmatched word keeps the prompt, so the rule can
+// only drop a literal restatement.
+function promptAddsSomething(level, compact = false) {
+  if (!level?.prompt) return false;
+  const own = [goalSentence(level, compact), goalSentence(level, !compact), levelInteraction(level, true), levelInteraction(level, false)];
+  const rest = new Set(copyWords(own.join(' ')));
+  return copyWords(level.prompt).some(word => !rest.has(word));
+}
+
 // A collapse states two numbers: what broke (how far the attempt went past the
 // limit) and how far it still was from the next tier. Naming the target alone
 // ("bronze needs +0.6") told the player only what the goal line already said.
@@ -141,18 +209,25 @@ function renderLevelGoal() {
   const compact = innerWidth <= 480;
   const failed = Boolean(stackRound?.collapsed);
   const parts = [];
-  if (currentPuzzle.prompt) parts.push(currentPuzzle.prompt);
+  // Prompt only when it carries information the goal and the verb do not.
+  if (currentPuzzle.prompt && promptAddsSomething(currentPuzzle, compact)) parts.push(currentPuzzle.prompt);
+  let due = false;
   // On a collapse the plaque below the board owns both numbers (what broke and
   // how far the next tier was), so this line keeps only the prompt instead of
   // repeating the gap one row above it.
   if (!failed) {
     const goal = goalSentence(currentPuzzle, compact);
     if (goal) parts.push(goal);
-    parts.push(levelInteraction(currentPuzzle, compact));
+    // The dock verb is worth saying once per level, not on every retry.
+    due = interactionHintDue(currentPuzzle);
+    if (due) parts.push(levelInteraction(currentPuzzle, compact));
   }
   const text = parts.join(' ').replace(/\s+/g, ' ').trim();
   if (el.textContent !== text) el.textContent = text;
   el.hidden = false;
+  // Record the visit only once the line is actually on screen, so a level that
+  // never rendered its hint does not lose it.
+  if (due) noteLevelVisited(currentPuzzle);
 }
 
 function showStackAction(kind) {

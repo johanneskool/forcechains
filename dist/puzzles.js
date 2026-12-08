@@ -26,7 +26,11 @@
       parents: [],
       next: 'hollow',
       goal: { type: 'height', bronze: .6, silver: .95, gold: 1.4 },
-      prompt: 'Drag dark unloaded discs onto the top.',
+      // A prompt earns its line only by saying something the goal sentence and
+      // the interaction line do not (U4: "Drag dark unloaded discs onto the top"
+      // beside "Drag discs from the rack" was one instruction twice). This one
+      // names the vault's actual hazard: the middle of the floor is open.
+      prompt: 'The middle of the floor is open \u2014 the heap bridges it.',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
