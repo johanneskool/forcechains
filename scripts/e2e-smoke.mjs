@@ -1236,6 +1236,61 @@ const SCENARIOS = [
     },
     check: (p, r) => Boolean(r && r.found === true && r.read === 0)
   },
+  // A disc released high must fall from where the hand let go. The seat-on-the-heap
+  // assist, and the bounding-box predicate that made it fire everywhere, both show up
+  // here as a disc appearing on the surface instead of in the air.
+  {
+    name: 'Free drop from height lands in the air, not on the heap',
+    path: '/?stack=1&level=vault',
+    waitMs: 900,
+    minBrightPct: 0.5,
+    interact: async ({ cdp, sessionId, evalJs }) => {
+      const worldToClient = (fromW, toW) => evalJs(`((fx, fy, tx, ty) => {
+        const br = document.getElementById('board').getBoundingClientRect();
+        return {
+          fx: br.left + (offsetX + fx * scaleX) / ratio, fy: br.top + (offsetY + fy * scale) / ratio,
+          tx: br.left + (offsetX + tx * scaleX) / ratio, ty: br.top + (offsetY + ty * scale) / ratio
+        };
+      })(${fromW.x}, ${fromW.y}, ${toW.x}, ${toW.y})`);
+      const drag = async (fromW, toW) => {
+        const pts = await worldToClient(fromW, toW);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pts.fx, y: pts.fy, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 50));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pts.tx, y: pts.ty, button: 'left' }, sessionId);
+        await new Promise(r => setTimeout(r, 50));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pts.tx, y: pts.ty, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 120));
+      };
+      // take a disc out of the pile so the hand is not empty
+      const victim = await evalJs(`(() => {
+        const d = experiment.disks.find(x => !x.hidden && !x.pinned);
+        const p = d.body.getPosition();
+        return { x: p.x, y: p.y };
+      })()`);
+      await drag({ x: victim.x, y: victim.y }, { x: victim.x, y: victim.y - 3 });
+      const hand = await evalJs('stackHand.length');
+      const slot = await evalJs('stackRackSlots[0] ? { x: stackRackSlots[0].cx, y: stackRackSlots[0].cy } : null');
+      if (!slot) return { hand, error: 'no rack slot' };
+      const target = await evalJs(`(() => {
+        const r = currentPuzzle.layout.radius;
+        let top = Infinity;
+        for (const d of experiment.disks) { if (!d.hidden && !d.pinned) top = Math.min(top, d.body.getPosition().y - d.radius); }
+        return { x: 5.9, y: top - 3 * r, r, top };
+      })()`);
+      const before = await evalJs('experiment.disks.filter(d => !d.hidden).length');
+      await drag(slot, { x: target.x, y: target.y });
+      const after = await evalJs(`(() => {
+        const ds = experiment.disks.filter(d => !d.hidden);
+        let high = Infinity, highY = null;
+        for (const d of ds) { const p = d.body.getPosition(); if (p.y < high) { high = p.y; highY = p.y; } }
+        return { count: ds.length, highestY: highY };
+      })()`);
+      return { hand, before, after, target };
+    },
+    check: (p, r) => Boolean(r && r.hand > 0 && r.after
+      && r.after.count > r.before
+      && Math.abs(r.after.highestY - r.target.y) < 0.9)
+  },
   { name: 'L16 Elastomer Cushion', path: '/?stack=1&level=cushion', waitMs: 650, minBrightPct: 0.5 },
   {
     name: 'PhotoelasticUI (?material=1)',
