@@ -51,7 +51,7 @@
     return result;
   }
 
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip, radiusScale = 1 }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip, radiusScale = 1, scatter = false, uniformGravity }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const rawPuzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
     const puzzle = rawPuzzle && rawPuzzle.engine !== 'continuum' ? rawPuzzle : null;
@@ -87,7 +87,9 @@
       // 0.36/0.52/0.61 s having travelled 0.09/0.30/0.65.
       // Only the stacking chamber gets the rubber floor: the tray scenes depend on discs
       // sliding into arches and lose their structures when the floor bites.
-      floorGrip: floorGrip === undefined ? (stackGame ? .35 : 0) : floorGrip
+      floorGrip: floorGrip === undefined ? (stackGame ? .35 : 0) : floorGrip,
+      // A scene waiting for its point mass must not fall in the meantime.
+      gravity: uniformGravity === undefined ? 9 : uniformGravity
     });
     const disks = [], byId = new Array(capacity);
     const slotOf = new Int32Array(capacity).fill(-1);
@@ -163,6 +165,20 @@
         top = Math.min(top, disk.y - disk.radius);
       }
       solver.setPlateTarget(-top - .08);
+    } else if (scatter) {
+      // A scene that should show a collapse: start with the discs spread evenly over the
+      // whole chamber instead of packed in the bottom, so the field has somewhere to pull.
+      solver.setPressure(0);
+      const spanX = bulkRight - chamber.left - 2 * radius;
+      const spanY = chamber.floor - trayTop - 2 * radius;
+      const across = Math.max(2, Math.round(Math.sqrt(target * spanX / Math.max(.1, spanY))));
+      const down = Math.ceil(target / across);
+      const dx = across > 1 ? spanX / (across - 1) : 0;
+      const dy = down > 1 ? spanY / (down - 1) : 0;
+      for (let n = 0; n < target; n++) {
+        add(chamber.left + radius + (n % across) * dx, trayTop + radius + Math.floor(n / across) * dy);
+      }
+      solver.takeAudioEvents();
     } else if (waterfall) {
       solver.setPressure(0);
       setDrain(.74);

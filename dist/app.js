@@ -1183,7 +1183,11 @@ function reset(demo = false) {
     gravityStrength: 0,
     // Room to watch: the point-gravity scene uses smaller discs so the ball can be read
     // as individual bodies instead of a wall-to-wall packing.
-    radiusScale: rigPlanet ? .62 : 1
+    radiusScale: rigPlanet ? .62 : 1,
+    // The field is switched on after the scene settles, so the discs start spread out and
+    // you watch them fall in rather than inheriting a pile that already balanced it.
+    scatter: Boolean(rigPlanet),
+    uniformGravity: rigPlanet ? 0 : undefined
   };
   const rigCenter = { x: (chamber.left + trayRight) / 2, y: chamber.floor / 2 };
   if (rigPlanet) setTimeout(() => experiment?.setGravity?.(rigCenter, rigPlanet), 1500);
@@ -2164,7 +2168,7 @@ if (planetButton) {
   planetButton.addEventListener('click', () => {
     const url = new URL(location.href);
     if (rigPlanet) url.searchParams.delete('planet');
-    else url.searchParams.set('planet', '120');
+    else url.searchParams.set('planet', '400');
     location.assign(url);
   });
 }

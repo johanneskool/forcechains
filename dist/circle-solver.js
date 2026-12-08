@@ -900,7 +900,7 @@
           // Several hundred discs falling into one point never settle without some drag:
           // they keep crashing together and the rattle never stops. A viscous medium
           // lets the ball settle into a body instead of a permanent collision cascade.
-          const medium = 1 / (1 + 40 * dt);
+          const medium = 1 / (1 + 6 * dt);
           vx[i] *= medium;
           vy[i] *= medium;
         } else {
