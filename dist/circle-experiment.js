@@ -423,6 +423,23 @@
         if (disk) refreshLoads();
         return disk;
       },
+      canPlaceFree(x, y, r) {
+        if (!stackGame || !(r > 0) || r > radius + .01) return false;
+        if (x - r < chamber.left + .02 || x + r > bulkRight - .02) return false;
+        if (y - r < trayTop || y + r > chamber.floor) return false;
+        for (const d of disks) {
+          if (d.hidden) continue;
+          const dx = solver.x[d.index] - x, dy = solver.y[d.index] - y;
+          if (dx * dx + dy * dy < (r + d.radius + .01) ** 2) return false;
+        }
+        return true;
+      },
+      placeFree(x, y, r, density = 1) {
+        if (!this.canPlaceFree(x, y, r)) return null;
+        const disk = add(x, y, r, density, false);
+        if (disk) refreshLoads();
+        return disk;
+      },
       pushStackUndo() {
         if (!stackGame) return false;
         stackUndoSnapshots.push({

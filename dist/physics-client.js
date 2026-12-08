@@ -131,6 +131,17 @@ function createThreadedCircleExperiment(options, updated, failed) {
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
     placeOnStack(x, y, radius, density = 1) { send('placeOnStack', { x, y, radius, density }); },
+    placeFree(x, y, radius, density = 1) { send('placeFree', { x, y, radius, density }); },
+    canPlaceFree(x, y, radius) {
+      const disks = this.disks || [];
+      for (const d of disks) {
+        if (d.hidden) continue;
+        const p = d.body.getPosition();
+        const dx = p.x - x, dy = p.y - y;
+        if (dx * dx + dy * dy < (radius + d.radius + .01) ** 2) return false;
+      }
+      return true;
+    },
     pushStackUndo() { send('pushStackUndo'); },
     popStackUndo() { send('popStackUndo'); },
     undoStack() { send('undoStack'); },

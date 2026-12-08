@@ -224,6 +224,12 @@ self.onmessage = ({ data }) => {
       if (!accepted) return;
       break;
     }
+    case 'placeFree': {
+      const accepted = Boolean(simulation.placeFree(data.x, data.y, data.radius, data.density));
+      postMessage({ generation, placementAccepted: accepted });
+      if (!accepted) return;
+      break;
+    }
     case 'pushStackUndo':
       simulation.pushStackUndo?.();
       return;

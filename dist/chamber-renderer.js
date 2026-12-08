@@ -1470,9 +1470,14 @@ function paintBoard(now, holdProgress) {
       const clampedX = Math.max(chamber.left + r + .01, Math.min(right - r - .01, stackHoverPoint.x));
       const inZone = stackHoverPoint.x >= chamber.left - r && stackHoverPoint.x <= right + r &&
         stackHoverPoint.y >= trayTop - r * .45 && stackHoverPoint.y <= chamber.floor;
-      const previewY = inZone ? forceModel.stackPlacementY(
-        experiment.disks, clampedX, stackHoverPoint.y, r, right, trayTop
-      ) : null;
+      // Free placement: the ghost follows the hand wherever a disc fits, and only
+      // snaps onto the stack when the hand is over something it cannot occupy.
+      const freeSpot = inZone && typeof experiment.canPlaceFree === 'function'
+        && experiment.canPlaceFree(clampedX, stackHoverPoint.y, r);
+      const previewY = inZone
+        ? (freeSpot ? Math.min(chamber.floor - r, Math.max(trayTop + r, stackHoverPoint.y))
+          : forceModel.stackPlacementY(experiment.disks, clampedX, stackHoverPoint.y, r, right, trayTop))
+        : null;
       ctx.save();
       if (previewY !== null) {
         // Find where the stone will land below (clampedX, previewY) for the drop guide & saddle stability cue.

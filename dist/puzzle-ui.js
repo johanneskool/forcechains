@@ -782,9 +782,16 @@ function placeStackDisc(point, alreadyLifted = false) {
   syncUndoButton();
   stackLastPlaced = { x: point.x, y: point.y, radius: item.radius, heavy: item.heavy, time: performance.now() };
   stackPendingPlace = ['p', Math.round(point.x * 100) / 100, Math.round(point.y * 100) / 100, Math.round(item.radius * 100) / 100, item.heavy ? 1 : 0];
-  if (experiment.threaded) experiment.placeOnStack(point.x, point.y, item.radius, item.density);
+  // Free placement first: drop the disc where the hand is, and only fall back to
+  // the snapped stack surface when it would not fit there. "Always on top" made
+  // every drop look like the game had already decided where it goes.
+  const free = typeof experiment.canPlaceFree === 'function'
+    && experiment.canPlaceFree(point.x, point.y, item.radius);
+  if (experiment.threaded) experiment[free ? 'placeFree' : 'placeOnStack'](point.x, point.y, item.radius, item.density);
   else {
-    const disk = experiment.placeOnStack(point.x, point.y, item.radius, item.density);
+    const disk = free
+      ? experiment.placeFree(point.x, point.y, item.radius, item.density)
+      : experiment.placeOnStack(point.x, point.y, item.radius, item.density);
     finishStackPlacement(Boolean(disk));
     if (disk) { quietTicks = 0; framesLeft = 420; }
   }
@@ -906,7 +913,10 @@ function createRigidPuzzleSession(level, host = {}) {
         round: localRound ? { ...localRound } : null
       });
     }
-    const disk = e.placeOnStack?.(pt.x, pt.y, item.radius, item.density);
+    const free = typeof e.canPlaceFree === 'function' && e.canPlaceFree(pt.x, pt.y, item.radius);
+    const disk = free
+      ? e.placeFree?.(pt.x, pt.y, item.radius, item.density)
+      : e.placeOnStack?.(pt.x, pt.y, item.radius, item.density);
     if (disk) {
       localHand.shift();
       if (localRound) localRound.placed++;
