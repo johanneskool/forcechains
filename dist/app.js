@@ -49,6 +49,7 @@ const telemetry = typeof forceTelemetry !== 'undefined'
 const puzzleAttemptCount = new Map();
 let stackRoundStartedAt = 0;
 let undoCount = 0; // aggregated into collapse/medal/record meta; no per-undo rows
+let restartArmedUntil = 0; // two-step confirm for the destructive Restart
 let stackTtfmMs = 0; // time to first move, reported with the level's first collapse/medal row
 const waterfall = !stackGame && query.get('waterfall') === '1';
 let pusherAxis = !stackGame && query.get('pusher') === 'top' ? 'y' : 'x';
@@ -414,8 +415,8 @@ function updateWrLine() {
   // A first attempt has no best to compare against; lead with the target instead
   // of printing "Best +0.0".
   wrLine.textContent = own > 0
-    ? `Best ${formatGlobalScore(currentPuzzle, own)} \u00b7 WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`
-    : `Target: WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
+    ? `Best ${formatGlobalScore(currentPuzzle, own)} \u00b7 record ${formatGlobalScore(currentPuzzle, gr.worldBest)}`
+    : `World record ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
   wrLine.hidden = false;
 }
 
@@ -479,35 +480,41 @@ function levelMedal(id) {
   return Math.max(0, Math.min(3, Number(puzzleMedals[id]) || 0));
 }
 
+// The menu, the progress line and the medal total all speak about the levels on
+// offer; the parked mechanisms keep their records but do not inflate "how far".
+function menuLevels() {
+  if (!puzzleCatalog) return [];
+  const ids = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : puzzleCatalog.levels.map(l => l.id);
+  return ids.map(id => puzzleCatalog.getLevel(id)).filter(Boolean);
+}
+
 function clearedCount() {
   if (!puzzleCatalog) return Object.values(puzzleMedals).filter(m => m >= 1).length;
-  return puzzleCatalog.levels.filter(l => levelMedal(l.id) >= 1).length;
+  return menuLevels().filter(l => levelMedal(l.id) >= 1).length;
 }
 
 function medalSummaryText() {
   if (!puzzleCatalog) return '';
   let g = 0, s = 0, b = 0;
-  for (const lv of puzzleCatalog.levels) {
+  for (const lv of menuLevels()) {
     const m = levelMedal(lv.id);
     if (m === 3) g++; else if (m === 2) s++; else if (m === 1) b++;
   }
   const total = g + s + b;
-  const parts = [`${total} of ${puzzleCatalog.levels.length} cleared`];
+  const parts = [`${total} of ${menuLevels().length} cleared`];
   if (g) parts.push(`${g} Gold`);
   if (s) parts.push(`${s} Silver`);
   if (b) parts.push(`${b} Bronze`);
   return parts.join(' · ');
 }
 
-// Curriculum, not a taxonomy. The core mechanic is holding a pile over an open
-// floor and building it higher, so the hold act comes first and the inverse
-// skills (taking a structure apart) come after the player has learned what
-// holds. Each act is a designed chain; the acts are what changed.
+// One game: build the pile higher than the last attempt without collapsing it.
+// The pull-apart levels (excavate, unclog, rescue) and the span levels are still
+// in puzzles.js and still load from a direct ?level= link, but they are pulled
+// from the menu until the core loop is the only thing the page asks for.
 const TREE_BRANCHES = [
-  { title: 'Hold', ids: ['overhang', 'bridges', 'boulders'] },
-  { title: 'Span & stone', ids: ['lintel', 'wedge', 'roman', 'cushion'] },
-  { title: 'Take it apart', ids: ['hollow', 'squeeze', 'blindspot', 'silo', 'rescue'] },
-  { title: 'Ceiling', ids: ['ballast', 'tripod'] }
+  { title: 'Build', ids: ['overhang', 'bridges', 'boulders'] },
+  { title: 'Higher', ids: ['ballast', 'tripod', 'cushion'] }
 ];
 const TREE_ORDER = ['vault', ...TREE_BRANCHES.flatMap(b => b.ids), 'cathedral'];
 function puzzleDisplayNum(level) {
@@ -635,6 +642,17 @@ function canPlaceInPuzzle() {
   if (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'unclog') return false;
   if (currentPuzzle.goal.type === 'rescue' && stackRound?.targetRescued) return false;
   return true;
+}
+
+// The board's accessible name described a pull game on every level, including the
+// height levels where the verb is the opposite. It now follows the level.
+function boardAriaForLevel(level) {
+  if (!stackGame) return 'Disc tray. Tap discs to select them, or drag the press to load the pile.';
+  const type = level?.goal?.type;
+  if (type === 'excavate' || type === 'unclog' || type === 'rescue') {
+    return 'Build the pile, then tap a disc to pull it out. Arrow keys choose a disc, Enter pulls it.';
+  }
+  return 'Build the pile higher without collapsing. Drag a disc from the rack onto the pile; arrow keys choose a disc and Enter takes it.';
 }
 
 function updateBoardCursor(overDisk = null, activeG = null) {
@@ -1071,10 +1089,14 @@ function resetStackRound() {
   stackHand.length = 0;
   stackUndoHistory.length = 0;
   setStackHelp(friendChallengeText());
-  const resetLabel = resetButton.querySelector('.btn-label');
-  if (resetLabel) resetLabel.textContent = stackGame ? 'Restart' : 'Reset';
-  resetButton.setAttribute('aria-label', stackGame ? 'Restart level (R)' : 'Reset');
-  resetButton.title = stackGame ? 'Restart (R)' : 'Reset';
+  // Always available: the sandbox needs it to refill a drained tray, and the
+  // puzzle face needs it between attempts. It lives in Options, not the dock.
+  resetButton.hidden = false;
+  resetButton.textContent = 'Restart';
+  resetButton.classList.remove('is-armed');
+  restartArmedUntil = 0;
+  resetButton.setAttribute('aria-label', stackGame ? 'Restart level (R)' : 'Restart the tray (R)');
+  resetButton.title = 'Restart (R)';
   showStackAction(null);
   renderLevelsTree();
   updateBoardCursor();
@@ -1165,7 +1187,6 @@ function reset(demo = false) {
   updateSelectionButton();
   floating = [];
   framesLeft = experiment.threaded ? 0 : 420;
-  resetButton.hidden = !(demo || stackGame);
   renderLevelGoal();
   updateWrLine();
   const wantLinear = Boolean(stackGame && currentPuzzle?.layout?.linearPolarizer);
@@ -1770,7 +1791,29 @@ filterAngle.addEventListener('input', ev => {
 function setPushMode(enabled) {
   pushMode = enabled;
 }
+// A destructive action does not belong next to the reversible one. Restart now
+// lives in Options and asks once when there is an attempt to lose; Retry on the
+// collapse plaque and Replay on the win bar cover the states that actually call
+// for a fresh attempt.
 resetButton.addEventListener('click', () => {
+  const moves = stackGame ? (puzzleSession?.moveCount || 0) : 0;
+  const worthAsking = moves > 0 && !puzzleSession?.collapsed;
+  const now = performance.now();
+  if (worthAsking && now > restartArmedUntil) {
+    restartArmedUntil = now + 3500;
+    resetButton.classList.add('is-armed');
+    resetButton.textContent = 'Lose this attempt?';
+    setTimeout(() => {
+      if (performance.now() >= restartArmedUntil) {
+        resetButton.classList.remove('is-armed');
+        resetButton.textContent = 'Restart';
+      }
+    }, 3600);
+    return;
+  }
+  restartArmedUntil = 0;
+  resetButton.classList.remove('is-armed');
+  resetButton.textContent = 'Restart';
   if (showingArchDemo && !stackGame) startArchDemo(pusherAxis);
   else reset();
 });
@@ -1962,9 +2005,13 @@ if (quickModeButton) {
   } else {
     const lbl = waterfall
       ? 'Back to tray'
-      : done > 0 ? `Puzzles · ${done}/${puzzleCatalog?.levels.length || 16}` : 'Puzzles';
+      : done > 0 ? `Puzzles · ${done}/${menuLevels().length}` : 'Puzzles';
     if (quickLabel) quickLabel.textContent = lbl;
     else quickModeButton.textContent = lbl;
+  }
+  if (!stackGame && quickModeButton) {
+    quickModeButton.setAttribute('aria-label', 'Open the puzzle game');
+    quickModeButton.title = 'Open the puzzle game';
   }
   quickModeButton.addEventListener('click', () => {
     if (stackGame || waterfall) backToTray();
@@ -1972,10 +2019,12 @@ if (quickModeButton) {
   });
 }
 if (stackGame && menuButton) {
+  // One label for one sheet on both faces; it holds load, scenes and about,
+  // so neither "Optics" nor "Controls" described it honestly.
   const menuLabel = menuButton.querySelector('.btn-label');
-  if (menuLabel) menuLabel.textContent = 'Optics';
-  menuButton.setAttribute('aria-label', 'Optics and simulator controls');
-  menuButton.title = 'Optics & controls';
+  if (menuLabel) menuLabel.textContent = 'Options';
+  menuButton.setAttribute('aria-label', 'Options');
+  menuButton.title = 'Options';
 }
 if (stackGame && fullscreenButton && document.fullscreenEnabled) {
   fullscreenButton.hidden = false;
@@ -2042,9 +2091,9 @@ waterfallButton.addEventListener('click', () => {
   location.assign(url);
 });
 if (stackGame) {
-  document.title = isPuzzlesHost ? 'Force Chains Puzzles — Photoelastic Arch Game' : 'Force Chains · Stack game';
+  document.title = 'Force Chains — build higher without collapsing';
   stage.setAttribute('aria-label', 'Force Chains stack game');
-  board.setAttribute('aria-label', 'Stack game. Use arrows to choose a disc, Enter to take it, or Shift and Enter to place one above it.');
+  board.setAttribute('aria-label', boardAriaForLevel(currentPuzzle));
   board.setAttribute('aria-describedby', 'stack-help');
   stackHelp.hidden = false;
   const telemetryToggle = document.querySelector('#telemetry-toggle');

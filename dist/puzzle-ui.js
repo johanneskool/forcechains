@@ -416,13 +416,15 @@ function renderLevelsTree() {
     const pips = [1, 2, 3].map(t => `<i class="lvl-pip pip-${t}${m >= t ? ' earned' : ''}" aria-hidden="true"></i>`).join('');
     levelsButton.innerHTML = `<span class="lvl-title">${puzzleDisplayNum(currentPuzzle)}. ${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><svg class="lvl-caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>`;
   }
-  const allLevels = puzzleCatalog.levels || [];
-  const totalMedals = allLevels.reduce((sum, lv) => sum + levelMedal(lv.id), 0);
-  const maxMedals = Math.max(1, allLevels.length * 3);
+  const visibleIds = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : (puzzleCatalog.levels || []).map(l => l.id);
+  const visibleLevels = visibleIds.map(id => puzzleCatalog.getLevel(id)).filter(Boolean);
+  const totalMedals = visibleLevels.reduce((sum, lv) => sum + levelMedal(lv.id), 0);
+  const maxMedals = Math.max(1, visibleLevels.length * 3);
   const medalFill = document.querySelector('#levels-medal-fill');
   if (medalFill) medalFill.style.width = `${Math.round((totalMedals / maxMedals) * 100)}%`;
   if (levelsProgress) {
     levelsProgress.textContent = `${medalSummaryText()} · ${totalMedals} of ${maxMedals} medals`;
+    levelsProgress.title = 'WR is the world record for that level, from everyone who cleared it.';
   }
   const makeNode = id => {
     const lv = puzzleCatalog.getLevel(id);
@@ -471,7 +473,10 @@ function renderLevelsTree() {
   };
   const clearedTotal = clearedCount();
   const rootCleared = clearedTotal > 0;
-  const dailyBtn = makeDailyNode(rootCleared);
+  // The Daily Arch can be an excavate or rescue day, so it is parked with the
+  // other mechanisms until the height loop is the only thing on offer.
+  const DAILY_IN_MENU = false;
+  const dailyBtn = DAILY_IN_MENU ? makeDailyNode(rootCleared) : null;
   const listGrid = document.createElement('div');
   listGrid.className = 'levels-list-grid';
   const order = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : allLevels.map(l => l.id);

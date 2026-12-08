@@ -368,7 +368,7 @@ const SCENARIOS = [
         const helpEmpty = (document.getElementById('stack-help')?.textContent?.trim() || '') === '';
         const menuLbl = document.querySelector('#menu-button .btn-label')?.textContent?.trim() || '';
         const quickLbl = document.querySelector('#quick-mode .btn-label')?.textContent?.trim() || '';
-        const btns = ['#menu-button', '#levels-button', '#quick-mode', '#undo-button', '#reset']
+        const btns = ['#menu-button', '#levels-button', '#quick-mode', '#undo-button']
           .map(sel => {
             const el = document.querySelector(sel);
             const r = el?.getBoundingClientRect();
@@ -421,9 +421,9 @@ const SCENARIOS = [
       return { ui, lvlPop, menuTest };
     },
     check: (p, r) => Boolean(p.bootStack && p.stackGame && p.photoelasticResources === 0 &&
-      r?.ui?.noDead && r.ui.helpEmpty && r.ui.menuLbl === 'Optics' && r.ui.quickLbl === 'Sandbox' &&
+      r?.ui?.noDead && r.ui.helpEmpty && r.ui.menuLbl === 'Options' && r.ui.quickLbl === 'Sandbox' &&
       !r.ui.overlap && r.ui.allMinSize && r.ui.noHOverflow &&
-      r?.lvlPop?.open && r.lvlPop.inView && r.lvlPop.nodes === 16 && r.lvlPop.daily === 1 &&
+      r?.lvlPop?.open && r.lvlPop.inView && r.lvlPop.nodes === 8 && r.lvlPop.daily === 0 &&
       r?.menuTest?.disc && /\d+ discs/.test(r.menuTest.discAria || '') && r.menuTest.press && r.menuTest.toggled && r.menuTest.gone.length === 0)
   },
   {

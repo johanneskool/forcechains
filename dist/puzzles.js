@@ -297,7 +297,7 @@
       num: 16,
       title: 'The Cathedral',
       branch: 'capstone',
-      parents: ['boulders', 'cushion', 'rescue', 'tripod'],
+      parents: ['boulders', 'cushion', 'tripod'],
       next: null,
       goal: { type: 'height', bronze: .7, silver: 1.5, gold: 2.2 },
       prompt: 'Twin arches with heavy brass ballast.',
