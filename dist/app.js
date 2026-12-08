@@ -401,6 +401,13 @@ function syncIntro() {
   // Shown once per build: a new deploy reintroduces the sentence, a dismissal sticks.
   introEl.hidden = !(query.get('intro') !== '0' && seen !== buildId);
 }
+// The introduction is in the way of the board on a phone; touching the board
+// counts as reading it, and the dismissal sticks for this build.
+board.addEventListener('pointerdown', () => {
+  if (!introEl || introEl.hidden) return;
+  introEl.hidden = true;
+  try { localStorage.setItem(INTRO_KEY, buildId); } catch { /* Storage optional. */ }
+}, { passive: true });
 introCloseBtn?.addEventListener('click', () => {
   if (introEl) introEl.hidden = true;
   try { localStorage.setItem(INTRO_KEY, buildId); } catch { /* Storage optional. */ }
