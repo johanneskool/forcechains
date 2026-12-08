@@ -848,6 +848,30 @@ function overPile(x, y, r) {
   return overPileAt(discs, x, y, r);
 }
 
+
+// Where is the finger, relative to the surface of whatever is under it? Three zones:
+//   above the band  -> drop:   the disc falls and arrives with momentum (the fun part)
+//   on the band     -> seat:   your finger is on the pile, so it goes on top
+//   inside the pile -> pocket: you are aiming into a gap, so the grace may slide it in
+function surfaceUnder(disks, x, r) {
+  let surface = Infinity;
+  for (const d of disks || []) {
+    if (d.hidden || d.pinned) continue;
+    const p = d.body.getPosition();
+    if (Math.abs(p.x - x) > d.radius + r * .7) continue;
+    surface = Math.min(surface, p.y - d.radius);
+  }
+  return surface;
+}
+
+function placementPlan(disks, x, y, r) {
+  const surface = surfaceUnder(disks, x, r);
+  if (!Number.isFinite(surface)) return { mode: 'drop', reach: r * .35 };
+  if (y < surface - r * 1.1) return { mode: 'drop', reach: r * .35 };
+  if (y <= surface + r * .7) return { mode: 'seat', reach: r * .35 };
+  return { mode: 'pocket', reach: r * .6 };
+}
+
 function placeStackDisc(point, alreadyLifted = false) {
   if (!canPlaceInPuzzle() || !stackHand.length || stackPlacing) return;
   if (stackAction && !stackAction.hidden) showStackAction(null);
@@ -864,9 +888,14 @@ function placeStackDisc(point, alreadyLifted = false) {
   // Exact spot first; if that is illegal, let the press slide to the nearest spot
   // that fits (a hole one disc wide, the space under an arch). Never more than a
   // third of a radius, and never over the heap when the seat assist is on.
-  const reach = item.radius * .35;
+  // Drop from height, seat when the finger is on the pile, and lean on the grace when
+  // the finger is inside it looking for a gap.
+  const plan = (SEAT_ASSIST && overPile(point.x, point.y, item.radius))
+    ? { mode: 'seat', reach: item.radius * .35 }
+    : placementPlan(experiment.disks, point.x, point.y, item.radius);
+  const reach = plan.reach;
   let free = false, px = point.x, py = point.y;
-  if (typeof experiment.canPlaceFree === 'function' && !(SEAT_ASSIST && overPile(point.x, point.y, item.radius))) {
+  if (typeof experiment.canPlaceFree === 'function' && plan.mode !== 'seat') {
     if (experiment.canPlaceFree(point.x, point.y, item.radius)) free = true;
     else {
       const spot = experiment.resolvePlacement?.(point.x, point.y, item.radius, reach, GRACE_MODE);
@@ -1004,9 +1033,12 @@ function createRigidPuzzleSession(level, host = {}) {
         round: localRound ? { ...localRound } : null
       });
     }
-    const reach = item.radius * .35;
+    const plan = (SEAT_ASSIST && overPile(pt.x, pt.y, item.radius))
+      ? { mode: 'seat', reach: item.radius * .35 }
+      : placementPlan(e.disks, pt.x, pt.y, item.radius);
+    const reach = plan.reach;
     let free = false, px = pt.x, py = pt.y;
-    if (typeof e.canPlaceFree === 'function' && !(SEAT_ASSIST && overPile(pt.x, pt.y, item.radius))) {
+    if (typeof e.canPlaceFree === 'function' && plan.mode !== 'seat') {
       if (e.canPlaceFree(pt.x, pt.y, item.radius)) free = true;
       else {
         const spot = e.resolvePlacement?.(pt.x, pt.y, item.radius, reach, GRACE_MODE);

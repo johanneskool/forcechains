@@ -1550,7 +1550,12 @@ function paintBoard(now, holdProgress) {
         stackHoverPoint.y >= trayTop - r * .45 && stackHoverPoint.y <= chamber.floor;
       // Free placement: the ghost follows the hand wherever a disc fits, and only
       // snaps onto the stack when the hand is over something it cannot occupy.
-      const seatAssist = typeof SEAT_ASSIST !== 'undefined' && SEAT_ASSIST;
+      // Same three zones the placement uses, so the ghost never promises a drop the
+      // game will turn into a seat (or the reverse).
+      const plan = typeof placementPlan === 'function'
+        ? placementPlan(experiment.disks, clampedX, stackHoverPoint.y, r)
+        : { mode: 'drop', reach: r * .35 };
+      const seatAssist = (typeof SEAT_ASSIST !== 'undefined' && SEAT_ASSIST) || plan.mode === 'seat';
       const pointerFree = inZone && typeof experiment.canPlaceFree === 'function' && !seatAssist;
       // The ghost shows where the disc will really go: the exact spot when it fits,
       // the nearest fitting spot within a third of a radius when it does not.
@@ -1558,7 +1563,7 @@ function paintBoard(now, holdProgress) {
       if (pointerFree) {
         if (experiment.canPlaceFree(clampedX, stackHoverPoint.y, r)) freeSpot = true;
         else if (typeof experiment.resolvePlacement === 'function') {
-          const spot = experiment.resolvePlacement(clampedX, stackHoverPoint.y, r, r * .35,
+          const spot = experiment.resolvePlacement(clampedX, stackHoverPoint.y, r, plan.reach,
             typeof GRACE_MODE === 'undefined' ? 'axis' : GRACE_MODE);
           if (spot) { freeSpot = true; freeX = spot.x; freeY = spot.y; }
         }
