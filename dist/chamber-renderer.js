@@ -264,6 +264,8 @@ function drawChamber(now) {
     }
     return;
   }
+  // A torus has no press: nothing to draw and nothing to drag.
+  if (experiment.wrapX) return;
   const stanchionX = housingRight - jawWidth;
   ctx.lineWidth = .026;
   const position = experiment.piston.getPosition()[pusherAxis];

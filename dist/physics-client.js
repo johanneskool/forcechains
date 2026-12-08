@@ -110,7 +110,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
   const buffers = [new ArrayBuffer(layout.size), new ArrayBuffer(layout.size)];
   worker.postMessage({ type: 'initialize', generation, options, speed: options.speed, buffers }, buffers);
   return {
-    threaded: true, realisticDisks: Boolean(options.realisticDisks), disks, homeRight: options.bulkRight, maxLoads: layout.maxLoads,
+    threaded: true, realisticDisks: Boolean(options.realisticDisks), wrapX: Boolean(options.wrapX), disks, homeRight: options.bulkRight, maxLoads: layout.maxLoads,
     timeStep: options.timeStep || forceModel.timeStep,
     contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contacts; } },
     piston: {

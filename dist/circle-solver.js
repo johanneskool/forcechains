@@ -329,6 +329,9 @@
     }
 
     function contactWall(i, j, nx, ny, separation) {
+      // A torus has no side walls and no press: the left wall and the plate are simply
+      // absent, whatever the broadphase still remembers about them.
+      if (wrap && (j === -1 || j === -2)) return;
       if (solveCount >= maxContacts) return;
       const slot = acquireSlot(i, j);
       if (slot < 0) return;
@@ -864,7 +867,11 @@
       const swap = prevActive; prevActive = active; active = swap;
       prevContacts = contacts;
       contacts = solveCount = ddCount = dwCount = 0;
-      if (plateAwake && gravK === 0) {
+      if (wrap) {
+        // A torus has no side walls, so it has no press either.
+        plate = plateRest;
+        plateVelocity = 0;
+      } else if (plateAwake && (gravK === 0 || plateTarget !== null)) {
         if (plateTarget !== null) {
           // Critically damped, force- and speed-limited bench leadscrew servo tracking plateTarget 1:1.
           const rawForce = 480 * (plate - plateTarget) + 78 * plateVelocity;
@@ -875,8 +882,9 @@
           plateVelocity = (plateVelocity + dt * (13 * (plateRest - plate) - force) * plateInvMass) / (1 + 12 * dt);
         }
       } else if (gravK !== 0) {
-        // In a point-gravity scene the press has nothing to press: left on its pressure
-        // servo it chases the floating ball, ghosts into it and springs back for ever.
+        // In a point-gravity scene the press has nothing to press, so it waits at rest:
+        // left on its pressure servo it chased the floating ball and sprang back for ever.
+        // Dragging it still works — that is the plateTarget branch above.
         plate = plateRest;
         plateVelocity = 0;
       }
