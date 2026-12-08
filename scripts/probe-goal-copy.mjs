@@ -237,7 +237,11 @@ async function romanScenario({ cdp, BASE, note }) {
     console.log(`${id} popover ladder: ${JSON.stringify(open?.text)} (${open ? `${open.w}x${open.h} px, ${open.lines} line(s), row ${open.rowH} px` : 'no active node'})`);
     note(Boolean(open), `${id}: the Levels popover has an active row to measure`);
     if (open) {
-      note(open.text === LADDERS[id], `${id}: the popover carries the ladder in its own unit (${JSON.stringify(open.text)})`);
+      // Live rows append the world record once a level has five clears, so the
+      // ladder is the prefix and a "· WR …" suffix is allowed, nothing else.
+      const suffix = open.text.slice(LADDERS[id].length);
+      note(open.text.startsWith(LADDERS[id]) && (suffix === '' || /^ \u00b7 WR /.test(suffix)),
+        `${id}: the popover carries the ladder in its own unit (${JSON.stringify(open.text)})`);
       note(/Bronze/.test(open.text) && /Silver/.test(open.text) && /Gold/.test(open.text), `${id}: all three tier names are on screen`);
       note(!open.clipped, `${id}: the ladder tag is not clipped horizontally`);
       note(open.lines <= 3, `${id}: the ladder fits in ${open.lines} line(s), not a paragraph`);
