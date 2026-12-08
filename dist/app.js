@@ -57,8 +57,16 @@ const jitless = typeof WebAssembly === 'undefined';
 function isCompactScreen() { return Math.min(innerWidth, innerHeight) < 620; }
 const compactScreen = isCompactScreen();
 const defaultDiscs = jitless ? (compactScreen ? 200 : 360) : (compactScreen ? 400 : 800);
+// Discs: a log-scale slider. Equal travel is equal ratio, so the useful
+// 40–300 range gets as much room as 1000–3000. Declared up here because the
+// `?discs=` query is clamped against them below, and the URL must not be able
+// to ask for a count the slider cannot express.
+const DISC_MIN = 40, DISC_MAX = 3000, DISC_POS_MAX = 1000;
 const physicsTimeStep = jitless && !stackGame ? 1 / 60 : timeStep;
-let targetDiscs = Math.max(20, Math.min(10000, Math.round(Number(query.get('discs'))) || defaultDiscs));
+const requestedDiscs = Math.round(Number(query.get('discs')));
+let targetDiscs = requestedDiscs
+  ? Math.max(DISC_MIN, Math.min(DISC_MAX, requestedDiscs))
+  : defaultDiscs;
 let trayCapacity = Math.ceil(Math.max(maxDiscs, targetDiscs + 40) / 16) * 16;
 const meterEl = document.querySelector('#worker-meter');
 const meterRequested = query.get('meter') === '1';
@@ -1822,9 +1830,6 @@ function startArchDemo(axis) {
 archButton.addEventListener('click', () => startArchDemo('x'));
 topArchButton.addEventListener('click', () => startArchDemo('y'));
 pressure.addEventListener('input', () => setPressure(Number(pressure.value)));
-// Discs: a log-scale slider. Equal travel is equal ratio, so the useful
-// 40–300 range gets as much room as 1000–3000.
-const DISC_MIN = 40, DISC_MAX = 3000, DISC_POS_MAX = 1000;
 const discScale = document.querySelector('#disc-scale');
 const discScaleValue = document.querySelector('#disc-scale-value');
 function discsToPos(n) {

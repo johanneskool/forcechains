@@ -418,3 +418,17 @@ test('mutation self-test: static verifier catches all 3 historical P0 bug classe
   const m3 = findInlineStyleViolations('el.innerHTML = `<i class="bar" style="height:${h}%"></i>`;', 'app.js');
   assert.equal(m3.length, 1);
 });
+
+test('a ?discs= URL cannot ask for a count the slider cannot express (D4r)', () => {
+  const app = fs.readFileSync(path.join(DIST, 'app.js'), 'utf8');
+  const decl = app.indexOf('const DISC_MIN = 40, DISC_MAX = 3000');
+  const read = app.indexOf("query.get('discs')");
+  assert.ok(decl > -1, 'app.js must declare DISC_MIN/DISC_MAX');
+  assert.ok(read > -1, 'app.js must still read ?discs=');
+  assert.ok(decl < read, 'DISC_MIN/DISC_MAX must be declared before the ?discs= clamp (else TDZ)');
+  const clamp = app.slice(read, read + 260);
+  assert.match(clamp, /Math\.min\(DISC_MAX/, 'the ?discs= clamp must use DISC_MAX');
+  assert.match(clamp, /Math\.max\(DISC_MIN/, 'the ?discs= clamp must use DISC_MIN');
+  assert.doesNotMatch(clamp, /\b10000\b/,
+    'a literal 10000 lets the URL exceed the slider; the label then lies and the first nudge snaps');
+});
