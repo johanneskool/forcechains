@@ -106,7 +106,7 @@ export const LEGACY_SCORE_SQL = `
           AND score IS NOT NULL
           AND (duration_ms IS NULL OR duration_ms >= 800)
         ORDER BY id DESC
-        LIMIT 8000
+        LIMIT 4000
       `;
 
 export async function onRequestGet(context) {
