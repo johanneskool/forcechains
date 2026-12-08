@@ -53,6 +53,31 @@ main, .experiment { height: 100dvh; }
   text-underline-offset: 2px;
 }
 .notice-link:not(:disabled):hover { filter: none; color: #fff4d4; }
+#wr-line {
+  font: 500 .76rem/1.2 var(--mono);
+  color: #b9c2b7;
+  letter-spacing: .01em;
+  padding: .28rem .55rem;
+}
+.intro[hidden] { display: none; }
+.intro {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  max-width: min(34rem, 94vw);
+  padding: .42rem .5rem .42rem .72rem;
+}
+.intro p { margin: 0; font: 500 .78rem/1.35 var(--sans); color: #d8e0d6; }
+.intro a { color: #ffd9a0; text-underline-offset: 2px; }
+.intro button {
+  flex: 0 0 auto;
+  width: 1.5rem; height: 1.5rem;
+  padding: 0; border: 0; border-radius: .4rem;
+  background: transparent; color: #b9c2b7;
+  font-size: 1rem; line-height: 1;
+}
+.intro button:hover { color: #fff; background: #ffffff14; }
+
 .board-status > :not([hidden]) {
   width: fit-content;
   background: #111512dd;

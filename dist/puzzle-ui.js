@@ -56,7 +56,7 @@ function tierTargetText(level, tier) {
     case 'span': return `${name} ${n(value)} span`;
     case 'excavate': return `${name} ${value} removed`;
     case 'unclog': return `${name} \u2264${value} pulls`;
-    case 'rescue': return tier === 1 ? `${name}: free the amber disc` : `${name} \u2264${value} pulls`;
+    case 'rescue': return tier === 1 ? `${name}: free the gold disc` : `${name} \u2264${value} pulls`;
     default: return '';
   }
 }
@@ -83,7 +83,7 @@ function goalLadderText(level) {
     // is a sentinel), so without the label a player scanning the ladder for
     // their first target found no row that called itself bronze. Only the name
     // changes; the harder silver/gold pulls stay as they were.
-    return `Bronze: free the amber disc \u00b7 Silver \u2264${g.silver} \u00b7 Gold \u2264${g.gold} pulls`;
+    return `Bronze: free the gold disc \u00b7 Silver \u2264${g.silver} \u00b7 Gold \u2264${g.gold} pulls`;
   }
   const triple = g.type === 'height'
     ? `Bronze +${n(g.bronze)} \u00b7 Silver +${n(g.silver)} \u00b7 Gold +${n(g.gold)}`
@@ -132,7 +132,7 @@ function goalGapParts(level, value) {
   const name = (TIER_NAMES[next] || '').toLowerCase();
   let targetText;
   if (g.type === 'height') targetText = `+${n(target)} discs`;
-  else if (g.type === 'rescue' && next === 1) targetText = 'free the amber disc';
+  else if (g.type === 'rescue' && next === 1) targetText = 'free the gold disc';
   else if (g.type === 'unclog' || g.type === 'rescue') targetText = `\u2264${target} pulls`;
   else if (g.type === 'span') targetText = `${n(target)} span`;
   else targetText = `${target} removed`;
@@ -526,6 +526,7 @@ function finishStackPlacement(accepted) {
     // Placement rows are no longer sent: moves are counted on the level's collapse/medal event.
     stackScorePending = true;
     setStackHelp('');
+    if (typeof updateWrLine === 'function') updateWrLine();
     audio?.clink(.26);
   } else {
     if (undoPushed) {

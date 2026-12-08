@@ -55,9 +55,14 @@
         <output id="count" aria-live="polite"></output>
       </header>
       <div class="board-status">
+        <div id="intro" class="intro" hidden>
+          <p>Plastic discs under load, seen through a polarising filter — the colours are stress. <a href="https://www.youtube.com/watch?v=FaxbxdI64UM" target="_blank" rel="noopener">Steve Mould’s 3-minute experiment</a>.</p>
+          <button id="intro-close" type="button" aria-label="Dismiss the introduction">×</button>
+        </div>
         <output id="worker-meter" hidden aria-label="Physics timing"></output>
         <p id="notice" role="status" hidden></p>
         <p id="stack-help" role="status" hidden></p>
+        <output id="wr-line" hidden></output>
         <p id="level-goal" hidden></p>
         <button id="delete-selected" type="button" hidden>Remove selected</button>
       </div>

@@ -298,6 +298,7 @@ function loadGlobalRecords() {
       if (!data?.levels) return;
       globalRecords = data.levels;
       renderLevelsTree();
+      updateWrLine();
       requestFrame();
     })
     .catch(() => { /* Optional community benchmarks. */ });
@@ -382,6 +383,38 @@ let scheduled = false;
 let ratio = 1;
 let timeMultiplier = 1;
 
+const introEl = document.querySelector('#intro');
+const introCloseBtn = document.querySelector('#intro-close');
+const INTRO_KEY = 'force-chains-intro-seen';
+function syncIntro() {
+  if (!introEl) return;
+  let seen = null;
+  try { seen = localStorage.getItem(INTRO_KEY); } catch { /* Storage optional. */ }
+  // Shown once per build: a new deploy reintroduces the sentence, a dismissal sticks.
+  introEl.hidden = !(query.get('intro') !== '0' && seen !== buildId);
+}
+introCloseBtn?.addEventListener('click', () => {
+  if (introEl) introEl.hidden = true;
+  try { localStorage.setItem(INTRO_KEY, buildId); } catch { /* Storage optional. */ }
+});
+syncIntro();
+
+const wrLine = document.querySelector('#wr-line');
+function updateWrLine() {
+  if (!wrLine) return;
+  if (!stackGame || !currentPuzzle) { wrLine.hidden = true; return; }
+  const gr = globalRecords[currentPuzzle.id];
+  const sessionBest = typeof puzzleSession !== 'undefined' && puzzleSession ? (puzzleSession.bestScore ?? 0) : 0;
+  const own = Math.max(sessionBest, Number(puzzleRecords[currentPuzzle.id]) || 0);
+  if (!gr || gr.clears < 5 || gr.worldBest === undefined) {
+    // Before five clears there is no honest target; say nothing rather than a fake one.
+    wrLine.hidden = true;
+    return;
+  }
+  wrLine.textContent = `Best ${formatGlobalScore(currentPuzzle, own)} \u00b7 WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
+  wrLine.hidden = false;
+}
+
 function syncSlider(input) {
   input.style.setProperty('--attr-min', input.min || '0');
   input.style.setProperty('--attr-max', input.max || '100');
@@ -462,11 +495,15 @@ function medalSummaryText() {
   return parts.join(' · ');
 }
 
+// Curriculum, not a taxonomy. The core mechanic is holding a pile over an open
+// floor and building it higher, so the hold act comes first and the inverse
+// skills (taking a structure apart) come after the player has learned what
+// holds. Each act is a designed chain; the acts are what changed.
 const TREE_BRANCHES = [
-  { title: 'Carve & Unclog', ids: ['hollow', 'rescue', 'silo'] },
-  { title: 'Spans & Scale', ids: ['overhang', 'bridges', 'boulders'] },
-  { title: 'Forces & Optics', ids: ['ballast', 'tripod', 'squeeze', 'blindspot'] },
-  { title: 'Masonry & Continuum', ids: ['lintel', 'roman', 'wedge', 'cushion'] }
+  { title: 'Hold', ids: ['overhang', 'bridges', 'boulders'] },
+  { title: 'Span & stone', ids: ['lintel', 'wedge', 'roman', 'cushion'] },
+  { title: 'Take it apart', ids: ['hollow', 'squeeze', 'blindspot', 'silo', 'rescue'] },
+  { title: 'Ceiling', ids: ['ballast', 'tripod'] }
 ];
 const TREE_ORDER = ['vault', ...TREE_BRANCHES.flatMap(b => b.ids), 'cathedral'];
 function puzzleDisplayNum(level) {
@@ -1126,6 +1163,7 @@ function reset(demo = false) {
   framesLeft = experiment.threaded ? 0 : 420;
   resetButton.hidden = !(demo || stackGame);
   renderLevelGoal();
+  updateWrLine();
   const wantLinear = Boolean(stackGame && currentPuzzle?.layout?.linearPolarizer);
   circularOptics = !wantLinear;
   stage.classList.toggle('need-polarizer', wantLinear);

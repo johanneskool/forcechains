@@ -149,9 +149,9 @@ test('the Levels popover carries the full ladder for every level, masonry includ
     const tag = ctx.puzzleGoalTag(level);
     const g = level.goal;
     if (g.type === 'rescue') {
-      // U10: its bronze is the amber disc, and the word "Bronze" must still be
+      // U10: its bronze is the gold disc, and the word "Bronze" must still be
       // on the row so a player scanning for their first target can find it.
-      assert.equal(tag, 'Bronze: free the amber disc · Silver ≤4 · Gold ≤2 pulls',
+      assert.equal(tag, 'Bronze: free the gold disc · Silver ≤4 · Gold ≤2 pulls',
         `${level.id}: bronze target is unlabelled: ${JSON.stringify(tag)}`);
     } else {
       assert.match(tag, /Bronze/i, `${level.id}: no bronze target in ${JSON.stringify(tag)}`);
@@ -216,4 +216,24 @@ test('no shipped prompt speaks a tier name', () => {
   for (const spec of daily.DAILY_SPECS) {
     assert.doesNotMatch(strip(spec.prompt), tier, `${spec.title}: ${JSON.stringify(spec.prompt)}`);
   }
+});
+
+test('the rescue target is called one thing on every surface', () => {
+  // Two Hacker News commenters got stuck on this level using two different words
+  // for the same disc, because the title, the prompt, the row tag and the play
+  // line each invented their own. One name, pinned here so a rename cannot drift.
+  const { ctx } = load();
+  const rescue = catalog.byId.rescue;
+  const surfaces = {
+    title: rescue.title,
+    prompt: rescue.prompt,
+    rowTag: ctx.puzzleGoalTag(rescue),
+    playLine: ctx.goalSentence(rescue, false),
+    playLineCompact: ctx.goalSentence(rescue, true)
+  };
+  for (const [name, text] of Object.entries(surfaces)) {
+    assert.match(text, /gold/i, `${name} does not name the gold disc: ${JSON.stringify(text)}`);
+    assert.doesNotMatch(text, /amber|keystone/i, `${name} uses a second name for it: ${JSON.stringify(text)}`);
+  }
+  assert.equal(surfaces.title, 'Free the Gold Disc');
 });
