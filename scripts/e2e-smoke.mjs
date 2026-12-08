@@ -1199,6 +1199,43 @@ const SCENARIOS = [
     },
     check: (p, r) => Boolean(p.bootStack && p.photoelasticResources >= 3 && r?.position === 'fixed' && r?.hasFace && r?.inViewport)
   },
+  // The elastomer deformation lives behind a solver flag that reaches the shader as a
+  // uniform. A uniform written to a program that is not bound looks exactly like a
+  // shader that ignores it, so assert what actually landed rather than eyeballing pixels.
+  {
+    name: 'Deform uniform reaches the bound program (cushion)',
+    path: '/?stack=1&level=cushion',
+    waitMs: 900,
+    minBrightPct: 0.5,
+    interact: async ({ evalJs }) => {
+      await evalJs(`window.__deform = null; window.__deformProbe = (r) => { window.__deform = r; }; true`);
+      for (let i = 0; i < 24; i++) {
+        const ready = await evalJs(`Boolean(window.__deform && window.__deform.read !== null)`);
+        if (ready) break;
+        await evalJs(`window.dispatchEvent(new Event('resize')); true`);
+        await new Promise(r => setTimeout(r, 150));
+      }
+      return evalJs('window.__deform');
+    },
+    check: (p, r) => Boolean(r && r.found === true && r.read === 1)
+  },
+  {
+    name: 'Deform uniform is off where the level is rigid (vault)',
+    path: '/?stack=1&level=vault',
+    waitMs: 900,
+    minBrightPct: 0.5,
+    interact: async ({ evalJs }) => {
+      await evalJs(`window.__deform = null; window.__deformProbe = (r) => { window.__deform = r; }; true`);
+      for (let i = 0; i < 24; i++) {
+        const ready = await evalJs(`Boolean(window.__deform && window.__deform.read !== null)`);
+        if (ready) break;
+        await evalJs(`window.dispatchEvent(new Event('resize')); true`);
+        await new Promise(r => setTimeout(r, 150));
+      }
+      return evalJs('window.__deform');
+    },
+    check: (p, r) => Boolean(r && r.found === true && r.read === 0)
+  },
   { name: 'L16 Elastomer Cushion', path: '/?stack=1&level=cushion', waitMs: 650, minBrightPct: 0.5 },
   {
     name: 'PhotoelasticUI (?material=1)',

@@ -606,7 +606,11 @@ ${atlasSample}
       window.__deformProbe({
         path: atlasMode ? 'atlas' : atlas?.direct ? 'direct' : 'program',
         found: Boolean(deformLoc),
-        value: deformLoc ? Number(Boolean(experiment.realisticDisks)) : null
+        value: deformLoc ? Number(Boolean(experiment.realisticDisks)) : null,
+        // Read it back from the program: a uniform written to a location that
+        // belongs to another program leaves this at 0, which is the whole bug.
+        read: deformLoc ? ((v) => (typeof v === 'boolean' ? (v ? 1 : 0)
+          : typeof v === 'number' ? v : null))(gl.getUniform(activeProgram, deformLoc)) : null
       });
     }
     if (atlasMode || atlas?.direct) {
