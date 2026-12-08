@@ -107,6 +107,19 @@
     const audioOut = { impactStrength: 0, impactX: 0, impactRadius: .5, impactWall: 0, slipEnergy: 0, impacts: [] };
     let slipEnergy = 0;
 
+    // Strength used to be closing speed alone, so a brass disc and a glass one dropped
+    // from the same height sounded identical even though the brass one lands with 3.5x
+    // the force. Scale by the reduced mass of the pair, normalised so two standard
+    // discs keep the old loudness.
+    function impactMassFactor(i, j) {
+      const m0 = Math.PI * radius * radius;
+      const mi = invMass[i] > 0 ? 1 / invMass[i] : Infinity;
+      const mj = j >= 0 ? (invMass[j] > 0 ? 1 / invMass[j] : Infinity) : Infinity;
+      const mu = Number.isFinite(mi) && Number.isFinite(mj) ? (mi * mj) / (mi + mj)
+        : Number.isFinite(mi) ? mi : m0;
+      return Math.max(.6, Math.min(2.2, Math.sqrt(mu / (m0 * .5))));
+    }
+
     function recordImpact(hit, worldX, radNorm, wall) {
       let slot = -1, weakest = hit;
       for (let s = 0; s < 3; s++) {
@@ -258,7 +271,7 @@
             if (bounce > targetBias) targetBias = bounce;
           }
           const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
-          recordImpact(hit, x[i] + nx * radii[i], radNorm, 0);
+          recordImpact(hit * impactMassFactor(i, j), x[i] + nx * radii[i], radNorm, 0);
         }
       }
       // Pack directly into contiguous PSOR/projection buffers while values are hot in registers.
@@ -330,7 +343,7 @@
             if (bounce > targetBias) targetBias = bounce;
           }
           const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
-          recordImpact(hit, x[i] + nx * radii[i], radNorm, 1);
+          recordImpact(hit * impactMassFactor(i, -1), x[i] + nx * radii[i], radNorm, 1);
         }
       }
       const masses = invMass[i];
