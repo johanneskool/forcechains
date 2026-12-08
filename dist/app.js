@@ -134,7 +134,6 @@ const stackHelp = document.querySelector('#stack-help');
 const menuButton = document.querySelector('#menu-button');
 const undoButton = document.querySelector('#undo-button');
 const fullscreenButton = document.querySelector('#fullscreen-button');
-const stackFilterAngle = document.querySelector('#stack-filter-angle');
 const polarizerDial = document.querySelector('#polarizer-dial');
 const polarizerDeg = document.querySelector('#polarizer-deg');
 const MAX_STACK_HAND = 3;
@@ -1792,11 +1791,6 @@ function updateFilters() {
   angleValue.value = degrees + '°';
   filterAngle.setAttribute('aria-valuetext', degrees + ' degrees');
   syncSlider(filterAngle);
-  if (stackFilterAngle) {
-    stackFilterAngle.value = String(degrees);
-    stackFilterAngle.setAttribute('aria-valuetext', degrees + ' degrees');
-    syncSlider(stackFilterAngle);
-  }
   filters = forceOptics.polarizers(fixedAngle, fixedAngle + degrees * Math.PI / 180, circularOptics);
   if (typeof PhotoelasticUI !== 'undefined') {
     PhotoelasticUI.setOptics({ angleRad: degrees * Math.PI / 180, polarized: lens, circular: circularOptics });
@@ -1805,12 +1799,6 @@ function updateFilters() {
   opticsDirty = true;
   requestFrame(!renderGpuOptics || puzzleSession?.engine === 'continuum');
 }
-stackFilterAngle?.addEventListener('input', ev => {
-  if (ev?.isTrusted) stage.classList.add('polarizer-turned');
-  filterAngle.value = stackFilterAngle.value;
-  updateFilters();
-});
-
 filterAngle.addEventListener('input', ev => {
   if (ev?.isTrusted) stage.classList.add('polarizer-turned');
   updateFilters();
@@ -2154,20 +2142,13 @@ if (stackGame) {
   board.setAttribute('aria-label', boardAriaForLevel(currentPuzzle));
   board.setAttribute('aria-describedby', 'stack-help');
   stackHelp.hidden = false;
-  const telemetryToggle = document.querySelector('#telemetry-toggle');
   const telemetryBanner = document.querySelector('#telemetry-banner');
   const telemetryOptout = document.querySelector('#telemetry-optout');
   const telemetryOk = document.querySelector('#telemetry-ok');
   const syncTelemetryUi = () => {
     if (!telemetry) return;
-    if (telemetryToggle) telemetryToggle.setAttribute('aria-pressed', String(!telemetry.isOptedOut()));
     if (telemetryBanner) telemetryBanner.hidden = !telemetry.shouldShowBanner() || clearedCount() === 0;
   };
-  telemetryToggle?.addEventListener('click', () => {
-    if (!telemetry) return;
-    telemetry.setOptOut(!telemetry.isOptedOut());
-    syncTelemetryUi();
-  });
   telemetryOptout?.addEventListener('click', () => {
     telemetry?.setOptOut(true);
     syncTelemetryUi();
@@ -2184,7 +2165,6 @@ if (stackGame) {
       if (polarizerDeg) polarizerDeg.textContent = `${deg}°`;
     };
     filterAngle.addEventListener('input', syncDial);
-    stackFilterAngle?.addEventListener('input', syncDial);
     syncDial();
     let dialDrag = null;
     polarizerDial.addEventListener('pointerdown', ev => {
