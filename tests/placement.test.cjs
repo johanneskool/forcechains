@@ -1,12 +1,11 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const root = '/var/lib/hermes/work/forcechains/repo';
-globalThis.forceModel = require(root + '/dist/physics-geometry.js');
-globalThis.forceDailyPuzzles = require(root + '/dist/daily-puzzles.js');
-globalThis.forcePuzzles = require(root + '/dist/puzzles.js');
-globalThis.forceCircleSolver = require(root + '/dist/circle-solver.js');
-require(root + '/dist/circle-experiment.js');
+globalThis.forceModel = require('../dist/physics-geometry.js');
+globalThis.forceDailyPuzzles = require('../dist/daily-puzzles.js');
+globalThis.forcePuzzles = require('../dist/puzzles.js');
+globalThis.forceCircleSolver = require('../dist/circle-solver.js');
+require('../dist/circle-experiment.js');
 
 const create = globalThis.forceCircleExperiment.createCircleExperiment;
 const level = globalThis.forcePuzzles.levels.find(l => l.id === 'vault');
