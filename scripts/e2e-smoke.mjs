@@ -1028,26 +1028,103 @@ const SCENARIOS = [
         const txt = await evalJs(`document.getElementById('stack-help')?.textContent?.trim() || ''`);
         if (txt !== '') nonEmptyLevels.push({ id, txt });
       }
-      // Verify tripod pinned-bolt transient help auto-clears after ~2.2s
-      await evalJs(`selectPuzzle('tripod')`);
-      await new Promise(r => setTimeout(r, 250));
-      const pinPt = await evalJs(`(() => {
-        const b = document.getElementById('board').getBoundingClientRect();
-        const pin = experiment.disks.find(d => d.pinned);
-        if (!pin) return null;
-        const p = pin.body.getPosition();
-        return { x: b.left + (offsetX + p.x * scaleX) / ratio, y: b.top + (offsetY + p.y * scale) / ratio };
+      // Verify tripod pinned-bolt transient help auto-clears after ~2.2s.
+      // The help is a 2.2 s transient written on pointerdown, and the click is projected from
+      // world coordinates, so a layout pass or a stale projection makes the click miss the bolt
+      // with `#stack-help` simply staying empty. Arm a MutationObserver before the click so a
+      // write that is cleared again is still recorded, and report the reason (no pinned disc,
+      // pointerdown never reached the board, click missed the bolt, help not written) instead of
+      // a bare empty string.
+      await evalJs(`(() => {
+        window.__pinHelp = { start: performance.now(), log: [], downs: [] };
+        const el = document.getElementById('stack-help');
+        const mo = new MutationObserver(() => window.__pinHelp.log.push({
+          t: Math.round(performance.now() - window.__pinHelp.start),
+          text: (el.textContent || '').trim()
+        }));
+        mo.observe(el, { childList: true, characterData: true, subtree: true });
+        window.__pinHelp.stop = () => mo.disconnect();
+        window.__pinHelpDown = ev => window.__pinHelp.downs.push({
+          x: Math.round(ev.clientX), y: Math.round(ev.clientY), trusted: ev.isTrusted
+        });
+        document.getElementById('board').addEventListener('pointerdown', window.__pinHelpDown, true);
+        return true;
       })()`);
-      let pinShown = '', pinCleared = 'not-cleared';
-      if (pinPt) {
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pinPt.x, y: pinPt.y, button: 'left', clickCount: 1 }, sessionId);
-        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pinPt.x, y: pinPt.y, button: 'left', clickCount: 1 }, sessionId);
+      await evalJs(`selectPuzzle('tripod')`);
+      // The threaded experiment builds the level in a worker, so `experiment.disks` is briefly
+      // the previous level's (or empty). Wait for the pinned body itself, then for the board's
+      // layout and that body to hold still for two frames (web fonts land late under load).
+      const pinProbe = await evalJs(`(async () => {
+        const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+        if (document.fonts?.ready) { try { await document.fonts.ready; } catch {} }
+        let sig = '', stable = 0, frames = 0, pins = 0, firstPinAt = null, disksAtStart = null;
+        const t0 = performance.now();
+        for (; frames < 240; frames++) {
+          await frame();
+          const r = document.getElementById('board').getBoundingClientRect();
+          const pin = experiment?.disks?.find(d => d.pinned);
+          const p = pin ? pin.body.getPosition() : null;
+          if (disksAtStart === null) disksAtStart = experiment?.disks?.length ?? null;
+          if (!p) { sig = ''; stable = 0; continue; }
+          if (firstPinAt === null) firstPinAt = Math.round(performance.now() - t0);
+          pins++;
+          const next = [r.left, r.top, r.width, r.height, offsetX, offsetY, scaleX, scale, ratio,
+            p.x.toFixed(4), p.y.toFixed(4)].join('|');
+          stable = next === sig ? stable + 1 : 0;
+          sig = next;
+          if (stable >= 2) break;
+        }
+        const b = document.getElementById('board').getBoundingClientRect();
+        const pin = experiment?.disks?.find(d => d.pinned);
+        if (!pin) return { ok: false, reason: 'no-pinned-disc', frames, pins, firstPinAt, disksAtStart,
+          puzzle: currentPuzzle?.id || null, disks: experiment?.disks?.length ?? null,
+          engine: puzzleSession?.engine || null, session: Boolean(puzzleSession) };
+        const p = pin.body.getPosition();
+        const point = { x: b.left + (offsetX + p.x * scaleX) / ratio, y: b.top + (offsetY + p.y * scale) / ratio };
+        const world = {
+          x: ((point.x - b.left) * ratio - offsetX) / scaleX,
+          y: ((point.y - b.top) * ratio - offsetY) / scale
+        };
+        const hit = pick(world, 0);
+        const top = document.elementFromPoint(point.x, point.y);
+        return {
+          ok: true, frames, pins, firstPinAt, disksAtStart, point: { x: Math.round(point.x), y: Math.round(point.y) },
+          hitId: hit ? hit.id : null, hitPinned: Boolean(hit?.pinned),
+          dist: +Math.hypot(world.x - p.x, world.y - p.y).toFixed(3),
+          radius: +Number(pin.radius).toFixed(3),
+          topEl: top ? (top.id || top.className || top.tagName) : null
+        };
+      })()`);
+      let pinShown = '', pinCleared = 'not-cleared', pinReason = '', pinPollMissed = false, pinLog = [], pinDowns = [];
+      if (pinProbe?.ok) {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pinProbe.point.x, y: pinProbe.point.y, button: 'left', clickCount: 1 }, sessionId);
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pinProbe.point.x, y: pinProbe.point.y, button: 'left', clickCount: 1 }, sessionId);
         await new Promise(r => setTimeout(r, 60));
-        pinShown = await evalJs(`document.getElementById('stack-help')?.textContent?.trim() || ''`);
+        const at60 = await evalJs(`({
+          polled: document.getElementById('stack-help')?.textContent?.trim() || '',
+          log: window.__pinHelp.log, downs: window.__pinHelp.downs
+        })`);
         await new Promise(r => setTimeout(r, 2400));
-        pinCleared = await evalJs(`document.getElementById('stack-help')?.textContent?.trim() || ''`);
+        const rest = await evalJs(`({
+          log: window.__pinHelp.log, downs: window.__pinHelp.downs,
+          now: document.getElementById('stack-help')?.textContent?.trim() || ''
+        })`);
+        pinLog = (rest?.log || []).map(e => ({ t: e.t, text: e.text.slice(0, 48) }));
+        pinDowns = rest?.downs || [];
+        const written = (rest?.log || []).filter(e => e.text !== '');
+        pinShown = written.length ? written[0].text : '';
+        pinCleared = rest?.now ?? 'not-cleared';
+        pinPollMissed = Boolean(pinShown && at60 && at60.polled !== '' && written[0].t > 60);
+        if (!pinShown) {
+          if (pinDowns.length === 0) pinReason = 'no-pointerdown-on-board';
+          else if (!pinProbe.hitPinned) pinReason = 'click-missed-bolt';
+          else pinReason = 'help-not-written-despite-hit';
+        }
+        await evalJs(`window.__pinHelp.stop(); document.getElementById('board').removeEventListener('pointerdown', window.__pinHelpDown, true); true`);
+      } else {
+        pinReason = pinProbe?.reason || 'projection-failed';
       }
-      return { ghostSurvived, nonEmptyLevels, pinShown, pinCleared };
+      return { ghostSurvived, nonEmptyLevels, pinShown, pinCleared, pinReason, pinPollMissed, pinProbe, pinDowns, pinLog };
     },
     check: (_p, r) => Boolean(r?.ghostSurvived?.settledRound &&
       /Challenging a friend's \+1\.4 arch/.test(r.ghostSurvived.help) &&
@@ -1181,6 +1258,7 @@ async function main() {
       const icon = r.ok ? 'PASS' : 'FAIL';
       const extra = r.customResult?.hud ? ` | silo=${r.customResult.banked ? 'MEDAL' : 'pulled'}`
         : r.customResult?.pngWidth ? ` | share=${r.customResult.pngWidth}x${r.customResult.pngHeight} chroma=${r.customResult.shareChromaPct}%`
+        : r.customResult?.pinProbe ? ` | pin=${r.customResult.pinShown ? `shown@${r.customResult.pinLog?.[0]?.t ?? '?'}ms` : `MISS:${r.customResult.pinReason}`} body@${r.customResult.pinProbe.firstPinAt}ms d0=${r.customResult.pinProbe.disksAtStart}`
         : '';
       console.log(`[${icon}] ${r.name.padEnd(32)} ${String(r.ms).padStart(4)}ms | chroma=${String(r.chromaPct).padStart(5)}% | err=${r.errors.length} csp=${r.cspErrors.length}${extra}`);
       if (!r.ok) {
