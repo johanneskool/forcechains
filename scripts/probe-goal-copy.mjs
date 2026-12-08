@@ -6,7 +6,9 @@
  * same heuristic as scripts/e2e-smoke.mjs and probe-collapse-plaque.mjs) and asserts:
  *   - in play, the line above the board names one tier (Bronze) and not Silver/Gold,
  *   - the Levels popover still carries the full Bronze / Silver / Gold ladder,
- *   - after the collapse, that line reads the gap ("You: +0.2 discs · bronze +0.6"),
+ *   - after the collapse, the plaque below the board carries the arithmetic
+ *     ("3 discs fell (3 is the limit). You were +0.2; bronze is +0.6 discs."),
+ *   - the line above the board keeps the prompt and no longer repeats the gap,
  *   - no visible text on the screen says Silver or Gold,
  *   - the 390px screenshot, run through tesseract when it is installed, contains
  *     neither word either (the check the item asks for is about pixels, not the DOM).
@@ -250,8 +252,12 @@ async function main() {
     console.log(`after collapse: ${JSON.stringify(failed.goalText)}`);
     console.log(`plaque: ${JSON.stringify(failed.actionText)}`);
     note(failed.actionShown && /^Collapsed:/.test(failed.actionText), 'the collapse plaque is the visible action, not a medal bar');
-    note(/\bYou: \+?[\d.]/.test(failed.goalText) && /bronze/i.test(failed.goalText),
-      'the goal line states what the attempt reached and what bronze needs');
+    note(/\d+ discs? fell \(\d+ is the limit\)/.test(failed.actionText),
+      `the plaque counts the failure: ${JSON.stringify(failed.actionText)}`);
+    note(/You were [^;]{1,24}; (bronze|silver|gold) is /.test(failed.actionText),
+      'the plaque states what the attempt reached and what the tier needs, as numbers');
+    note(!/\bYou: /.test(failed.goalText),
+      `the line above the board no longer repeats the gap: ${JSON.stringify(failed.goalText)}`);
     note(!REWARD.test(failed.goalText), `the collapse goal line names no Silver/Gold: ${JSON.stringify(failed.goalText)}`);
     note(!REWARD.test(failed.visible), `no visible text on the collapse screen says Silver or Gold: ${JSON.stringify(failed.visible.slice(0, 200))}`);
 
@@ -262,7 +268,7 @@ async function main() {
     } else {
       console.log(`ocr: ${JSON.stringify(pixels.text)}`);
       note(!REWARD.test(pixels.text), 'the 390px screenshot itself contains neither Silver nor Gold (OCR)');
-      note(/you:/i.test(pixels.text), 'OCR actually read the goal line, so that assertion is not vacuous');
+      note(/bronze is/i.test(pixels.text), 'OCR actually read the plaque gap line, so that assertion is not vacuous');
     }
     const playPixels = ocr(playShot);
     if (playPixels.available) {

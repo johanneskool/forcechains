@@ -73,27 +73,28 @@ function goalSentence(level, compact = false) {
   return compact ? `${target}.` : `Next tier: ${target.toLowerCase()}.`;
 }
 
-// After a collapse: what the attempt reached and what the next tier needs.
-function goalGapSentence(level) {
+// The two numbers a collapse needs, in the level's own unit: what the attempt
+// reached ("+0.2 discs", "2.9 span", "3 removed") and what the next tier asks
+// for ("+0.6 discs", "4 removed"). The plaque reads from here.
+function goalGapParts(level, value) {
   const g = level?.goal || {};
-  const value = liveGoalValue(level);
-  if (!g.type || value === null) return '';
   const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
-  const you = g.type === 'height' ? `+${n(value)} discs`
-    : g.type === 'span' ? `${n(value)} span`
-    : g.type === 'rescue' || g.type === 'unclog' ? `${Math.round(value)} ${Math.round(value) === 1 ? 'pull' : 'pulls'}`
-    : `${Math.round(value)} removed`;
+  const num = g.type === 'height' ? `+${n(value)}` : g.type === 'span' ? `${n(value)}` : `${Math.round(value)}`;
+  const you = g.type === 'height' ? `${num} discs`
+    : g.type === 'span' ? `${num} span`
+    : g.type === 'rescue' || g.type === 'unclog' ? `${num} ${Math.round(value) === 1 ? 'pull' : 'pulls'}`
+    : `${num} removed`;
   const tier = puzzleCatalog?.medalFor(level, value) ?? 0;
   const next = Math.max(1, Math.min(3, tier + 1));
   const target = tierValue(level, next);
   const name = (TIER_NAMES[next] || '').toLowerCase();
-  let gap;
-  if (g.type === 'height') gap = `${name} +${n(target)}`;
-  else if (g.type === 'rescue' && next === 1) gap = 'bronze: free the amber disc';
-  else if (g.type === 'unclog' || g.type === 'rescue') gap = `${name} \u2264${target}`;
-  else if (g.type === 'span') gap = `${name} ${n(target)}`;
-  else gap = `${name} ${target}`;
-  return `You: ${you} \u00b7 ${gap}.`;
+  let targetText;
+  if (g.type === 'height') targetText = `+${n(target)} discs`;
+  else if (g.type === 'rescue' && next === 1) targetText = 'free the amber disc';
+  else if (g.type === 'unclog' || g.type === 'rescue') targetText = `\u2264${target} pulls`;
+  else if (g.type === 'span') targetText = `${n(target)} span`;
+  else targetText = `${target} removed`;
+  return { you, name, targetText, next };
 }
 
 function levelInteraction(level, compact = false) {
@@ -102,21 +103,35 @@ function levelInteraction(level, compact = false) {
   return pull ? 'Tap a disc to pull it out; the pile must not collapse.' : 'Drag a disc out of the rack and place it on the pile.';
 }
 
-function collapseNoteText(reason, level) {
+// A collapse states two numbers: what broke (how far the attempt went past the
+// limit) and how far it still was from the next tier. Naming the target alone
+// ("bronze needs +0.6") told the player only what the goal line already said.
+function collapseNoteText(reason, level, ctx = {}) {
   const why = reason === 'bridge_lost' ? 'the bridge gave way'
     : reason === 'impact' ? 'the last disc hit too hard'
     : reason === 'keystone' ? 'a keystone was pulled'
-    : reason === 'drop' ? 'too many discs fell'
+    : reason === 'arch_buckle' ? 'the arch buckled'
+    : reason === 'cantilever_tip' ? 'the slab tipped off the edge'
+    : reason === 'notch_tension' ? 'the beam tore at the notch'
+    : reason === 'hogging_tension' ? 'the beam split over the support'
     : reason === 'overload' ? 'the load crushed the pile'
+    : reason === 'drop' ? 'too many discs fell'
     : 'the pile gave way';
-  const g = level?.goal || {};
-  let need = '';
-  if (g.type === 'height') need = ` Bronze needs +${Math.round(g.bronze * 100) / 100} discs.`;
-  else if (g.type === 'excavate') need = ` Bronze needs ${g.bronze} discs removed with nothing dropped.`;
-  else if (g.type === 'unclog') need = ` Bronze needs ${g.bronze} pulls before the pile flushes.`;
-  else if (g.type === 'rescue') need = ' Free the amber disc without dropping the pile.';
-  else if (g.type === 'span') need = ` Bronze needs a ${g.bronze}-disc span.`;
-  return `Collapsed: ${why}.${need}`;
+  let broke = why;
+  if (Number.isFinite(ctx.dropped) && Number.isFinite(ctx.limit)) {
+    const fell = `${ctx.dropped} disc${ctx.dropped === 1 ? '' : 's'} fell (${ctx.limit} is the limit)`;
+    // "too many discs fell" plus the count would say it twice.
+    broke = reason === 'drop' ? fell : `${why} \u2014 ${fell}`;
+  }
+  const value = liveGoalValue(level);
+  const p = value === null ? null : goalGapParts(level, value);
+  let gap = '';
+  if (p) {
+    gap = (p.next === 1 && level?.goal?.type === 'rescue')
+      ? ` Bronze: ${p.targetText}.`
+      : ` You were ${p.you}; ${p.name} is ${p.targetText}.`;
+  }
+  return `Collapsed: ${broke}.${gap}`;
 }
 
 function renderLevelGoal() {
@@ -127,9 +142,14 @@ function renderLevelGoal() {
   const failed = Boolean(stackRound?.collapsed);
   const parts = [];
   if (currentPuzzle.prompt) parts.push(currentPuzzle.prompt);
-  const goal = failed ? goalGapSentence(currentPuzzle) : goalSentence(currentPuzzle, compact);
-  if (goal) parts.push(goal);
-  if (!failed) parts.push(levelInteraction(currentPuzzle, compact));
+  // On a collapse the plaque below the board owns both numbers (what broke and
+  // how far the next tier was), so this line keeps only the prompt instead of
+  // repeating the gap one row above it.
+  if (!failed) {
+    const goal = goalSentence(currentPuzzle, compact);
+    if (goal) parts.push(goal);
+    parts.push(levelInteraction(currentPuzzle, compact));
+  }
   const text = parts.join(' ').replace(/\s+/g, ' ').trim();
   if (el.textContent !== text) el.textContent = text;
   el.hidden = false;
@@ -466,7 +486,7 @@ function updateStackRound() {
       audio?.collapse?.();
       if (stackLastRemoved) stackCollapseMark = { ...stackLastRemoved, time: performance.now() };
       setStackHelp('');
-      stackCollapseNote = `Jam: nothing flushed through the gap. ${currentPuzzle.goal.bronze} pulls is bronze — pull fewer, calmer.`;
+      stackCollapseNote = `Jam: ${dropped} of ${minDrops} discs fell, so the gap never flushed after ${stackRound.removed} pulls.`;
       showStackAction('collapse');
       requestFrame();
     }
@@ -510,7 +530,7 @@ function updateStackRound() {
       : recentPlace ? 'impact'
       : stackLastRemoved?.wasKeystone ? 'keystone'
       : dropped >= maxAllowedDrop ? 'drop' : 'other';
-    stackCollapseNote = collapseNoteText(collapseReason, currentPuzzle);
+    stackCollapseNote = collapseNoteText(collapseReason, currentPuzzle, { dropped, limit: maxAllowedDrop });
     showStackAction('collapse');
     const scoreVal = currentPuzzle?.goal.type === 'height'
       ? Number(Math.max(0, (stackRound.start - stackRound.best) / stackRound.diameter).toFixed(2))

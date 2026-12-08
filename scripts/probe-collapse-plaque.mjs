@@ -4,7 +4,9 @@
  *
  * Triggers a REAL collapse on L1 vault (pulls the most critical disc, same heuristic as
  * scripts/e2e-smoke.mjs), then asserts:
- *   - the plaque is shown with the collapse copy ("Collapsed: … Bronze needs …"),
+ *   - the plaque is shown with the collapse copy: what broke with a count
+ *     ("… 3 discs fell (3 is the limit)") and the gap as numbers
+ *     ("You were +0.2; bronze is +0.6 discs."),
  *   - it offers Retry/Levels, not a medal or a Next button,
  *   - neither the plaque nor any child clips its text or exits the viewport,
  *   - the document does not scroll horizontally,
@@ -127,7 +129,8 @@ function failures(m) {
   if (!m.collapsed) bad.push('stackRound.collapsed never became true');
   if (m.hidden) bad.push('plaque is not visible after the collapse');
   if (!/^Collapsed: .+/.test(m.text)) bad.push(`plaque copy is not a collapse note: ${JSON.stringify(m.text)}`);
-  if (!/Bronze needs/.test(m.text)) bad.push('plaque does not tell the player what Bronze needs');
+  if (!/\d+ discs? fell \(\d+ is the limit\)/.test(m.text)) bad.push(`plaque does not count the failure: ${JSON.stringify(m.text)}`);
+  if (!/You were [^;]{1,24}; (bronze|silver|gold) is /.test(m.text)) bad.push(`plaque does not state the gap as numbers: ${JSON.stringify(m.text)}`);
   const labels = m.children.map(c => c.text);
   if (!labels.includes('Retry')) bad.push('plaque offers no Retry');
   if (labels.includes('Next') || labels.includes('Next →')) bad.push('collapse plaque offers a Next button');
