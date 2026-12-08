@@ -294,13 +294,18 @@
 
       const list = events?.impacts;
       let fired = false;
+      // A crowded scene (a few hundred discs all moving at once) turns a 28 ms cooldown
+      // into a machine gun. Spread the clinks out and demand a firmer hit as the crowd
+      // grows, so a landing is still audible and a churning heap is not a rattle.
+      const crowdGap = movingCount >= 150 ? 120 : movingCount >= 60 ? 60 : 28;
+      const crowdFloor = movingCount >= 150 ? .95 : movingCount >= 60 ? .6 : .40;
       if (list && list.length) {
         const nowMs = performance.now();
-        if (nowMs - lastAutoClink >= 28) {
+        if (nowMs - lastAutoClink >= crowdGap) {
           lastAutoClink = nowMs;
           for (let s = 0; s < list.length; s++) {
             const item = list[s];
-            if (item.strength <= .40) continue;
+            if (item.strength <= crowdFloor) continue;
             const hitStrength = Math.min(1, (item.strength - .30) / 3.2);
             const pan = typeof panAtFn === 'function' ? panAtFn(item.x) : 0;
             clink(hitStrength, item.radius, pan, Boolean(item.wall), false, s * .007);

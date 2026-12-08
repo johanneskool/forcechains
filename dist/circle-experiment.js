@@ -51,7 +51,7 @@
     return result;
   }
 
-  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip }) {
+  function createCircleExperiment({ trayTop, bulkRight, target = 800, bidisperse = true, capacity: requestedCapacity, timeStep, topPusher = false, waterfall = false, stackGame = false, topArch = false, puzzleId = null, realisticDisks = false, guidedPlacement = true, wrapX = false, gravityCenter = null, gravityStrength = 0, floorGrip, radiusScale = 1 }) {
     const { chamber, pistonHalfWidth, maxDiscs, stackLayout, topArchLayout, centeredOpening } = root.forceModel;
     const rawPuzzle = stackGame && puzzleId && root.forcePuzzles ? root.forcePuzzles.getLevel(puzzleId) : null;
     const puzzle = rawPuzzle && rawPuzzle.engine !== 'continuum' ? rawPuzzle : null;
@@ -68,7 +68,10 @@
     const columns = Math.max(2, Math.round(Math.sqrt(target * usable / fillHeight * Math.sqrt(3) / 2)));
     const rows = Math.ceil(target / columns);
     const archSeed = topArch ? prepareTopArch(trayTop, bulkRight, target, capacity) : null;
-    const radius = puzzle?.layout.radius ?? archSeed?.radius ?? Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
+    const baseRadius = puzzle?.layout.radius ?? archSeed?.radius ?? Math.min(usable / (2.01 * columns + 1), fillHeight / (Math.sqrt(3) * rows + 1));
+    // The rig scenes shrink the discs so a few hundred of them have room to move and can
+    // be seen as individual bodies instead of filling the chamber wall to wall.
+    const radius = baseRadius * radiusScale;
     const solver = root.forceCircleSolver.createCircleSolver({
       capacity, realisticDisks, deferCompliance: stackGame, left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius, topPusher: useTopPusher,
       fixedSide: puzzle ? puzzle.layout.fixedSide !== false : stackGame,
@@ -387,6 +390,7 @@
     return {
       // What the solver actually believes about the rig, for the worker echo and tests.
       get rig() { return solver.rig; },
+      setGravity(center, strength) { solver.setGravity({ center, strength }); },
       realisticDisks, stackGate, stackGate2, get puzzleTargetId() { return puzzleTargetId; }, disks, diskLoads, loadCounts, maxLoads, homeRight: bulkRight, piston, step,
       contacts: { columns: { i,j,x,y,compression,flags }, get size() { return contactCount; } },
       setTrayBounds(top) { trayTop = top; solver.setTop(top); return false; },

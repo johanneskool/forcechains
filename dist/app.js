@@ -52,8 +52,8 @@ let undoCount = 0; // aggregated into collapse/medal/record meta; no per-undo ro
 let restartArmedUntil = 0; // two-step confirm for the destructive Restart
 let stackTtfmMs = 0; // time to first move, reported with the level's first collapse/medal row
 const waterfall = !stackGame && query.get('waterfall') === '1';
-// Sandbox experiments, still work in progress: a toroidal chamber (no side walls) and a
-// point mass instead of uniform gravity. Sandbox only; the game never sees them.
+// Sandbox scenes: a toroidal chamber (no side walls) and a point mass instead of uniform
+// gravity. Sandbox only; the game never sees them.
 const rigWrap = !stackGame && query.get('wrap') === '1';
 const rigPlanet = !stackGame ? Math.max(0, Math.min(400, Number(query.get('planet')) || 0)) : 0;
 let pusherAxis = !stackGame && query.get('pusher') === 'top' ? 'y' : 'x';
@@ -1176,10 +1176,17 @@ function reset(demo = false) {
     // on; a level asks for it through layout.compliant.
     realisticDisks: Boolean(stackGame && currentPuzzle?.layout?.compliant),
     topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null,
+    // The point mass is switched on after the tray settles, not at creation: a pile that
+    // settles *under* the field is already in equilibrium with it and never moves.
     wrapX: rigWrap,
-    gravityCenter: rigPlanet ? { x: (chamber.left + trayRight) / 2, y: chamber.floor / 2 } : null,
-    gravityStrength: rigPlanet
+    gravityCenter: null,
+    gravityStrength: 0,
+    // Room to watch: the point-gravity scene uses smaller discs so the ball can be read
+    // as individual bodies instead of a wall-to-wall packing.
+    radiusScale: rigPlanet ? .62 : 1
   };
+  const rigCenter = { x: (chamber.left + trayRight) / 2, y: chamber.floor / 2 };
+  if (rigPlanet) setTimeout(() => experiment?.setGravity?.(rigCenter, rigPlanet), 1500);
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
     maxLoads: 16, threaded: true, plateLoad: 0, floorClosed: false,

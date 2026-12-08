@@ -130,6 +130,7 @@ function createThreadedCircleExperiment(options, updated, failed) {
       return true;
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
+    setGravity(center, strength) { send('gravity', { center, strength }); },
     placeOnStack(x, y, radius, density = 1) { send('placeOnStack', { x, y, radius, density }); },
     placeFree(x, y, radius, density = 1, grace = 0, mode = 'axis') { send('placeFree', { x, y, radius, density, grace, mode }); },
     // Mirrors the engine's search so the ghost can show where the disc will really go.

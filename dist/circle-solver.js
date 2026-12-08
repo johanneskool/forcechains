@@ -275,12 +275,18 @@
         const vn = (vx[j] - vx[i]) * nx + (vy[j] - vy[i]) * ny;
         const hit = -vn;
         if (hit > .36 && separation <= hit * dt) {
-          if ((!hasContact[i] || !hasContact[j]) && vn < -1.15) {
+          if ((!hasContact[i] || !hasContact[j]) && gravK === 0 && vn < -1.15) {
             const bounce = -.22 * (vn + 1.15);
             if (bounce > targetBias) targetBias = bounce;
           }
-          const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
-          recordImpact(hit * impactMassFactor(i, j), x[i] + nx * radii[i], radNorm, 0);
+          // Sound only on a genuinely new contact, and only above a firmer knock once a
+          // pair is resting together: hasContact is per body, so a bias-driven jitter
+          // re-fired an "impact" every frame and made a settled heap rattle for ever.
+          const audible = hit > (gravK !== 0 ? 4 : (newContact ? .36 : 1.6));
+          if (audible) {
+            const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
+            recordImpact(hit * impactMassFactor(i, j), x[i] + nx * radii[i], radNorm, 0);
+          }
         }
       }
       // Pack directly into contiguous PSOR/projection buffers while values are hot in registers.
@@ -347,12 +353,14 @@
         const vn = outwardSpeed - vx[i] * nx - vy[i] * ny;
         const hit = -vn;
         if (hit > .36 && separation <= hit * dt) {
-          if (!hasContact[i] && j !== -1 && vn < -1.15) {
+          if (!hasContact[i] && gravK === 0 && j !== -1 && vn < -1.15) {
             const bounce = -.22 * (vn + 1.15);
             if (bounce > targetBias) targetBias = bounce;
           }
-          const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
-          recordImpact(hit * impactMassFactor(i, -1), x[i] + nx * radii[i], radNorm, 1);
+          if (hit > (gravK !== 0 ? 4 : (newContact ? .36 : 1.6))) {
+            const radNorm = Math.max(0, Math.min(1, (radii[i] * (1 / Math.max(1e-4, radius)) - .72) * (1 / .28)));
+            recordImpact(hit * impactMassFactor(i, -1), x[i] + nx * radii[i], radNorm, 1);
+          }
         }
       }
       const masses = invMass[i];
@@ -856,7 +864,7 @@
       const swap = prevActive; prevActive = active; active = swap;
       prevContacts = contacts;
       contacts = solveCount = ddCount = dwCount = 0;
-      if (plateAwake) {
+      if (plateAwake && gravK === 0) {
         if (plateTarget !== null) {
           // Critically damped, force- and speed-limited bench leadscrew servo tracking plateTarget 1:1.
           const rawForce = 480 * (plate - plateTarget) + 78 * plateVelocity;
@@ -866,6 +874,11 @@
           const force = pressure * 1.9 + .36 * Math.max(0, pressure - 50) ** 2;
           plateVelocity = (plateVelocity + dt * (13 * (plateRest - plate) - force) * plateInvMass) / (1 + 12 * dt);
         }
+      } else if (gravK !== 0) {
+        // In a point-gravity scene the press has nothing to press: left on its pressure
+        // servo it chases the floating ball, ghosts into it and springs back for ever.
+        plate = plateRest;
+        plateVelocity = 0;
       }
       for (let i = 0; i < length; i++) {
         // A point mass has to reach sleeping bodies too: a settled pile never wakes on
@@ -877,9 +890,19 @@
           // Point mass with softening: a = k * r_hat / (r^2 + soft^2)
           const dx = gravX - x[i], dy = gravY - y[i];
           const d2 = dx * dx + dy * dy + gravSoftSq;
-          const inv = gravK / (d2 * Math.sqrt(d2));
+          // Cap the pull: an uncapped 1/r^2 turns the core into a pinball machine, flinging
+          // discs out at hundreds of units per second and rattling for ever. A capped core
+          // behaves like a body of uniform density instead.
+          const accel = Math.min(gravK / d2, 26);
+          const inv = accel / Math.sqrt(d2);
           vx[i] += dx * inv * dt;
           vy[i] += dy * inv * dt;
+          // Several hundred discs falling into one point never settle without some drag:
+          // they keep crashing together and the rattle never stops. A viscous medium
+          // lets the ball settle into a body instead of a permanent collision cascade.
+          const medium = 1 / (1 + 40 * dt);
+          vx[i] *= medium;
+          vy[i] *= medium;
         } else {
           vy[i] = (vy[i] + gravity * dt) * air;
         }
@@ -1116,6 +1139,13 @@
 
     return {
       add, remove, step, x, y, vx, vy, spin, angle, present, awake, hasContact, cellY, radius,
+      setGravity({ center = null, strength = 0 } = {}) {
+        gravX = center ? center.x : 0;
+        gravY = center ? center.y : 0;
+        gravK = center ? strength : 0;
+        resting = false;
+        wakeAll();
+      },
       setTop(value) {
         top = value;
         if (topPusher) {
