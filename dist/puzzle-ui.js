@@ -79,7 +79,11 @@ function goalLadderText(level) {
   if (!g) return '';
   const n = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v);
   if (g.type === 'rescue') {
-    return `Free the amber disc \u00b7 Silver \u2264${g.silver} \u00b7 Gold \u2264${g.gold} pulls`;
+    // U10: bronze is the only tier on any level that is not a number (the 99
+    // is a sentinel), so without the label a player scanning the ladder for
+    // their first target found no row that called itself bronze. Only the name
+    // changes; the harder silver/gold pulls stay as they were.
+    return `Bronze: free the amber disc \u00b7 Silver \u2264${g.silver} \u00b7 Gold \u2264${g.gold} pulls`;
   }
   const triple = g.type === 'height'
     ? `Bronze +${n(g.bronze)} \u00b7 Silver +${n(g.silver)} \u00b7 Gold +${n(g.gold)}`

@@ -395,6 +395,68 @@ async function romanScenario({ cdp, BASE, note }) {
   }
 }
 
+// --level=rescue (U10): L3 is the only level whose bronze is words, not a
+// number (goal.bronze is the sentinel 99). The popover must still call that row
+// Bronze so a player scanning for their first target finds one, and in play U1's
+// rule still holds: one tier on the line, and no Silver/Gold beside a failure.
+async function rescueScenario({ cdp, BASE, note }) {
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const evalJs = async expr => {
+    const res = await cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, sid);
+    if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
+    return res.result?.value;
+  };
+  await cdp.send('Page.enable', {}, sid);
+  await cdp.send('Runtime.enable', {}, sid);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: VIEWPORT.w, height: VIEWPORT.h, deviceScaleFactor: 1, mobile: true }, sid);
+  fs.mkdirSync(OUT, { recursive: true });
+  await cdp.send('Page.navigate', { url: `${BASE}/?stack=1&level=rescue` }, sid);
+  let ready = false;
+  for (let i = 0; i < 80; i++) {
+    await sleep(150);
+    ready = await evalJs(`Boolean(typeof puzzleSession !== 'undefined' && puzzleSession && typeof stackRound !== 'undefined' && stackRound)`);
+    if (ready) break;
+  }
+  if (!ready) throw new Error('L3 rescue never reached a live session');
+
+  const play = await evalJs(READ);
+  // "gold disc" is the amber target on the board, not a medal (same strip the
+  // unit test applies); everything else on the play line must name one tier.
+  const playLine = String(play.goalText || '').replace(/\bgold disc\b/gi, '');
+  console.log(`build: ${play.stamp}`);
+  console.log(`L3 in play: ${JSON.stringify(play.goalText)}`);
+  note(play.goalShown, 'L3 shows a goal line');
+  note(/bronze/i.test(playLine), `in play L3 names its bronze target: ${JSON.stringify(play.goalText)}`);
+  note(!REWARD.test(playLine), `in play L3 names no Silver/Gold beside the prompt: ${JSON.stringify(play.goalText)}`);
+
+  await evalJs(`document.getElementById('levels-button')?.click()`);
+  await sleep(400);
+  let open = await evalJs(POP);
+  if (!open) {
+    await evalJs(`document.getElementById('levels-menu')?.showPopover?.()`);
+    await sleep(300);
+    open = await evalJs(POP);
+  }
+  console.log(`L3 popover ladder: ${JSON.stringify(open?.text)} (${open ? `${open.w}x${open.h} px, ${open.lines} line(s), row ${open.rowH} px` : 'no active node'})`);
+  note(Boolean(open), 'L3: the Levels popover has an active row to measure');
+  if (open) {
+    const WANT = 'Bronze: free the amber disc \u00b7 Silver \u22644 \u00b7 Gold \u22642 pulls';
+    const suffix = open.text.slice(WANT.length);
+    note(open.text.startsWith(WANT) && (suffix === '' || /^ \u00b7 WR /.test(suffix)),
+      `L3: the popover labels the amber-disc bronze and keeps the harder pulls ladder: ${JSON.stringify(open.text)}`);
+    note(/Bronze/.test(open.text) && /Silver/.test(open.text) && /Gold/.test(open.text),
+      'L3: all three tier names are on screen');
+    note(open.lines <= 3, `L3: the ladder fits in ${open.lines} line(s)`);
+    note(!open.clipped, 'L3: the ladder tag is not clipped horizontally');
+    note(open.menuScrolls === false, 'L3: the popover does not scroll sideways');
+    note(open.pageScroll === false, 'L3: the page does not scroll sideways with the popover open');
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, sid);
+    fs.writeFileSync(path.join(OUT, `goal-copy-rescue-popover-${VIEWPORT.w}.png`), Buffer.from(data, 'base64'));
+    await evalJs(`document.getElementById('levels-menu')?.hidePopover?.()`);
+  }
+}
+
 const READ = `(() => {
   const vis = el => Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
   const goal = document.getElementById('level-goal');
@@ -469,6 +531,17 @@ async function main() {
         console.error(`\nFAIL @ ${BASE}`);
       } else {
         console.log(`\nok   masonry goal copy holds @ ${BASE}`);
+      }
+      process.exitCode = exitCode;
+      return;
+    }
+    if (ARG_LEVEL === 'rescue') {
+      await rescueScenario({ cdp, BASE, note });
+      if (bad.length) {
+        exitCode = 1;
+        console.error(`\nFAIL @ ${BASE}`);
+      } else {
+        console.log(`\nok   rescue goal copy holds @ ${BASE}`);
       }
       process.exitCode = exitCode;
       return;

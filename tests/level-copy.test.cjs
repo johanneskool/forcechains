@@ -149,8 +149,10 @@ test('the Levels popover carries the full ladder for every level, masonry includ
     const tag = ctx.puzzleGoalTag(level);
     const g = level.goal;
     if (g.type === 'rescue') {
-      // Its bronze is the amber disc, named in words rather than as "Bronze".
-      assert.match(tag, /Free the amber disc/i, `${level.id}: no bronze target in ${JSON.stringify(tag)}`);
+      // U10: its bronze is the amber disc, and the word "Bronze" must still be
+      // on the row so a player scanning for their first target can find it.
+      assert.equal(tag, 'Bronze: free the amber disc · Silver ≤4 · Gold ≤2 pulls',
+        `${level.id}: bronze target is unlabelled: ${JSON.stringify(tag)}`);
     } else {
       assert.match(tag, /Bronze/i, `${level.id}: no bronze target in ${JSON.stringify(tag)}`);
     }
@@ -167,7 +169,11 @@ test('the Levels popover carries the full ladder for every level, masonry includ
   // The masonry levels are the regression: span in metres, height in discs.
   assert.equal(ctx.puzzleGoalTag(catalog.byId.lintel), 'Bronze 3 \u00b7 Silver 3.6 \u00b7 Gold 4.6 span');
   assert.equal(ctx.puzzleGoalTag(catalog.byId.wedge), 'Bronze 2 \u00b7 Silver 2.8 \u00b7 Gold 3.5 span');
-  assert.equal(ctx.puzzleGoalTag(catalog.byId.cushion), 'Bronze +0.6 \u00b7 Silver +1.3 \u00b7 Gold +2 discs');
+  assert.equal(ctx.puzzleGoalTag(catalog.byId.cushion), 'Bronze +0.6 · Silver +1.3 · Gold +2 discs');
+  // U10: the rescue label is the only bronze that is words. Silo shares the
+  // pulls unit but its bronze is a real number and silver/gold demand fewer
+  // pulls (harder), so that ladder must not be bent into rescue's shape.
+  assert.equal(ctx.puzzleGoalTag(catalog.byId.silo), 'Bronze 4 · Silver 2 · Gold 1 pulls');
   // The Roman Arch's score is removed blocks *plus* seated crown loads and only
   // four blocks exist, so "5 removed" / "6 removed" would name supports that are
   // not on the board.
