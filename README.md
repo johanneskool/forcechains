@@ -5,8 +5,8 @@ An interactive, zero-dependency photoelastic polariscope simulator and puzzle ga
 Drag polycarbonate discs, squeeze the side press, open the floor shutter, and watch hidden granular force chains light up through stress-induced birefringence (CIE 1931 Michel–Lévy interference colors).
 
 - **Puzzles (16 levels + Daily Arch):** <https://play.jkool.dev/>
-- **Sandbox Simulator:** <https://forcechains.jkool.dev/>
-- **Emergent 2D FEM Lab:** <https://forcechains.jkool.dev/continuum>
+- **Disc sandbox:** <https://forcechains.jkool.dev/> — a free tray of polycarbonate discs (800 on a desktop, 400 on a compact screen; the logarithmic slider spans 40–3,000), pressure and filter-angle controls, the side-push and top-push arch scenes, and the Waterfall.
+- **Continuum Lab (2D FEM):** <https://forcechains.jkool.dev/continuum>
 
 ## Highlights
 
