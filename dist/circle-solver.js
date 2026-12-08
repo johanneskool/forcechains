@@ -289,6 +289,13 @@
       return plate + (topPusher ? y[i] : -x[i]) - r;
     }
 
+    // The floor opening's edge is a rounded lip, not a knife edge. Supporting the
+    // floor a fraction of a radius past each lip stops a disc whose centre crosses
+    // the edge from hanging half through it. A true point contact was tried and
+    // destabilised the catenary arch; this stays a plane contact, just wider.
+    const LIP_REACH_FRACTION = .38;
+    function lipReach(r) { return r * LIP_REACH_FRACTION; }
+
     function farWallGap(i, r) {
       return (topPusher ? right - x[i] : y[i] - top) - r;
     }
@@ -410,7 +417,7 @@
         } else if (w === -5) {
           const sep = farWallGap(i, rI);
           if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
-        } else if (closed || (y[i] <= floor && (x[i] < gateLeft || x[i] > gateRight) && (x[i] < gate2Left || x[i] > gate2Right))) {
+        } else if (closed || (y[i] <= floor && (x[i] < gateLeft + lipReach(rI) || x[i] > gateRight - lipReach(rI)) && (x[i] < gate2Left + lipReach(rI) || x[i] > gate2Right - lipReach(rI)))) {
           const sep = floor - y[i] - rI;
           if (sep < skin) contactWall(i, -4, 0, 1, sep);
         }
@@ -532,7 +539,7 @@
                 if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -5; } else verletValid = false;
                 if (sep < skin) contactWall(i, -5, topPusher ? 1 : 0, topPusher ? 0 : -1, sep);
               }
-              if (closed || (yI <= floor && (xI < gateLeft || xI > gateRight) && (xI < gate2Left || xI > gate2Right))) {
+              if (closed || (yI <= floor && (xI < gateLeft + lipReach(rI) || xI > gateRight - lipReach(rI)) && (xI < gate2Left + lipReach(rI) || xI > gate2Right - lipReach(rI)))) {
                 sep = floor - yI - rI;
                 if (sep < verletSkin) {
                   if (vwCount < vwCap) { vwI[vwCount] = i; vwWall[vwCount++] = -4; } else verletValid = false;
