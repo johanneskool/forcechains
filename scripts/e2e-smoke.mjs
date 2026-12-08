@@ -342,6 +342,22 @@ const SCENARIOS = [
       p.photoelasticResources === 0)
   },
   {
+    name: 'Tap cue on pull levels only',
+    path: '/?stack=1&level=hollow',
+    waitMs: 700,
+    minBrightPct: 0.5,
+    interact: async ({ evalJs }) => {
+      const pull = await evalJs(`({ cue: document.querySelector('.experiment')?.dataset.cue ?? null, type: currentPuzzle?.goal?.type })`);
+      // Same page, a build level: the cue must not appear.
+      await evalJs(`selectPuzzle('vault')`);
+      await new Promise(r => setTimeout(r, 900));
+      const build = await evalJs(`({ cue: document.querySelector('.experiment')?.dataset.cue ?? null, type: currentPuzzle?.goal?.type })`);
+      return { pull, build };
+    },
+    check: (_p, r) => Boolean(r?.pull?.type === 'excavate' && r.pull.cue === 'pull' &&
+      r?.build?.type === 'height' && !r.build.cue)
+  },
+  {
     name: 'L1 Vault (desktop)',
     path: '/?stack=1&level=vault',
     waitMs: 650,

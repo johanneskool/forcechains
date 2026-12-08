@@ -411,7 +411,11 @@ function updateWrLine() {
     wrLine.hidden = true;
     return;
   }
-  wrLine.textContent = `Best ${formatGlobalScore(currentPuzzle, own)} \u00b7 WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
+  // A first attempt has no best to compare against; lead with the target instead
+  // of printing "Best +0.0".
+  wrLine.textContent = own > 0
+    ? `Best ${formatGlobalScore(currentPuzzle, own)} \u00b7 WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`
+    : `Target: WR ${formatGlobalScore(currentPuzzle, gr.worldBest)}`;
   wrLine.hidden = false;
 }
 
@@ -1867,6 +1871,26 @@ function startArchDemo(axis) {
 }
 archButton.addEventListener('click', () => startArchDemo('x'));
 topArchButton.addEventListener('click', () => startArchDemo('y'));
+const drainButton = document.querySelector('#drain');
+drainButton?.addEventListener('click', () => {
+  // avidiax's experiment: the floor goes away without a press to shape the pile
+  // first. Whatever holds, held because of how the discs sit.
+  selectPusher('x');
+  reset(false);
+  controlsMenu.hidePopover?.();
+  // A narrow hole under an unpressed pile. A wide opening just empties the tray;
+  // the question worth showing is whether a pile can bridge a small gap when
+  // nothing has pressed it into an arch first.
+  const holeMid = (chamber.left + trayRight) / 2;
+  const holeSpan = 1.7;
+  archGate = [holeMid - holeSpan, holeMid + holeSpan];
+  floorOpenedAt = performance.now();
+  cancelArchOpening();
+  experiment.releaseFloor(archGate[0], archGate[1]);
+  resetButton.hidden = false;
+  notice.textContent = 'A hole opens under the pile: the discs bridge it or pour through. Reset refills the tray.';
+  notice.hidden = false;
+});
 pressure.addEventListener('input', () => setPressure(Number(pressure.value)));
 const discScale = document.querySelector('#disc-scale');
 const discScaleValue = document.querySelector('#disc-scale-value');

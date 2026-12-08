@@ -1029,6 +1029,46 @@ function paintBoard(now, holdProgress) {
     const { x, y } = disk.body.getPosition();
     drawDisk(disk, x, y);
   }
+  // A pull level asks for a tap, and a tap is not discoverable on a touch screen.
+  // Ring the two discs that actually have nothing resting on them, for the first
+  // seconds of the attempt, and stop the moment the player moves.
+  stage.dataset.cue = '';
+  if (stackGame && currentPuzzle && puzzleSession && puzzleSession.moveCount === 0 &&
+      (currentPuzzle.goal.type === 'excavate' || currentPuzzle.goal.type === 'unclog' || currentPuzzle.goal.type === 'rescue') &&
+      performance.now() - stackRoundStartedAt < 6000) {
+    const free = [];
+    const live = experiment.disks.filter(d => !d.hidden && !d.pinned);
+    for (const disk of live) {
+      if (disk.isTarget) continue;
+      const p1 = disk.body.getPosition();
+      let buried = false;
+      for (const other of live) {
+        if (other === disk) continue;
+        const p2 = other.body.getPosition();
+        if (p2.y >= p1.y) continue;                       // world y grows downward
+        if (Math.abs(p2.x - p1.x) >= disk.radius + other.radius) continue;
+        if (p1.y - p2.y >= disk.radius + other.radius) continue;
+        buried = true;
+        break;
+      }
+      if (!buried) free.push(disk);
+      if (free.length >= 2) break;
+    }
+    const phase = (now % 1200) / 1200;
+    const sway = 0.5 + 0.5 * Math.sin(phase * Math.PI * 2);
+    ctx.save();
+    for (const disk of free) {
+      const { x, y } = disk.body.getPosition();
+      ctx.strokeStyle = `rgba(255, 236, 176, ${(0.18 + 0.3 * sway).toFixed(3)})`;
+      ctx.lineWidth = .045;
+      ctx.beginPath();
+      ctx.arc(x, y, disk.radius * (1.5 + 0.22 * sway), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    stage.dataset.cue = free.length ? 'pull' : '';
+    if (free.length) requestFrame();
+  }
   if (lens && !renderGpuOptics) drawForces(now);
   // Reactive optical-bench lighting: subtle caustic bloom behind high-stress stones & soft lamp focus under hand.
   if (stackGame && experiment?.disks?.length) {
