@@ -127,7 +127,11 @@ export async function onRequestGet(context) {
     'Content-Type': 'application/json',
     'Cache-Control': 'public, max-age=60, stale-while-revalidate=300'
   };
-  const EDGE_CACHE_KEY = 'https://forcechains.internal/api/records';
+  // One cache entry per minute. A fixed key relied on the Cache API honouring the
+  // response's max-age, and it did not: the same body (identical updatedAt) was still
+  // being served seven minutes later, so no player ever saw a new record. Bucketing the
+  // key bounds staleness to a minute no matter what the cache does with TTLs.
+  const EDGE_CACHE_KEY = `https://forcechains.internal/api/records/${Math.floor(Date.now() / 60000)}`;
   let edgeCache = null;
   try { edgeCache = globalThis.caches?.default || null; } catch { /* No cache API here. */ }
   if (edgeCache) {
