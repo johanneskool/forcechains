@@ -44,7 +44,9 @@ function formatNextDailyCountdown(now = new Date()) {
   return h > 0 ? `Next in ${h}h ${String(m).padStart(2, '0')}m` : `Next in ${m}m`;
 }
 const telemetry = typeof forceTelemetry !== 'undefined'
-  ? forceTelemetry.createTelemetry({ active: isPuzzlesHost || (stackGame && query.get('telemetry') === '1'), build: buildId })
+  // Both hosts serve the same game and the collector already allows both origins, so a
+  // record set on forcechains.jkool.dev has to be recorded too — it used to vanish there.
+  ? forceTelemetry.createTelemetry({ active: isPuzzlesHost || isProdSandboxHost || (stackGame && query.get('telemetry') === '1'), build: buildId })
   : null;
 const puzzleAttemptCount = new Map();
 let stackRoundStartedAt = 0;
