@@ -808,9 +808,10 @@ function clipDiskContacts(disk, x, y) {
   }
 }
 
-// Horizontal guides used to be painted straight across the heap, which read as the
-// discs being see-through. Stroke only the spans where no disc's silhouette crosses.
-function strokeGuideY(y, x0, x1) {
+// Horizontal guides are etched into the backdrop rather than printed on top of the
+// heap: a dark cut, a lit lower lip and the tint sitting in the groove. They break at
+// every disc silhouette, so a guide reads as part of the wall behind the pile.
+function guideSpans(y, x0, x1) {
   const spans = [];
   for (const d of experiment.disks) {
     if (d.hidden) continue;
@@ -820,32 +821,46 @@ function strokeGuideY(y, x0, x1) {
     const half = Math.sqrt(d.radius * d.radius - dy * dy);
     spans.push([p.x - half, p.x + half]);
   }
-  if (!spans.length) {
-    ctx.beginPath();
-    ctx.moveTo(x0, y);
-    ctx.lineTo(x1, y);
-    ctx.stroke();
-    return;
-  }
+  if (!spans.length) return [[x0, x1]];
   spans.sort((a, b) => a[0] - b[0]);
+  const out = [];
   let cursor = x0;
   for (const [a, b] of spans) {
     if (b <= cursor) continue;
-    if (a > cursor) {
-      ctx.beginPath();
-      ctx.moveTo(cursor, y);
-      ctx.lineTo(Math.min(a, x1), y);
-      ctx.stroke();
-    }
+    if (a > cursor) out.push([cursor, Math.min(a, x1)]);
     cursor = Math.max(cursor, b);
-    if (cursor >= x1) return;
+    if (cursor >= x1) return out;
   }
-  if (cursor < x1) {
+  if (cursor < x1) out.push([cursor, x1]);
+  return out;
+}
+
+function etchGuideY(y, x0, x1, tint, grooveW = .03, tintW = .016) {
+  const spans = guideSpans(y, x0, x1);
+  ctx.save();
+  ctx.lineCap = 'butt';
+  for (const [a, b] of spans) {
+    if (b - a < .01) continue;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.lineWidth = grooveW * 1.7;
     ctx.beginPath();
-    ctx.moveTo(cursor, y);
-    ctx.lineTo(x1, y);
+    ctx.moveTo(a, y + grooveW * .35);
+    ctx.lineTo(b, y + grooveW * .35);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+    ctx.lineWidth = grooveW * .6;
+    ctx.beginPath();
+    ctx.moveTo(a, y - grooveW * .55);
+    ctx.lineTo(b, y - grooveW * .55);
+    ctx.stroke();
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = tintW;
+    ctx.beginPath();
+    ctx.moveTo(a, y);
+    ctx.lineTo(b, y);
     ctx.stroke();
   }
+  ctx.restore();
 }
 
 function drawDisk(disk, x, y, raised = 0, opacity = 1) {
@@ -1389,11 +1404,7 @@ function paintBoard(now, holdProgress) {
       }
       if (stackRound.best < stackRound.start - .02) {
         const bestY = stackRound.best;
-        ctx.strokeStyle = 'rgba(255, 219, 145, 0.52)';
-        ctx.lineWidth = Math.max(.02, 1.1 * css);
-        ctx.setLineDash([5 * css, 4 * css]);
-        strokeGuideY(bestY, chamber.left, right);
-        ctx.setLineDash([]);
+        etchGuideY(bestY, chamber.left, right, 'rgba(255, 219, 145, 0.82)', Math.max(.022, 1.2 * css), Math.max(.014, .8 * css));
         ctx.fillStyle = '#f2ce80';
         ctx.beginPath();
         ctx.moveTo(chamber.left, bestY);
@@ -1467,14 +1478,8 @@ function paintBoard(now, holdProgress) {
           : nextM.tier === 1 ? '#f6ba8a'
           : nextM.tier === 2 ? '#e4eef5'
           : '#ffe394';
-        ctx.strokeStyle = lineCol;
-        ctx.lineWidth = Math.max(.024, 1.4 * css);
-        ctx.setLineDash([7 * css, 4 * css]);
-        ctx.beginPath();
-        ctx.moveTo(chamber.left, goalY);
-        ctx.lineTo(right, goalY);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        const etchTint = lineCol.replace(/,\s*([\d.]+)\)$/, (m, a) => `, ${Math.min(.95, Number(a) + .16)})`);
+        etchGuideY(goalY, chamber.left, right, etchTint, Math.max(.026, 1.5 * css), Math.max(.016, .9 * css));
         ctx.font = `700 ${Math.max(.24, 11 * css)}px system-ui`;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
@@ -1555,11 +1560,8 @@ function paintBoard(now, holdProgress) {
         const isHeightGoal = !currentPuzzle || currentPuzzle.goal.type === 'height';
         const beatsBest = isHeightGoal && newTop < stackRound.best - .02;
         if (beatsBest) {
-          ctx.strokeStyle = 'rgba(120, 178, 255, 0.70)'; // blue: your best, not a placement verdict
-          ctx.lineWidth = Math.max(.024, 1.4 * ratio / scale);
-          ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
-          strokeGuideY(newTop, chamber.left, right);
-          ctx.setLineDash([]);
+          // blue: your best, not a placement verdict
+          etchGuideY(newTop, chamber.left, right, 'rgba(120, 178, 255, 0.90)', Math.max(.022, 1.3 * ratio / scale), Math.max(.014, .9 * ratio / scale));
           const delta = (stackRound.start - newTop) / stackRound.diameter;
           const fontPx = Math.max(.26, 12 * ratio / scale);
           ctx.font = `600 ${fontPx}px system-ui`;
