@@ -177,9 +177,17 @@ function createThreadedCircleExperiment(options, updated, failed) {
       }
       return null;
     },
+    // Mirrors the engine's canPlaceFree, bounds included: without the wall/floor test
+    // the ghost said "legal" for a spot the worker refused (the floor of this chamber
+    // is higher than the visual tank), so releases lit up green and placed nothing.
     canPlaceFree(x, y, radius) {
-      const disks = this.disks || [];
-      for (const d of disks) {
+      if (!(radius > 0)) return false;
+      const left = options.left, right = options.bulkRight, top = options.trayTop, floor = options.floor;
+      if (Number.isFinite(left) && x - radius < left + .02) return false;
+      if (Number.isFinite(right) && x + radius > right - .02) return false;
+      if (Number.isFinite(top) && y - radius < top) return false;
+      if (Number.isFinite(floor) && y + radius > floor) return false;
+      for (const d of (this.disks || [])) {
         if (d.hidden) continue;
         const p = d.body.getPosition();
         const dx = p.x - x, dy = p.y - y;

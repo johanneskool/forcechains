@@ -1164,7 +1164,9 @@ function reset(demo = false) {
     renderGpuOptics = createGpuOptics(opticalLayer, trayCapacity);
   }
   syncOpticalLayer();
-  const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
+  // left/floor travel with the options so the threaded client can mirror the engine's
+  // placement bounds instead of only checking overlaps.
+  const options = { trayTop, left: chamber.left, floor: chamber.floor, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, bidisperse, timeStep: physicsTimeStep,
     // Soft and heavy discs only behave soft when the solver's contact compliance is
     // on; a level asks for it through layout.compliant.

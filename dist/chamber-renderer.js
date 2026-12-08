@@ -1518,7 +1518,7 @@ function paintBoard(now, holdProgress) {
         const isHeightGoal = !currentPuzzle || currentPuzzle.goal.type === 'height';
         const beatsBest = isHeightGoal && newTop < stackRound.best - .02;
         if (beatsBest) {
-          ctx.strokeStyle = 'rgba(136, 238, 178, 0.65)';
+          ctx.strokeStyle = 'rgba(120, 178, 255, 0.70)'; // blue: your best, not a placement verdict
           ctx.lineWidth = Math.max(.024, 1.4 * ratio / scale);
           ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
           ctx.beginPath();
@@ -1530,7 +1530,7 @@ function paintBoard(now, holdProgress) {
           const fontPx = Math.max(.26, 12 * ratio / scale);
           ctx.font = `600 ${fontPx}px system-ui`;
           ctx.textBaseline = 'bottom';
-          ctx.fillStyle = '#9cf5be';
+          ctx.fillStyle = '#a9ccff';
           // Avoid colliding with the right-wall BRONZE/SILVER/GOLD label when near the target line.
           const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, stackRound.medal);
           const targetVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
@@ -1559,8 +1559,8 @@ function paintBoard(now, holdProgress) {
         }
         const fallsThrough = overOpenChute && supports === 0;
         if (fallsThrough) {
-          // Honest drop-through warning into the open chute (never draw a fake floor shadow on thin air!).
-          ctx.strokeStyle = 'rgba(255, 118, 96, 0.58)';
+          // A legal drop that will lose the disc: a warning (amber), not a refusal (red).
+          ctx.strokeStyle = 'rgba(255, 190, 92, 0.62)';
           ctx.lineWidth = Math.max(.026, 1.4 * ratio / scale);
           ctx.setLineDash([4 * ratio / scale, 4 * ratio / scale]);
           ctx.beginPath();
@@ -1581,44 +1581,47 @@ function paintBoard(now, holdProgress) {
           ctx.ellipse(clampedX, landingY + r * .18, shadowR, shadowR * .48, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          const causticRgb = item.heavy ? '245, 199, 107'
-            : supports >= 2 ? '140, 238, 180'
-            : supports === 1 ? '255, 190, 92'
-            : '232, 140, 106';
-          // Subtle focused caustic halo at the landing saddle (zero flat dashed circle!)
+          // A landing halo, not a verdict: it only says where the disc will settle.
+          const causticRgb = '196, 220, 210';
           const cg = ctx.createRadialGradient(clampedX, landingY, r * .25, clampedX, landingY, r * 1.35);
-          cg.addColorStop(0, `rgba(${causticRgb}, 0.22)`);
+          cg.addColorStop(0, `rgba(${causticRgb}, 0.18)`);
           cg.addColorStop(1, `rgba(${causticRgb}, 0)`);
           ctx.fillStyle = cg;
           ctx.beginPath();
           ctx.arc(clampedX, landingY, r * 1.35, 0, Math.PI * 2);
           ctx.fill();
         }
-        const causticRgb = fallsThrough ? '255, 118, 96'
-          : item.heavy ? '245, 199, 107'
-          : item.soft ? '148, 236, 224'
-          : supports >= 2 ? '140, 238, 180'
-          : supports === 1 ? '255, 190, 92'
-          : '232, 140, 106';
+        // One channel, one meaning. The fill says what the disc is made of; the ring
+        // says what will happen if you let go. Solid mint = placed exactly here,
+        // dashed mint = it will slide a little to fit, red = nothing will happen.
+        const materialRgb = item.heavy ? '245, 199, 107' : item.soft ? '148, 236, 224' : '176, 206, 196';
+        const verdict = freeSpot
+          ? (Math.hypot(freeX - clampedX, freeY - stackHoverPoint.y) > .01 ? 'slide' : 'place')
+          : 'seat';
 
-        // Translucent shaded glass/brass stone preview at the release position.
         const pg = ctx.createRadialGradient(clampedX - r * .3, previewY - r * .3, r * .08, clampedX, previewY, r);
         if (item.heavy) {
           pg.addColorStop(0, 'rgba(255, 234, 168, 0.62)');
           pg.addColorStop(.62, 'rgba(214, 162, 68, 0.42)');
           pg.addColorStop(1, 'rgba(138, 96, 26, 0.55)');
         } else {
-          pg.addColorStop(0, `rgba(${causticRgb}, 0.34)`);
+          pg.addColorStop(0, `rgba(${materialRgb}, 0.34)`);
           pg.addColorStop(.68, 'rgba(146, 188, 180, 0.18)');
-          pg.addColorStop(1, `rgba(${causticRgb}, 0.48)`);
+          pg.addColorStop(1, `rgba(${materialRgb}, 0.48)`);
         }
         ctx.fillStyle = pg;
         ctx.beginPath();
         ctx.arc(clampedX, previewY, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = `rgba(${causticRgb}, 0.72)`;
+        const verdictStroke = verdict === 'refuse' ? 'rgba(232, 140, 106, 0.62)'
+          : verdict === 'slide' ? 'rgba(140, 238, 180, 0.60)'
+          : 'rgba(140, 238, 180, 0.85)';
+        if (verdict === 'slide') ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
+        if (verdict === 'refuse') ctx.setLineDash([3 * ratio / scale, 5 * ratio / scale]);
+        ctx.strokeStyle = verdictStroke;
         ctx.lineWidth = Math.max(.028, 1.4 * ratio / scale);
         ctx.stroke();
+        ctx.setLineDash([]);
       } else if (stackHoverPoint.x >= chamber.left && stackHoverPoint.x <= right &&
           stackHoverPoint.y >= trayTop && stackHoverPoint.y <= chamber.floor) {
         ctx.setLineDash([4 * ratio / scale, 4 * ratio / scale]);

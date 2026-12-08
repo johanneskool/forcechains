@@ -555,6 +555,14 @@ function selectPuzzle(id) {
   reset();
 }
 
+// If the worker refuses, put the disc where the game always used to put it rather
+// than leaving the hand full and the board unchanged with no explanation.
+function retryAsSeat(point, item) {
+  if (!point || !item) return false;
+  const disk = experiment.placeOnStack?.(point.x, point.y, item.radius, item.density);
+  return Boolean(disk);
+}
+
 function finishStackPlacement(accepted) {
   stackPlacing = false;
   const undoPushed = stackUndoPushedForPlace;
@@ -575,7 +583,16 @@ function finishStackPlacement(accepted) {
       stackUndoHistory.pop();
       experiment.popStackUndo?.();
     }
-    showTransientHelp('Drag or tap open space above the pile.');
+    const item = stackHand[0];
+    const seated = item && retryAsSeat(stackLastPlaced, item);
+    if (seated) {
+      stackHand.shift();
+      if (stackRound) stackRound.placed++;
+      stackScorePending = true;
+      showTransientHelp('No room there — the disc went on top instead.');
+    } else {
+      showTransientHelp('Drag or tap open space above the pile.');
+    }
   }
   syncUndoButton();
   requestFrame();
