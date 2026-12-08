@@ -374,7 +374,7 @@ test('a collapse screen has exactly one primary, and the dock Undo is dead only 
   const syncFn = app.slice(app.indexOf('function syncUndoButton()'), app.indexOf('function pushStackUndo()'));
   assert.match(syncFn, /stackRound\?\.collapsed\)\s*&&\s*!undoRecoversCollapse\(\)/,
     'syncUndoButton must disable Undo on a collapse the restore cannot recover');
-  assert.match(app, /function undoRecoversCollapse\(\)[\s\S]{0,600}?engine === 'continuum'/,
+  assert.match(app, /function undoRecoversCollapse\(\)[\s\S]*?return currentPuzzle\?\.engine === 'continuum';/,
     'undoRecoversCollapse must be the continuum checkpoint, not a blanket yes');
   const undoFn = app.slice(app.indexOf('function undoStackMove()'), app.indexOf('function canPlaceInPuzzle()'));
   assert.match(undoFn, /stackRound\?\.collapsed && !undoRecoversCollapse\(\)/,

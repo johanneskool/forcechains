@@ -162,10 +162,11 @@ function showStackAction(kind) {
   const nextLabel = hasNext ? (compact ? 'Next →' : `Next: ${next.title} →`) : '';
   if (kind === 'collapse') {
     stage.classList.add('is-collapsed');
-    // Exactly one primary on a failure screen. Retry carries the brass. On the rigid
-    // stack the dock Undo is disabled here (its snapshot restore loses the fallen
-    // discs, so it re-collapses); on the continuum the dock has its own styling and
-    // its checkpoint undo genuinely rewinds, so nothing glows twice either way.
+    // Exactly one primary on a failure screen: Retry carries the brass on both
+    // engines. The rigid stack disables the dock Undo here (its snapshot restore
+    // loses the fallen discs, so it re-collapses); the continuum dock stays enabled
+    // because its checkpoint undo really rewinds, but it wears the plain dock
+    // styling, so there is never a second brass control.
     if (typeof syncUndoButton === 'function') syncUndoButton();
     // A collapse is a failure: say why, and offer the thing the player actually
     // wants next — another attempt. A medal badge or a "Next level" button here

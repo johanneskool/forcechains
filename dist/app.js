@@ -517,10 +517,11 @@ function measureRescueTargetLoad() {
 function undoRecoversCollapse() {
   // The continuum engine checkpoints its FEM state, so Undo really does rewind a
   // fracture. The rigid stack does not: the discs that fell while collapsing are
-  // culled again right after the snapshot restore (measured 8 dec on 7750a9b:
-  // 17 -> 15 -> 12 -> 5 -> 2 visible in 3.7 s, then a second collapse with a
-  // different reason), so the dock there is a button that looks like a way out and
-  // is not one. Only that path is disabled; the plaque's Retry is its single primary.
+  // culled again right after the snapshot restore (measured 8 dec on 7750a9b at
+  // 390x844, hard drop on the tip: Undo shows 15 of 17 discs, 14 and 12 follow, the
+  // round re-collapses at 561 ms with a different reason — "too many discs fell" —
+  // and 2 discs are left by 4 s), so the dock there is a button that looks like a way
+  // out and is not one. Only that path is disabled; Retry is the single brass control.
   return currentPuzzle?.engine === 'continuum';
 }
 

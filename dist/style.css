@@ -535,9 +535,9 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
 /* No brass glow on the dock while collapsed: the failure screen has exactly one
  * primary, the plaque's Retry (`.action-win`). The rigid stack disables the dock
  * there because its snapshot restore loses the fallen discs and the round
- * re-collapses (see undoRecoversCollapse in app.js); the continuum dock keeps
- * working but carries its own `.is-continuum` styling, not this glow. Restart
- * stays neutral either way. */
+ * re-collapses (see undoRecoversCollapse in app.js); the continuum dock stays
+ * enabled (its checkpoint undo really rewinds) but wears the plain dock styling,
+ * so Retry is the only brass control on either engine. Restart stays neutral. */
 .stack-game.is-collapsed #reset {
   opacity: .92;
   border-color: #5b665d;
