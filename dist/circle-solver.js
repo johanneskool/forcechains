@@ -620,8 +620,36 @@
           }
         }
       }
+      if (wrap) detectWrap();
       contacts = solveCount;
       for (let idx = 0; idx < frozenCount && contacts < maxContacts; idx++) active[contacts++] = frozen[idx];
+    }
+
+    // The grid never pairs a body at the left edge with one at the right edge, so on a
+    // torus the seam was a free boundary: overlapping discs there simply passed through
+    // each other. One bounded extra pass over the two edge bands fixes that.
+    function detectWrap() {
+      const band = cell;
+      for (let i = 0; i < length; i++) {
+        if (!present[i] || x[i] > left + band) continue;
+        const rI = radii[i];
+        for (let j = 0; j < length; j++) {
+          if (j === i || !present[j] || x[j] < right - band) continue;
+          let dx = x[j] - x[i];
+          if (dx > chamberWidth * .5) dx -= chamberWidth;
+          else if (dx < -chamberWidth * .5) dx += chamberWidth;
+          const dy = y[j] - y[i];
+          const sumR = rI + radii[j];
+          const maxD = sumR + skin;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= maxD * maxD) continue;
+          const d = Math.sqrt(d2);
+          let nx = 1, ny = 0;
+          if (d > 0) { const invD = 1 / d; nx = dx * invD; ny = dy * invD; }
+          if (i < j) contactDisc(i, j, nx, ny, d - sumR, sumR);
+          else contactDisc(j, i, -nx, -ny, d - sumR, sumR);
+        }
+      }
     }
 
     function solveWall(k, omega) {
@@ -896,7 +924,15 @@
         vx[i] *= air;
         if (gravK !== 0) {
           // Point mass with softening: a = k * r_hat / (r^2 + soft^2)
-          const dx = gravX - x[i], dy = gravY - y[i];
+          let dx = gravX - x[i];
+          const dy = gravY - y[i];
+          // Across the seam the short way round is through the border, so a disc at the
+          // right edge is pulled by a centre just past the left edge, not dragged the long
+          // way round the chamber.
+          if (wrap) {
+            if (dx > chamberWidth * .5) dx -= chamberWidth;
+            else if (dx < -chamberWidth * .5) dx += chamberWidth;
+          }
           const d2 = dx * dx + dy * dy + gravSoftSq;
           // Cap the pull: an uncapped 1/r^2 turns the core into a pinball machine, flinging
           // discs out at hundreds of units per second and rattling for ever. A capped core
