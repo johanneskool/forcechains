@@ -1,5 +1,5 @@
-/* global forceModel, forceOptics, forcePaths, forceKeystone, forceAudio */
-const { height, chamber, timeStep, defaultPressure, defaultFriction, pistonHalfWidth, maxDiscs } = forceModel;
+/* global forceModel, forceOptics, forceKeystone, forceAudio */
+const { height, chamber, timeStep, defaultPressure, pistonHalfWidth, maxDiscs } = forceModel;
 const query = new URLSearchParams(location.search);
 const SANDBOX_ORIGIN = 'https://forcechains.jkool.dev';
 const PUZZLES_ORIGIN = 'https://play.jkool.dev';
@@ -102,11 +102,6 @@ let lastOpticsAt = -Infinity;
 const exposure = texture.getContext('2d');
 const image = exposure.createImageData(textureSize, textureSize);
 const motionImages = motionSizes.map(size => exposure.createImageData(size, size));
-const pathCaption = document.querySelector('#path-caption');
-let pathsEnabled = false;
-let keystoneEnabled = false;
-let pathSnapshot, keystoneSnapshot;
-let lastPathsAt = -Infinity, lastKeystoneAt = -Infinity;
 const count = document.querySelector('#count');
 const hint = document.querySelector('#hint');
 const resetButton = document.querySelector('#reset');
@@ -131,7 +126,6 @@ const menuButton = document.querySelector('#menu-button');
 const undoButton = document.querySelector('#undo-button');
 const fullscreenButton = document.querySelector('#fullscreen-button');
 const stackFilterAngle = document.querySelector('#stack-filter-angle');
-const stackAngleValue = document.querySelector('#stack-angle-value');
 const polarizerDial = document.querySelector('#polarizer-dial');
 const polarizerDeg = document.querySelector('#polarizer-deg');
 const MAX_STACK_HAND = 3;
@@ -567,8 +561,6 @@ function undoRigidMove() {
   else experiment.restoreStack?.(snap.disks);
   quietTicks = 0;
   framesLeft = experiment.isMoving?.() ? 240 : 0;
-  pathSnapshot = null;
-  keystoneSnapshot = null;
   stressRevision++;
   opticsDirty = true;
   undoCount++;
@@ -701,8 +693,6 @@ function resize(fresh = false) {
     quietTicks = 0;
     framesLeft = Math.max(framesLeft, 420);
   }
-  pathSnapshot = null;
-  keystoneSnapshot = null;
   stressRevision++;
   opticsDirty = true;
   requestFrame();
@@ -715,7 +705,7 @@ function simulationMoving() {
 function overlaysMoving() {
   const position = experiment.piston.getPosition()[pusherAxis];
   return !gpuScene || stackGame || (waterfall ? experiment.drainOpening !== lastDrainOpening
-    : Math.abs(position - lastPistonPosition) > 1e-4) || pathsEnabled || keystoneEnabled ||
+    : Math.abs(position - lastPistonPosition) > 1e-4) ||
     Boolean(floating.length || selectedDiscs.size || stackHoverPoint || stackHoverDisk ||
       (selected && (gesture?.mode !== 'push' || !gesture.moved)));
 }
@@ -772,8 +762,6 @@ function workerUpdated(result) {
   opticsDirty = true;
   if (Number(count.dataset.count) !== experiment.disks.length) {
     refinementIndex = 0;
-    pathSnapshot = null;
-  keystoneSnapshot = null;
     updateCount();
   }
   maybeOpenArchFloor();
@@ -1065,8 +1053,6 @@ function reset(demo = false) {
   localTick = 0;
   floorOpenedAt = null;
   lastPlateTap = -Infinity;
-  pathSnapshot = null;
-  keystoneSnapshot = null;
   hint.hidden = showingArchDemo;
   resize(true);
   experiment?.dispose?.();
@@ -1082,7 +1068,7 @@ function reset(demo = false) {
   }
   syncOpticalLayer();
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
-    speed: timeMultiplier, pathsEnabled: pathsEnabled || keystoneEnabled || stackGame, bidisperse, timeStep: physicsTimeStep,
+    speed: timeMultiplier, bidisperse, timeStep: physicsTimeStep,
     topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null };
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
@@ -1094,7 +1080,6 @@ function reset(demo = false) {
   const makeFallback = () => {
     const startSync = () => {
       experiment = forceCircleExperiment.createCircleExperiment(options);
-      experiment.setPaths(pathsEnabled || keystoneEnabled || stackGame);
       framesLeft = 420;
       workerUpdated();
     };
@@ -1271,8 +1256,6 @@ function stepRigidPhysics(elapsed, speed = timeMultiplier) {
     else if (!framesLeft && moving) framesLeft = 120;
   }
   if (experiment.disks.length !== before) {
-    pathSnapshot = null;
-    keystoneSnapshot = null;
     refinementIndex = 0;
     if (!experiment.disks.includes(selected)) selected = null;
     pruneSelection();
@@ -1370,8 +1353,6 @@ function removeDiscs(disks, lift = 0) {
     stackLastRemoved = { x: pos.x, y: pos.y, radius: target.radius, score, wasKeystone: score >= .48, time: performance.now() };
   }
   quietTicks = 0;
-  pathSnapshot = null;
-  keystoneSnapshot = null;
   refinementIndex = 0;
   let centerX = 0;
   for (const disk of disks) {
@@ -1717,7 +1698,6 @@ function updateFilters() {
     stackFilterAngle.setAttribute('aria-valuetext', degrees + ' degrees');
     syncSlider(stackFilterAngle);
   }
-  if (stackAngleValue) stackAngleValue.value = degrees + '°';
   filters = forceOptics.polarizers(fixedAngle, fixedAngle + degrees * Math.PI / 180, circularOptics);
   if (typeof PhotoelasticUI !== 'undefined') {
     PhotoelasticUI.setOptics({ angleRad: degrees * Math.PI / 180, polarized: lens, circular: circularOptics });
@@ -1753,8 +1733,6 @@ function releaseFloor(useArchGate = false) {
   audio?.shutter();
   quietTicks = 0;
   estimatedTickMs = Math.max(estimatedTickMs, 2);
-  pathSnapshot = null;
-  keystoneSnapshot = null;
   if (useArchGate && pusherAxis === 'y') {
     archGate = forceModel.centeredOpening(trayRight, forceModel.topArchLayout.opening);
     experiment.releaseFloor(...archGate);

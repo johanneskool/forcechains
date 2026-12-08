@@ -965,101 +965,6 @@ function disableGpuOptics() {
   opticsDirty = true;
 }
 
-function drawPaths(now) {
-  const moving = simulationMoving();
-  if (!pathSnapshot || (pathSnapshot.moving && !moving) || (moving && now - lastPathsAt >= 100)) {
-    pathSnapshot = forcePaths.analyze(experiment);
-    pathSnapshot.moving = moving;
-    lastPathsAt = now;
-    // The path caption element went with the overlay toggles; the paths are still
-    // drawn on the puzzle face, where the goal line carries the explanation.
-  }
-  ctx.save();
-  ctx.lineCap = 'round';
-  function stroke(edges, color, width, dash = []) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.setLineDash(dash);
-    ctx.beginPath();
-    for (const edge of edges) {
-      const start = edge.a?.radius ? edge.a.body.getPosition() : edge.point;
-      const end = edge.b?.radius ? edge.b.body.getPosition() : edge.point;
-      ctx.moveTo(start.x, start.y);
-      ctx.lineTo(end.x, end.y);
-    }
-    ctx.stroke();
-  }
-  stroke(pathSnapshot.sides, '#dddac8aa', .033, [.045, .12]);
-  stroke(pathSnapshot.chains, '#352817', .12);
-  stroke(pathSnapshot.chains, '#ffcb68', .061);
-  stroke(pathSnapshot.route, '#15303c', .16);
-  stroke(pathSnapshot.route, '#8ce9ff', .09);
-  ctx.restore();
-}
-
-function drawKeystones(now) {
-  if (typeof forceKeystone === 'undefined') return;
-  const moving = simulationMoving();
-  if (!keystoneSnapshot || (keystoneSnapshot.moving && !moving) || (moving && now - lastKeystoneAt >= 110)) {
-    keystoneSnapshot = forceKeystone.computeKeystones(experiment);
-    keystoneSnapshot.moving = moving;
-    lastKeystoneAt = now;
-  }
-  const { criticality, axisX, axisY, peakSlot } = keystoneSnapshot;
-  const disks = experiment.disks;
-  ctx.save();
-  ctx.lineCap = 'round';
-  for (let s = 0, n = Math.min(disks.length, criticality.length); s < n; s++) {
-    const disk = disks[s];
-    if (disk.hidden) continue;
-    const k = criticality[s];
-    const pos = disk.position || disk.body.getPosition();
-    const r = disk.radius;
-    if (k >= .52) {
-      // Crimson-amber criticality halo + principal uniaxial thrust axis bar.
-      const t = Math.min(1, (k - .52) / .42);
-      const rCol = 255, gCol = Math.round(165 - 115 * t), bCol = Math.round(64 - 24 * t);
-      ctx.strokeStyle = `rgba(${rCol},${gCol},${bCol},${(.55 + .40 * t).toFixed(2)})`;
-      ctx.lineWidth = Math.max(.028, r * (.13 + .07 * t));
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, r * .86, 0, Math.PI * 2);
-      ctx.stroke();
-      // Principal thrust eigenvector e1 bar piercing the keystone.
-      const ax = axisX[s] * r * .62, ay = axisY[s] * r * .62;
-      ctx.strokeStyle = s === peakSlot ? '#fff4d4' : `rgba(255,${Math.round(215 - 95 * t)},130,0.9)`;
-      ctx.lineWidth = Math.max(.024, r * .11);
-      ctx.beginPath();
-      ctx.moveTo(pos.x - ax, pos.y - ay);
-      ctx.lineTo(pos.x + ax, pos.y + ay);
-      ctx.stroke();
-      if (s === peakSlot) {
-        const d = r * .26;
-        ctx.fillStyle = '#ff4d4d';
-        ctx.beginPath();
-        ctx.moveTo(pos.x, pos.y - d);
-        ctx.lineTo(pos.x + d, pos.y);
-        ctx.lineTo(pos.x, pos.y + d);
-        ctx.lineTo(pos.x - d, pos.y);
-        ctx.closePath();
-        ctx.fill();
-      }
-    } else if (k >= .32) {
-      ctx.strokeStyle = 'rgba(255, 198, 102, 0.38)';
-      ctx.lineWidth = Math.max(.02, r * .085);
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, r * .82, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (k <= .22) {
-      // Cool cyan safe-to-pull marker for redundant or unloaded discs.
-      ctx.fillStyle = 'rgba(110, 224, 232, 0.42)';
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, Math.max(.03, r * .22), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
 function activeGhostOverlay() {
   const activeFriend = friendGhost && (!friendGhost.level || friendGhost.level === currentPuzzle?.id) ? friendGhost : null;
   const silhouette = activeFriend?.silhouette || (showWrGhost && currentPuzzle ? globalRecords[currentPuzzle.id]?.wrSilhouette : null);
@@ -1268,8 +1173,6 @@ function paintBoard(now, holdProgress) {
     }
     ctx.restore();
   }
-  if (pathsEnabled) drawPaths(now);
-  if (keystoneEnabled) drawKeystones(now);
   if (stackGame && stackRound) {
     // Optional frosted-glass World Record OR Friend Challenge silhouette overlay!
     const ghost = activeGhostOverlay();
