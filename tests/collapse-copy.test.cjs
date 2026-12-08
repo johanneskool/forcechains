@@ -91,3 +91,34 @@ test('once bronze is met the gap names the next unmet tier', () => {
   assert.match(note, /You were \+1\.1 discs; (silver|gold) is /);
   assert.doesNotMatch(note, /bronze is/, 'a met tier is not the target of the gap sentence');
 });
+
+test('a collapse past the top tier says the tiers were cleared, not that one is unmet (U9)', () => {
+  // The Soft Wedge tips at 4.58 span and its gold is 3.5, so `tier` is 3 and
+  // there is no next target: the old copy read "gold is 3.5 span" at a player
+  // who had already passed it.
+  const wedge = { id: 'wedge', goal: { type: 'span', bronze: 2, silver: 2.8, gold: 3.5 } };
+  const ctx = load({ continuumScore: 4.58, removed: 0, collapsed: true });
+  const note = ctx.collapseNoteText('cantilever_tip', wedge);
+  assert.equal(note, 'Collapsed: the slab tipped off the edge. You were 4.58 span; every tier was already cleared.');
+  assert.doesNotMatch(note, /(bronze|silver|gold) is /i, 'no tier is named as an unmet target');
+  assert.doesNotMatch(note, /bronze|silver|gold/i, 'U1: a failure screen carries no reward vocabulary');
+});
+
+test('the cleared wording keeps each goal type\'s own unit', () => {
+  // (10 - 8.5) / 1 = +1.5 discs, past the +1.4 gold.
+  const ctx = load({ diameter: 1, start: 10, best: 8.5, removed: 0, collapsed: true });
+  assert.equal(ctx.collapseNoteText('impact', VAULT),
+    'Collapsed: the last disc hit too hard. You were +1.5 discs; every tier was already cleared.');
+  // 6 removed is the gold target exactly: met, so still no tier to aim at.
+  const lintel = { id: 'cracked_lintel', goal: { type: 'excavate', bronze: 4, silver: 5, gold: 6 } };
+  const ctx2 = load({ continuumScore: 0, removed: 6, collapsed: true });
+  assert.equal(ctx2.collapseNoteText('bridge_lost', lintel),
+    'Collapsed: the bridge gave way. You were 6 removed; every tier was already cleared.');
+});
+
+test('one tier still open keeps the ordinary next-tier sentence', () => {
+  // +1.1 discs is silver; the cleared wording must not swallow a live gap.
+  const ctx = load({ diameter: 1, start: 10, best: 8.9, removed: 0, collapsed: true });
+  const note = ctx.collapseNoteText('impact', VAULT);
+  assert.equal(note, 'Collapsed: the last disc hit too hard. You were +1.1 discs; gold is +1.4 discs.');
+});

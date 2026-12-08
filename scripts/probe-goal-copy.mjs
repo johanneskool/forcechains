@@ -18,7 +18,9 @@
  *   production CSP from dist/_headers; pass https://play.jkool.dev to test live.
  *   --level=roman runs the masonry half (U7/U8): L14's prompt, the tier ladder in
  *   the Levels popover for all four masonry levels, and a real continuum collapse
- *   on L15. --width= sets the viewport (390 default, 360 is the small-phone case).
+ *   on L15 — whose tipping span is past the level's gold, so its plaque must say
+ *   the tiers were cleared rather than name an unmet one (U9), and must still fit.
+ *   --width= sets the viewport (390 default, 360 is the small-phone case).
  * Exit 0 = the copy holds, 1 = a regression, 2 = the collapse never happened.
  */
 import fs from 'node:fs';
@@ -344,6 +346,42 @@ async function romanScenario({ cdp, BASE, note }) {
     note(/tipped off the edge/i.test(t.actionText), 'the L15 plaque names the mechanism (the slab tipped off the edge)');
     note(!REWARD.test(t.goalText), `the goal line above a real continuum collapse names no Silver/Gold: ${JSON.stringify(t.goalText)}`);
     note(/stone slab over the abyss/i.test(t.goalText), 'the line above the board is the level prompt alone on a collapse');
+    // U9: the tipping span is past the level's gold, so the plaque must not
+    // name a tier it already cleared. The check is bound to the measured score,
+    // not to a remembered number, so it cannot pass on the wrong state.
+    const fact = await evalJs(`(() => {
+      const lv = puzzleCatalog.getLevel('wedge');
+      const score = Number(stackRound?.continuumScore);
+      return { score: Number.isFinite(score) ? +score.toFixed(2) : null, gold: lv?.goal?.gold ?? null };
+    })()`);
+    const overshot = Number.isFinite(fact.score) && Number.isFinite(fact.gold) && fact.score >= fact.gold;
+    if (overshot) {
+      note(/every tier was already cleared/i.test(t.actionText),
+        `a collapse at ${fact.score} span (gold ${fact.gold}) says the tiers were cleared: ${JSON.stringify(t.actionText)}`);
+      note(!/(bronze|silver|gold)/i.test(t.actionText),
+        'that plaque names no tier as an unmet target (U1 holds on the overshoot too)');
+      const box = await evalJs(`(() => {
+        const el = document.getElementById('stack-action');
+        const r = el.getBoundingClientRect();
+        const n = el.querySelector('.action-note');
+        const nr = n ? n.getBoundingClientRect() : null;
+        const ur = document.getElementById('undo-button')?.getBoundingClientRect();
+        return {
+          w: +r.width.toFixed(1), h: +r.height.toFixed(1), right: +r.right.toFixed(1), bottom: +r.bottom.toFixed(1),
+          noteClippedH: n ? n.scrollWidth > n.clientWidth + 1 : null,
+          noteClippedV: n ? n.scrollHeight > n.clientHeight + 1 : null,
+          noteInside: Boolean(nr && nr.left >= r.left - .5 && nr.right <= r.right + .5 && nr.bottom <= r.bottom + .5),
+          clearOfDock: ur ? +(ur.y - r.bottom).toFixed(1) : null,
+          inViewport: r.left >= -.5 && r.right <= innerWidth + .5 && r.bottom <= innerHeight + .5
+        };
+      })()`);
+      console.log(`L15 overshoot plaque: ${JSON.stringify(box)}`);
+      note(box.inViewport && box.noteInside && !box.noteClippedH && !box.noteClippedV,
+        'the longer cleared sentence fits the plaque without clipping');
+      note(box.clearOfDock === null || box.clearOfDock >= 0, `the plaque still clears the dock by ${box.clearOfDock} px`);
+    } else {
+      console.log(`note: the wedge tipped at ${fact.score} span, below gold ${fact.gold}; the overshoot copy was not exercised this run`);
+    }
     const tipClip = await shotClip('goal-copy-wedge-collapse-390.png', '#level-goal');
     if (tipClip) {
       const px = ocr(tipClip);

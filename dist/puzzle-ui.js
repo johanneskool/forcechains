@@ -117,6 +117,12 @@ function goalGapParts(level, value) {
     : g.type === 'rescue' || g.type === 'unclog' ? `${num} ${Math.round(value) === 1 ? 'pull' : 'pulls'}`
     : `${num} removed`;
   const tier = puzzleCatalog?.medalFor(level, value) ?? 0;
+  // Past the top tier there is no next target to name. U9: the Soft Wedge tips
+  // at 4.58 span against a gold of 3.5, and "gold is 3.5 span" told a player who
+  // had already cleared it that the tier was still unmet. Say the tiers were
+  // cleared instead — without the tier's name, because U1 keeps reward
+  // vocabulary off a failure screen.
+  if (tier >= 3) return { you, name: '', targetText: '', next: 0, cleared: true };
   const next = Math.max(1, Math.min(3, tier + 1));
   const target = tierValue(level, next);
   const name = (TIER_NAMES[next] || '').toLowerCase();
@@ -126,7 +132,7 @@ function goalGapParts(level, value) {
   else if (g.type === 'unclog' || g.type === 'rescue') targetText = `\u2264${target} pulls`;
   else if (g.type === 'span') targetText = `${n(target)} span`;
   else targetText = `${target} removed`;
-  return { you, name, targetText, next };
+  return { you, name, targetText, next, cleared: false };
 }
 
 function levelInteraction(level, compact = false) {
@@ -227,9 +233,11 @@ function collapseNoteText(reason, level, ctx = {}) {
   const p = value === null ? null : goalGapParts(level, value);
   let gap = '';
   if (p) {
-    gap = (p.next === 1 && level?.goal?.type === 'rescue')
-      ? ` Bronze: ${p.targetText}.`
-      : ` You were ${p.you}; ${p.name} is ${p.targetText}.`;
+    gap = p.cleared
+      ? ` You were ${p.you}; every tier was already cleared.`
+      : (p.next === 1 && level?.goal?.type === 'rescue')
+        ? ` Bronze: ${p.targetText}.`
+        : ` You were ${p.you}; ${p.name} is ${p.targetText}.`;
   }
   return `Collapsed: ${broke}.${gap}`;
 }
