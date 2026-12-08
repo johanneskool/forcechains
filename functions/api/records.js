@@ -84,6 +84,31 @@ function buildHistogram(values, lowerIsBetter, buckets = 8) {
   return { min: Number(min.toFixed(2)), max: Number(max.toFixed(2)), counts, lowerIsBetter };
 }
 
+// Both reads are exported so the test suite can plan them against a replica of the
+// production schema. The legacy leg is the expensive one: it is served by
+// `idx_telemetry_type_id (type, id)` (created in functions/api/telemetry.js), and
+// without that index SQLite walks the rowid backwards across the whole events
+// table — measured on D1 at 26,256 rows read for one cold read before the index.
+export const MIRROR_SCORE_SQL = `
+        SELECT level, sid, score, moves, duration_ms, silhouette
+        FROM scores
+        WHERE level IS NOT NULL
+          AND score IS NOT NULL
+          AND (duration_ms IS NULL OR duration_ms >= 800)
+        ORDER BY id DESC
+        LIMIT 4000
+      `;
+export const LEGACY_SCORE_SQL = `
+        SELECT level, sid, score, moves, duration_ms, silhouette
+        FROM telemetry_events
+        WHERE type IN ('medal', 'record')
+          AND level IS NOT NULL
+          AND score IS NOT NULL
+          AND (duration_ms IS NULL OR duration_ms >= 800)
+        ORDER BY id DESC
+        LIMIT 4000
+      `;
+
 export async function onRequestGet(context) {
   const { env } = context;
   const headers = {
@@ -123,25 +148,8 @@ export async function onRequestGet(context) {
       }
     };
     const [mirrored, legacy] = await Promise.all([
-      readSource('scores', `
-        SELECT level, sid, score, moves, duration_ms, silhouette
-        FROM scores
-        WHERE level IS NOT NULL
-          AND score IS NOT NULL
-          AND (duration_ms IS NULL OR duration_ms >= 800)
-        ORDER BY id DESC
-        LIMIT 4000
-      `),
-      readSource('telemetry_events', `
-        SELECT level, sid, score, moves, duration_ms, silhouette
-        FROM telemetry_events
-        WHERE type IN ('medal', 'record')
-          AND level IS NOT NULL
-          AND score IS NOT NULL
-          AND (duration_ms IS NULL OR duration_ms >= 800)
-        ORDER BY id DESC
-        LIMIT 4000
-      `)
+      readSource('scores', MIRROR_SCORE_SQL),
+      readSource('telemetry_events', LEGACY_SCORE_SQL)
     ]);
 
     // Best row per session *within* one source, then union keyed `level|sid` with

@@ -46,7 +46,7 @@ function timingSafeEqualStr(a, b) {
   return diff === 0;
 }
 
-const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS telemetry_events (
+export const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS telemetry_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   sid TEXT NOT NULL,
@@ -67,9 +67,11 @@ const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS telemetry_events (
   meta TEXT
 )`;
 
-// Medal/record rows are mirrored here so a public GET (/api/records) never has
-// to scan telemetry_events, which holds the high-volume funnel rows.
-const CREATE_SCORES_SQL = `CREATE TABLE IF NOT EXISTS scores (
+// Medal/record rows are mirrored here as the forward path for /api/records. The
+// historical rows in telemetry_events were never backfilled, so the public read
+// still has to read both tables; `idx_telemetry_type_id` is what keeps that
+// second read off a full table scan (A4).
+export const CREATE_SCORES_SQL = `CREATE TABLE IF NOT EXISTS scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   level TEXT NOT NULL,
@@ -80,14 +82,24 @@ const CREATE_SCORES_SQL = `CREATE TABLE IF NOT EXISTS scores (
   silhouette TEXT
 )`;
 
+// Every index the read paths rely on, in one list so the test suite can build the
+// same database the deploy does. `idx_telemetry_type_id` specifically serves
+// `WHERE type IN ('medal','record') ORDER BY id DESC` in the /api/records union:
+// without it SQLite walks the rowid backwards over the whole table (measured on
+// D1 as 26,256 rows read for one cold read, against ~1.1k medal/record rows).
+export const SCHEMA_INDEX_SQL = [
+  'CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type)',
+  'CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_telemetry_type_id ON telemetry_events(type, id)',
+  'CREATE INDEX IF NOT EXISTS idx_scores_level ON scores(level)'
+];
+
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.prepare(CREATE_TABLE_SQL).run();
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type)').run();
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at)').run();
   await db.prepare(CREATE_SCORES_SQL).run();
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_scores_level ON scores(level)').run();
+  for (const sql of SCHEMA_INDEX_SQL) await db.prepare(sql).run();
   schemaReady = true;
 }
 

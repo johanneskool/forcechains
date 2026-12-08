@@ -1,0 +1,13 @@
+-- A4: index the legacy /api/records read so it stops scanning telemetry_events.
+--
+-- Before this index, one cold public read of /api/records (two queries: `scores`
+-- plus `WHERE type IN ('medal','record') ORDER BY id DESC LIMIT 4000`) billed
+-- 26,256 D1 rows read — the whole events table, walked backwards from the newest
+-- id because neither existing index covers a bare `type` filter. That is ~9M rows
+-- read on a busy probe day, over the 5M/day free-tier read allowance that emptied
+-- the leaderboard on 7 dec.
+--
+-- The deploy applies this on the first telemetry write after shipping: ensureSchema()
+-- in functions/api/telemetry.js runs the same statement at startup. This file is the
+-- console/wrangler path for a database that predates that deploy.
+CREATE INDEX IF NOT EXISTS idx_telemetry_type_id ON telemetry_events(type, id);
