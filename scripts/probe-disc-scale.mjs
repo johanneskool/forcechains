@@ -202,7 +202,14 @@ async function measure(cdp, baseUrl, count) {
         return n >= ${count} ? { n, at: Math.round(performance.now()), threaded: (() => { try { return experiment.threaded; } catch { return null; } })() } : null;
       })()`);
     }
-    if (!built) throw new Error(`tray never reached ${count} discs (${Date.now() - t0} ms)`);
+    if (!built) {
+      const why = await evalJs(`(() => {
+        try { return { puzzleHost: /^(puzzles|play|game)\\./i.test(location.hostname), stack: Boolean(stackGame), n: (experiment?.disks?.length || 0) }; }
+        catch (e) { return { error: e.message }; }
+      })()`);
+      throw new Error(`tray never reached ${count} discs (${Date.now() - t0} ms); state ${JSON.stringify(why)}`
+        + (why?.puzzleHost ? ' — play.jkool.dev serves the puzzle game; the sandbox lives on forcechains.jkool.dev' : ''));
+    }
 
     // 3 s of steady state: what the phone's main thread has to do while the sim runs.
     const tickStart = await evalJs(`({ tick: (() => { try { return experiment.tick || 0; } catch { return 0; } })(), at: Math.round(performance.now()) })`);
