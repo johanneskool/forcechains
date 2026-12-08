@@ -89,10 +89,21 @@ function buildHistogram(values, lowerIsBetter, buckets = 8) {
 // `idx_telemetry_type_id (type, id)` (created in functions/api/telemetry.js), and
 // without that index SQLite walks the rowid backwards across the whole events
 // table — measured on D1 at 26,256 rows read for one cold read before the index.
+// The placement rule changed on 2026-12-08 (12:35Z live): a disc is released where
+// the hand is and falls with momentum, where before it seated on the surface. Scores
+// from the two rules are not comparable — an old record can be unbeatable now — so the
+// public board only counts attempts made under the current rules. Move this stamp when
+// the physics changes again; the older rows stay in the tables.
+// Stored timestamps look like 2026-12-08T12:35:00.123Z, so the bound must carry
+// milliseconds too: '...00Z' sorts *after* '...00.123Z' and would exclude the first
+// second of the new rules.
+export const RULES_SINCE = '2026-12-08T12:35:00.000Z';
+
 export const MIRROR_SCORE_SQL = `
         SELECT level, sid, score, moves, duration_ms, silhouette
         FROM scores
-        WHERE level IS NOT NULL
+        WHERE created_at >= '${RULES_SINCE}'
+          AND level IS NOT NULL
           AND score IS NOT NULL
           AND (duration_ms IS NULL OR duration_ms >= 800)
         ORDER BY id DESC
@@ -101,7 +112,8 @@ export const MIRROR_SCORE_SQL = `
 export const LEGACY_SCORE_SQL = `
         SELECT level, sid, score, moves, duration_ms, silhouette
         FROM telemetry_events
-        WHERE type IN ('medal', 'record')
+        WHERE created_at >= '${RULES_SINCE}'
+          AND type IN ('medal', 'record')
           AND level IS NOT NULL
           AND score IS NOT NULL
           AND (duration_ms IS NULL OR duration_ms >= 800)
