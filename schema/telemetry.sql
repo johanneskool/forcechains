@@ -20,8 +20,9 @@ CREATE TABLE IF NOT EXISTS telemetry_events (
 CREATE INDEX IF NOT EXISTS idx_telemetry_level_type ON telemetry_events(level, type);
 CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events(created_at);
 
--- Score rows live apart from the funnel table so /api/records never scans
--- telemetry_events (which is dominated by high-volume gameplay rows).
+-- Medal/record rows are mirrored into `scores` for the public read, which unions
+-- both tables with one bounded LIMIT per source; the historical rows in
+-- telemetry_events are not backfilled and must still be counted.
 CREATE TABLE IF NOT EXISTS scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

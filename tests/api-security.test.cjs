@@ -287,6 +287,46 @@ test('records API scores daily-* rescue/excavate/height accurately and rejects f
   assert.equal(body.levels.hollow.wrSilhouette, null, 'out-of-bounds troll silhouette must be stripped');
 });
 
+test('records API unions scores with the legacy telemetry rows, scores winning per level|sid', async () => {
+  const { onRequestGet } = await loadRecords();
+  const scoresRows = [
+    { level: 'vault', sid: 'sess_shared01', score: 3.0, moves: 4, duration_ms: 5000, silhouette: null }
+  ];
+  const legacyRows = [
+    // Same session, older and worse: the mirror must win the key, and the session
+    // must stay one clear rather than two.
+    { level: 'vault', sid: 'sess_shared01', score: 3.4, moves: 5, duration_ms: 5000, silhouette: null },
+    // Funnel-only sessions: these are the clears a `scores`-only read deletes.
+    { level: 'hollow', sid: 'sess_legacy01', score: 5, moves: 5, duration_ms: 5000, silhouette: null },
+    { level: 'silo', sid: 'sess_legacy02', score: 2, moves: 2, duration_ms: 5000, silhouette: null }
+  ];
+  const unionDb = {
+    prepare(sql) {
+      return { async all() { return { results: sql.includes('telemetry_events') ? legacyRows : scoresRows }; } };
+    }
+  };
+  const res = await onRequestGet({ env: { TELEMETRY_DB: unionDb } });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.degraded, undefined, 'two readable sources are not degraded');
+  assert.equal(body.levels.vault.clears, 1, 'a session in both tables is one clear, not two');
+  assert.equal(body.levels.vault.worldBest, 3, 'the mirrored row wins its level|sid key');
+  assert.equal(body.levels.hollow.clears, 1, 'legacy-only excavate sessions must still be served');
+  assert.equal(body.levels.silo.clears, 1, 'legacy-only unclog sessions must still be served');
+
+  // One broken table must not empty the other one, and it must mark the answer
+  // degraded so the 60 s edge cache does not freeze a half board.
+  const halfDb = {
+    prepare(sql) {
+      if (!sql.includes('telemetry_events')) throw new Error('D1_ERROR: scores unavailable');
+      return { async all() { return { results: legacyRows }; } };
+    }
+  };
+  const half = await (await onRequestGet({ env: { TELEMETRY_DB: halfDb } })).json();
+  assert.equal(half.degraded, true);
+  assert.equal(half.levels.hollow.clears, 1, 'the surviving source still serves its levels');
+});
+
 test('POST /api/telemetry strips overlapping or out-of-bounds troll silhouettes before D1 write', async () => {
   const { onRequestPost } = await loadTelemetry();
   const db = makeMockDb();

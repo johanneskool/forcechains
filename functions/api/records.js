@@ -100,17 +100,30 @@ export async function onRequestGet(context) {
     } catch { /* Fall through to D1. */ }
   }
   if (!env?.TELEMETRY_DB) {
-    return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels: {} }), { headers });
+    return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels: {}, degraded: true }), { headers });
   }
   try {
-    // Read the mirrored score table only; telemetry_events holds the high-volume
-    // funnel rows and scanning it here is what burned the D1 row-read budget.
-    // Each query is isolated so a missing table, a quota stop, or a cold schema
-    // can never turn into a silent empty leaderboard.
+    // Two bounded sources, always unioned. `scores` is the mirror the write path
+    // fills on every medal/record; `telemetry_events` still holds the historical
+    // medal/record rows, because the mirror only fills forward and the one-off
+    // backfill could not be run from here. Reading `scores` alone collapsed the
+    // board to whatever landed after the mirror existed — one mirrored row turned
+    // 779 clears into 1 — so both sources are read, each with its own 4000-row
+    // LIMIT to keep the D1 row-read budget bounded, and each failure is isolated
+    // so one bad table cannot empty a leaderboard the other one still knows.
     let degraded = false;
-    let results = [];
-    try {
-      const res = await env.TELEMETRY_DB.prepare(`
+    const readSource = async (label, sql) => {
+      try {
+        const res = await env.TELEMETRY_DB.prepare(sql).all();
+        return res.results || [];
+      } catch (err) {
+        degraded = true;
+        console.error(`records: ${label} query failed`, err?.message || err);
+        return [];
+      }
+    };
+    const [mirrored, legacy] = await Promise.all([
+      readSource('scores', `
         SELECT level, sid, score, moves, duration_ms, silhouette
         FROM scores
         WHERE level IS NOT NULL
@@ -118,53 +131,47 @@ export async function onRequestGet(context) {
           AND (duration_ms IS NULL OR duration_ms >= 800)
         ORDER BY id DESC
         LIMIT 4000
-      `).all();
-      results = res.results || [];
-    } catch (err) {
-      degraded = true;
-      console.error('records: scores query failed', err?.message || err);
-    }
-    // Self-healing window: an existing deployment whose score table has not been
-    // created or backfilled yet still serves records from the funnel table.
-    if (!results.length) {
-      try {
-        const legacy = await env.TELEMETRY_DB.prepare(`
-          SELECT level, sid, score, moves, duration_ms, silhouette
-          FROM telemetry_events
-          WHERE type IN ('medal', 'record')
-            AND level IS NOT NULL
-            AND score IS NOT NULL
-            AND (duration_ms IS NULL OR duration_ms >= 800)
-          ORDER BY id DESC
-          LIMIT 4000
-        `).all();
-        results = legacy.results || [];
-      } catch (err) {
-        degraded = true;
-        console.error('records: fallback query failed', err?.message || err);
-      }
-    }
+      `),
+      readSource('telemetry_events', `
+        SELECT level, sid, score, moves, duration_ms, silhouette
+        FROM telemetry_events
+        WHERE type IN ('medal', 'record')
+          AND level IS NOT NULL
+          AND score IS NOT NULL
+          AND (duration_ms IS NULL OR duration_ms >= 800)
+        ORDER BY id DESC
+        LIMIT 4000
+      `)
+    ]);
 
-    const perSession = new Map();
-    for (const row of results) {
-      const cfg = resolveLevelBounds(row.level);
-      if (!cfg) continue;
-      const val = Number(row.score);
-      if (!isPlausibleScore(cfg, val, row.moves, row.duration_ms)) continue;
-      let validSil = null;
-      if (row.silhouette) {
-        try {
-          const parsed = JSON.parse(row.silhouette);
-          if (isPlausibleSilhouette(parsed)) validSil = row.silhouette;
-        } catch { /* ignore malformed silhouette */ }
+    // Best row per session *within* one source, then union keyed `level|sid` with
+    // the mirror winning an overlap: a session present in both tables is one
+    // clear, never two, and the mirror is the newer write for that session.
+    const foldSessions = (rows) => {
+      const out = new Map();
+      for (const row of rows) {
+        const cfg = resolveLevelBounds(row.level);
+        if (!cfg) continue;
+        const val = Number(row.score);
+        if (!isPlausibleScore(cfg, val, row.moves, row.duration_ms)) continue;
+        let validSil = null;
+        if (row.silhouette) {
+          try {
+            const parsed = JSON.parse(row.silhouette);
+            if (isPlausibleSilhouette(parsed)) validSil = row.silhouette;
+          } catch { /* ignore malformed silhouette */ }
+        }
+        const key = `${row.level}|${row.sid}`;
+        const prev = out.get(key);
+        const lower = cfg.type === 'rescue' || cfg.type === 'unclog';
+        if (!prev || (lower ? val < prev.val : val > prev.val) || (val === prev.val && !prev.silhouette && validSil)) {
+          out.set(key, { level: row.level, val, silhouette: validSil || prev?.silhouette || null });
+        }
       }
-      const key = `${row.level}|${row.sid}`;
-      const prev = perSession.get(key);
-      const lower = cfg.type === 'rescue' || cfg.type === 'unclog';
-      if (!prev || (lower ? val < prev.val : val > prev.val) || (val === prev.val && !prev.silhouette && validSil)) {
-        perSession.set(key, { level: row.level, val, silhouette: validSil || prev?.silhouette || null });
-      }
-    }
+      return out;
+    };
+    const perSession = foldSessions(legacy);
+    for (const [key, entry] of foldSessions(mirrored)) perSession.set(key, entry);
 
     const grouped = new Map();
     for (const entry of perSession.values()) {
@@ -213,7 +220,9 @@ export async function onRequestGet(context) {
     }
     return new Response(payload, { headers });
   } catch {
-    // Graceful empty response before table exists or on transient D1 error.
-    return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels: {} }), { headers });
+    // Graceful empty response before the tables exist or on a transient D1 error.
+    // Marked degraded so a caller (and the probe) can tell "no records" apart from
+    // "the read did not happen".
+    return new Response(JSON.stringify({ updatedAt: new Date().toISOString(), levels: {}, degraded: true }), { headers });
   }
 }
