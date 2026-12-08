@@ -106,7 +106,7 @@ function goalSentence(level, compact = false) {
   if (tier >= 3) return `${tierTargetText(level, 3)} \u2014 met.`;
   const target = tierTargetText(level, Math.max(1, Math.min(3, tier + 1)));
   if (!target) return '';
-  return compact ? `${target}.` : `Next tier: ${target.toLowerCase()}.`;
+  return compact ? `${target}.` : `Next tier: ${target}.`;
 }
 
 // The two numbers a collapse needs, in the level's own unit: what the attempt
@@ -341,7 +341,13 @@ function showStackAction(kind) {
         : beatP50 ? 'Top 50%'
         : '';
     }
-    const items = [makeMedalBadge(tier, rankSuffix)];
+    const scoreUnits = currentPuzzle.goal.type === 'height' ? ' discs' : '';
+    const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)}`
+      : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
+      : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'pull' : 'pulls'}`
+      : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
+      : `${Math.round(puzzleSession?.moveCount || 0)} moves`;
+    const items = [makeMedalBadge(tier, [scoreLabel, rankSuffix].filter(Boolean).join(' \u00b7 '))];
     // U5: below gold the win screen owes the player the thing the game is actually
     // about — another attempt at the next tier. Replay sits first among the
     // actions and carries the brass while a tier is still open, so "Next" reads
@@ -362,11 +368,6 @@ function showStackAction(kind) {
       const moveCount = puzzleSession?.moveCount || 0;
       const shareText = buildShareArtifact(currentPuzzle, tier, scoreVal, moveCount);
       const urlMatch = shareText.match(/https?:\/\/\S+/);
-      const scoreLabel = currentPuzzle.goal.type === 'height' ? `+${Number(scoreVal).toFixed(1)} discs`
-        : currentPuzzle.goal.type === 'span' ? formatSpanHuman(currentPuzzle, scoreVal)
-        : currentPuzzle.goal.type === 'unclog' ? `${Math.round(scoreVal)} ${Math.round(scoreVal) === 1 ? 'pull' : 'pulls'}`
-        : currentPuzzle.goal.type === 'excavate' ? `${Math.round(scoreVal)} removed`
-        : `${Math.round(moveCount)} moves`;
       const estShare = hasCommunity && gr?.histogram ? estimatePercentileTop(gr.histogram, scoreVal, lower) : null;
       const shareRank = beatWr ? 'World Record'
         : (hasCommunity && estShare && estShare.pct <= 25) ? `Top ${estShare.pct}%`
@@ -384,7 +385,7 @@ function showStackAction(kind) {
             title: currentPuzzle.title,
             medalName: puzzleCatalog?.MEDAL_NAMES[tier] || 'Bronze',
             medalKey: puzzleCatalog?.MEDAL_KEYS[tier] || 'bronze',
-            scoreLabel,
+            scoreLabel: scoreLabel + scoreUnits,
             rankLabel: shareRank,
             streakText: currentPuzzle.id?.startsWith('daily-') && dailyStreak.count > 0 ? `${dailyStreak.count}d streak` : '',
             shareText,
@@ -414,7 +415,8 @@ function renderLevelsTree() {
     levelsButton.hidden = false;
     const m = levelMedal(currentPuzzle.id);
     const pips = [1, 2, 3].map(t => `<i class="lvl-pip pip-${t}${m >= t ? ' earned' : ''}" aria-hidden="true"></i>`).join('');
-    levelsButton.innerHTML = `<span class="lvl-title">${puzzleDisplayNum(currentPuzzle)}. ${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><svg class="lvl-caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>`;
+    const num = puzzleDisplayNum(currentPuzzle);
+    levelsButton.innerHTML = `<span class="lvl-title">${num ? `${num}. ` : ''}${currentPuzzle.title}</span><span class="lvl-pips" aria-label="${m} of 3 medals">${pips}</span><svg class="lvl-caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>`;
   }
   const visibleIds = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : (puzzleCatalog.levels || []).map(l => l.id);
   const visibleLevels = visibleIds.map(id => puzzleCatalog.getLevel(id)).filter(Boolean);
@@ -425,6 +427,13 @@ function renderLevelsTree() {
   if (levelsProgress) {
     levelsProgress.textContent = `${medalSummaryText()} · ${totalMedals} of ${maxMedals} medals`;
     levelsProgress.title = 'WR is the world record for that level, from everyone who cleared it.';
+    // A tooltip is not a legend on a phone; keep the words on the page.
+    if (!levelsProgress.parentElement.querySelector('.levels-legend')) {
+      const legend = document.createElement('p');
+      legend.className = 'levels-legend';
+      legend.textContent = 'WR = world record, from everyone who cleared that level.';
+      levelsProgress.after(legend);
+    }
   }
   const makeNode = id => {
     const lv = puzzleCatalog.getLevel(id);
@@ -480,6 +489,18 @@ function renderLevelsTree() {
   const listGrid = document.createElement('div');
   listGrid.className = 'levels-list-grid';
   const order = typeof TREE_ORDER !== 'undefined' ? TREE_ORDER : allLevels.map(l => l.id);
+  if (currentPuzzle && !order.includes(currentPuzzle.id)) {
+    const parked = document.createElement('div');
+    parked.className = 'levels-parked';
+    parked.innerHTML = `<span>${currentPuzzle.title} is parked while the game is just about building higher.</span>`;
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'sheet-action';
+    back.textContent = 'Back to the game';
+    back.onclick = () => selectPuzzle(order[0]);
+    parked.append(back);
+    listGrid.append(parked);
+  }
   for (const id of order) listGrid.append(makeNode(id));
   if (dailyBtn) {
     const dailyRow = document.createElement('div');

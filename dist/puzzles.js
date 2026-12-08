@@ -230,7 +230,8 @@
       next: 'cathedral',
       goal: { type: 'height', bronze: .6, silver: 1.3, gold: 2.0 },
       prompt: 'Soft elastomer discs spread load gently and cushion drops.',
-      layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true },
+      // compliant: the soft discs must actually indent and damp, not just weigh less.
+      layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true, compliant: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
         const soft = new Set([18, 19, 21, 22, 23]);

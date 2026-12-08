@@ -668,6 +668,10 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
   pointer-events: none;
   z-index: 4;
 }
+/* While the collapse or win plaque is on screen, the line above the board would
+   repeat the same tier: the plaque carries the outcome, the line stands down. */
+.stack-game:has(#stack-action:not([hidden])) #level-goal { opacity: 0; }
+
 .stack-game:has(#stack-action:not([hidden])) #stack-help { opacity: 0; }
 .stack-game:has(#stack-action:not([hidden])) #telemetry-banner { display: none; }
 @media (max-width: 919px) {
@@ -1031,3 +1035,20 @@ body.doc-page { min-height: 100dvh; background: #101412; color: var(--fg); }
 }
 .sheet-action.is-armed { border-color: #a2563c; color: #ffd9a0; }
 .controls-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.levels-parked {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  justify-content: space-between;
+  padding: .5rem .6rem;
+  margin-bottom: .4rem;
+  border: 1px solid #4b544b;
+  border-radius: .6rem;
+  font: 500 .76rem/1.3 var(--sans);
+  color: #cfd8cd;
+}
+.levels-legend {
+  margin: .25rem 0 0;
+  font: 400 .68rem/1.35 var(--sans);
+  color: #93a093;
+}

@@ -296,10 +296,17 @@ function loadGlobalRecords() {
   fetch('/api/records', { cache: 'default' })
     .then(r => r.ok ? r.json() : null)
     .then(data => {
-      if (!data?.levels) return;
+      if (!data?.levels) {
+        if (wrLine && stackGame) { wrLine.textContent = 'Records unavailable'; wrLine.hidden = false; }
+        return;
+      }
+      if (data.degraded && wrLine && stackGame) {
+        wrLine.textContent = 'Records unavailable';
+        wrLine.hidden = false;
+      }
       globalRecords = data.levels;
       renderLevelsTree();
-      updateWrLine();
+      if (!data.degraded) updateWrLine();
       requestFrame();
     })
     .catch(() => { /* Optional community benchmarks. */ });
@@ -520,7 +527,9 @@ const TREE_ORDER = ['vault', ...TREE_BRANCHES.flatMap(b => b.ids), 'cathedral'];
 function puzzleDisplayNum(level) {
   if (!level) return '';
   const idx = TREE_ORDER.indexOf(level.id);
-  return idx >= 0 ? idx + 1 : level.num;
+  // A parked level is reachable by link but has no place in the game's ladder, so
+  // it must not borrow a number the menu does not show.
+  return idx >= 0 ? idx + 1 : '';
 }
 
 // The Levels popover is where the full tier ladder lives (puzzleGoalTag in
@@ -1140,6 +1149,9 @@ function reset(demo = false) {
   syncOpticalLayer();
   const options = { trayTop, bulkRight: trayRight, target, capacity: trayCapacity, topArch,
     speed: timeMultiplier, bidisperse, timeStep: physicsTimeStep,
+    // Soft and heavy discs only behave soft when the solver's contact compliance is
+    // on; a level asks for it through layout.compliant.
+    realisticDisks: Boolean(stackGame && currentPuzzle?.layout?.compliant),
     topPusher: !waterfall && pusherAxis === 'y', waterfall, stackGame, puzzleId: stackGame ? currentPuzzle?.id : null };
   const makeNoopExperiment = () => ({
     disks: [], contacts: new Map(), diskLoads: new Float32Array(0), loadCounts: new Uint8Array(0),
@@ -1931,7 +1943,7 @@ drainButton?.addEventListener('click', () => {
   cancelArchOpening();
   experiment.releaseFloor(archGate[0], archGate[1]);
   resetButton.hidden = false;
-  notice.textContent = 'A hole opens under the pile: the discs bridge it or pour through. Reset refills the tray.';
+  notice.textContent = 'A hole opens under the pile: the discs bridge it or pour through. Options → Restart refills the tray.';
   notice.hidden = false;
 });
 pressure.addEventListener('input', () => setPressure(Number(pressure.value)));
@@ -2013,7 +2025,25 @@ if (quickModeButton) {
     quickModeButton.setAttribute('aria-label', 'Open the puzzle game');
     quickModeButton.title = 'Open the puzzle game';
   }
+  let leaveArmedUntil = 0;
   quickModeButton.addEventListener('click', () => {
+    const live = stackGame && (puzzleSession?.moveCount || 0) > 0 && !puzzleSession?.collapsed;
+    const now = performance.now();
+    if (live && now > leaveArmedUntil) {
+      // Leaving mid-attempt costs the run; ask once, like Restart does.
+      leaveArmedUntil = now + 3500;
+      quickModeButton.classList.add('is-armed');
+      quickModeButton.textContent = 'Leave attempt?';
+      setTimeout(() => {
+        if (performance.now() >= leaveArmedUntil) {
+          quickModeButton.classList.remove('is-armed');
+          quickModeButton.textContent = 'Sandbox';
+        }
+      }, 3600);
+      return;
+    }
+    leaveArmedUntil = 0;
+    quickModeButton.classList.remove('is-armed');
     if (stackGame || waterfall) backToTray();
     else openStackGame();
   });
@@ -2070,7 +2100,10 @@ window.addEventListener('keydown', event => {
     }
   } else if (event.key === 'r' || event.key === 'R') {
     event.preventDefault();
-    reset();
+    // One code path for one action: the shortcut goes through the same armed
+    // confirmation as the button instead of wiping an attempt silently.
+    if (resetButton) resetButton.click();
+    else reset();
   } else if (puzzleSession?.collapsed && event.key === ' ') {
     event.preventDefault();
     reset();
