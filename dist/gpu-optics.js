@@ -54,7 +54,7 @@ function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
           vec2 boundary = loads[i].xy;
           float edge = length(boundary);
           if (edge > 0. && edge < (matId == 7 ? 1.02 : .999)) {
-            float flatten = matId == 7 ? .15 : 0.;
+            float flatten = matId == 7 ? .2 : 0.;
             coverage = min(coverage, clamp((edge - flatten - dot(point, boundary) / edge) * pixelRadius + .5, 0., 1.));
           }
         }
