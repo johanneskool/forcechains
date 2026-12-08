@@ -234,8 +234,12 @@
       layout: { top: -2.6, right: 11.33, radius: .78, fixedSide: true, compliant: true },
       setup(api, { left, floor, centeredOpening }) {
         const innerR = 11.33 - .46;
-        const soft = new Set([18, 19, 21, 22, 23]);
-        const heavy = new Set([20]);
+        // Cushions go under load: the top row rests on them and the brass disc
+        // presses through it. Measured both ways (see BACKLOG): this keeps four
+        // cushions, deepens the contact from 0.0112 to 0.0183 of a radius, and
+        // raises the reachable score from 1.48 to 1.79 instead of sinking the pile.
+        const soft = new Set([12, 13, 16, 17]);
+        const heavy = new Set([22]);
         for (let n = 0; n < 24; n++) {
           const row = Math.floor(n / 6), col = n % 6;
           const v = ((Math.imul(n + 1, 0x9e3779b1) >>> 0) / 4294967296);
