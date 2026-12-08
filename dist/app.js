@@ -430,7 +430,14 @@ function updateWrLine() {
   const sessionBest = typeof puzzleSession !== 'undefined' && puzzleSession ? (puzzleSession.bestScore ?? 0) : 0;
   const own = Math.max(sessionBest, Number(puzzleRecords[currentPuzzle.id]) || 0);
   if (!gr || gr.clears < 5 || gr.worldBest === undefined) {
-    // Before five clears there is no honest target; say nothing rather than a fake one.
+    // Before five clears there is no honest community target, but the player's own
+    // best is still a target worth seeing — especially after a rules reset empties
+    // the board. Only say nothing when there is nothing at all to say.
+    if (own > 0) {
+      wrLine.textContent = `Your best ${formatGlobalScore(currentPuzzle, own)}`;
+      wrLine.hidden = false;
+      return;
+    }
     wrLine.hidden = true;
     return;
   }
