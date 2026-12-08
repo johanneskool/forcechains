@@ -55,11 +55,15 @@ function isPlausibleSilhouette(raw) {
   return true;
 }
 
-function isPlausibleScore(cfg, val, moves, durationMs) {
+export function isPlausibleScore(cfg, val, moves, durationMs) {
   if (!Number.isFinite(val) || val < cfg.min || val > cfg.max) return false;
   const m = Number(moves ?? 0);
   if (!Number.isFinite(m) || m < cfg.minMoves) return false;
-  if (durationMs !== null && durationMs !== undefined && Number(durationMs) < 800) return false;
+  // A missing duration is unknown, not suspicious: early clears (and any client that does
+  // not know when the round began) send 0 or nothing, and rejecting those silently threw
+  // away real records — the board kept the older, smaller score.
+  const dur = Number(durationMs);
+  if (Number.isFinite(dur) && dur > 0 && dur < 800) return false;
   // Physical plausibility: you cannot excavate more discs than moves + 2, nor clear rescue/unclog in < 1 move.
   if (cfg.type === 'excavate' && val > m + 2) return false;
   if ((cfg.type === 'rescue' || cfg.type === 'unclog') && m > 0 && val > m + 2) return false;

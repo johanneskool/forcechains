@@ -816,13 +816,21 @@ function clipDiskContacts(disk, x, y) {
 // The tier he has actually earned on this level, not the one this attempt has reached:
 // a fresh attempt after gold used to advertise BRONZE again.
 function heldMedal(puzzle) {
-  let stored = 0;
+  let stored = 0, best = 0;
   try {
-    const raw = typeof localStorage !== 'undefined'
-      ? JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}') : {};
-    stored = Number(raw?.[puzzle.id]) || 0;
-  } catch { stored = 0; }
-  return Math.max(stored, stackRound?.medal || 0);
+    if (typeof localStorage !== 'undefined') {
+      const medals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}');
+      const records = JSON.parse(localStorage.getItem('force-chains-puzzle-records') || '{}');
+      stored = Number(medals?.[puzzle.id]) || 0;
+      best = Number(records?.[puzzle.id]) || 0;
+    }
+  } catch { stored = 0; best = 0; }
+  // The medal store and the record store are written by different paths, and one can lag
+  // or be wiped while the other survives. A saved best above a tier's threshold is proof
+  // the tier was earned, so derive it and take whichever is higher.
+  const derived = best > 0 && typeof puzzleCatalog?.medalFor === 'function'
+    ? puzzleCatalog.medalFor(puzzle, best) : 0;
+  return Math.max(stored, derived, stackRound?.medal || 0);
 }
 
 function guideSpans(y, x0, x1) {
@@ -1342,7 +1350,7 @@ function paintBoard(now, holdProgress) {
       // Diegetic World Record hairline + etched Zachtronics community density ticks on the glass (only once N >= 5).
       const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
       let wrY = null;
-      if (gr && gr.clears >= 5 && gr.worldBest > 0) {
+      if (gr && gr.clears >= 1 && gr.worldBest > 0) {
         wrY = stackRound.start - gr.worldBest * stackRound.diameter;
         if (wrY > trayTop + .35 && wrY < chamber.floor - .3) {
           ctx.strokeStyle = 'rgba(228, 234, 228, 0.38)';
@@ -1428,7 +1436,7 @@ function paintBoard(now, holdProgress) {
         ctx.fill();
         const bestDelta = (stackRound.start - bestY) / stackRound.diameter;
         const grBest = globalRecords[currentPuzzle?.id];
-        const bestIsWr = Boolean(grBest && grBest.clears >= 5 && grBest.worldBest > 0
+        const bestIsWr = Boolean(grBest && grBest.clears >= 1 && grBest.worldBest > 0
           && Math.abs(grBest.worldBest - bestDelta) <= .02);
         const nextM = currentPuzzle?.goal.type === 'height' ? puzzleCatalog?.nextMedalTarget(currentPuzzle, heldMedal(currentPuzzle)) : null;
         const goalVal = nextM ? nextM.value : (currentPuzzle?.goal.gold ?? 99);
@@ -1460,7 +1468,7 @@ function paintBoard(now, holdProgress) {
     if (currentPuzzle?.goal.type === 'height') {
       const maxSteps = Math.floor((stackRound.start - (trayTop + .45)) / (stackRound.diameter * .5));
       const grTick = globalRecords[currentPuzzle.id];
-      const wrTickY = grTick && grTick.clears >= 5 && grTick.worldBest > 0
+      const wrTickY = grTick && grTick.clears >= 1 && grTick.worldBest > 0
         ? stackRound.start - grTick.worldBest * stackRound.diameter : null;
       const hasBestTick = stackRound.best < stackRound.start - .02;
       for (let s = 1; s <= maxSteps; s++) {
@@ -1488,7 +1496,7 @@ function paintBoard(now, holdProgress) {
       const held = heldMedal(currentPuzzle);
       const nextM = puzzleCatalog?.nextMedalTarget(currentPuzzle, held);
       const grRec = globalRecords[currentPuzzle.id];
-      const wrVal = grRec && grRec.clears >= 5 && grRec.worldBest > 0 ? grRec.worldBest : null;
+      const wrVal = grRec && grRec.clears >= 1 && grRec.worldBest > 0 ? grRec.worldBest : null;
       const myVal = stackRound.best < stackRound.start - .02
         ? (stackRound.start - stackRound.best) / stackRound.diameter : null;
       const beatsMyBest = wrVal !== null && (myVal === null || wrVal > myVal + .02);
