@@ -124,3 +124,34 @@ test('every shipped level prompt still adds something', () => {
     }
   }
 });
+
+test('L14 names the mechanism, and its failure line carries no tier names', () => {
+  const roman = catalog.byId.roman;
+  const round = { diameter: 1, start: 0, best: 0, removed: 0, collapsed: false };
+  const { ctx, el } = load({ level: roman, round });
+  ctx.renderLevelGoal();
+  assert.equal(el.textContent,
+    'The centering blocks carry the arch until the stones seat; load the crown once they are gone. Bronze 4 removed. Tap to pull discs.');
+  // The failure line is the prompt alone; U1's rule is that it must not answer a
+  // collapse with reward vocabulary, and U7 was the last prompt that could.
+  round.collapsed = true;
+  ctx.renderLevelGoal();
+  assert.equal(el.textContent, 'The centering blocks carry the arch until the stones seat; load the crown once they are gone.');
+  assert.doesNotMatch(el.textContent, /\b(bronze|silver|gold)\b/i);
+});
+
+test('no shipped prompt speaks a tier name', () => {
+  // U1 moved the ladder into goalSentence() and the Levels popover; the prompts
+  // are now the only copy that could put "Silver · Gold" next to a failure. The
+  // rescue level's "gold disc" is the amber target on the board, not a medal, so
+  // that one phrase is stripped before the check.
+  const tier = /\b(bronze|silver|gold)\b/i;
+  const strip = text => String(text || '').replace(/\bgold disc\b/gi, '');
+  for (const level of catalog.levels) {
+    assert.doesNotMatch(strip(level.prompt), tier, `${level.id}: ${JSON.stringify(level.prompt)}`);
+  }
+  const daily = require('../dist/daily-puzzles.js');
+  for (const spec of daily.DAILY_SPECS) {
+    assert.doesNotMatch(strip(spec.prompt), tier, `${spec.title}: ${JSON.stringify(spec.prompt)}`);
+  }
+});

@@ -206,7 +206,7 @@
       parents: ['lintel'],
       next: 'wedge',
       goal: { type: 'excavate', bronze: 4, silver: 5, gold: 6 },
-      prompt: 'Tap out all 4 brass centering blocks (Bronze), then load 1–2 heavy brass weights onto the Roman arch crown (Silver · Gold)!',
+      prompt: 'The centering blocks carry the arch until the stones seat; load the crown once they are gone.',
       layout: { top: -2.2, right: 11.33, radius: .7284, fixedSide: true }
     },
     {

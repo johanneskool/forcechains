@@ -13,9 +13,11 @@
  *   - the 390px screenshot, run through tesseract when it is installed, contains
  *     neither word either (the check the item asks for is about pixels, not the DOM).
  *
- * Usage: node scripts/probe-goal-copy.mjs [baseUrl]
+ * Usage: node scripts/probe-goal-copy.mjs [baseUrl] [--level=roman]
  *   default is a local 127.0.0.1 server on an OS-assigned port serving dist/ with the
  *   production CSP from dist/_headers; pass https://play.jkool.dev to test live.
+ *   --level=roman runs the masonry half (U7): L14's prompt, its failure line, and a
+ *   real continuum collapse on L15.
  * Exit 0 = the copy holds, 1 = a regression, 2 = the collapse never happened.
  */
 import fs from 'node:fs';
@@ -28,7 +30,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const OUT = path.resolve(ROOT, '../artifacts');
-const ARG_BASE = process.argv[2] || '';
+const ARGV = process.argv.slice(2);
+const ARG_LEVEL = (ARGV.find(a => a.startsWith('--level=')) || '--level=vault').slice('--level='.length);
+const ARG_BASE = ARGV.find(a => !a.startsWith('--')) || '';
 const VIEWPORT = { w: 390, h: 844 };
 
 const MIME = {
@@ -128,6 +132,203 @@ async function click(cdp, sid, x, y) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, sid);
 }
 
+// --level=roman (U7): the same rule on the masonry side. L14 is the level whose
+// prompt still spoke the ladder, and a real buckle on it is not reachable (the
+// fracture test wants a springing voussoir at y > 7.15; nothing the player can
+// press gets the lowest stone past ~5.9), so the failure line is rendered through
+// the production path and a *real* continuum collapse is driven on L15 instead.
+async function romanScenario({ cdp, BASE, note }) {
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const evalJs = async expr => {
+    const res = await cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, sid);
+    if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
+    return res.result?.value;
+  };
+  await cdp.send('Page.enable', {}, sid);
+  await cdp.send('Runtime.enable', {}, sid);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: VIEWPORT.w, height: VIEWPORT.h, deviceScaleFactor: 1, mobile: true }, sid);
+  fs.mkdirSync(OUT, { recursive: true });
+
+  const openLevel = async id => {
+    await cdp.send('Page.navigate', { url: `${BASE}/?stack=1&level=${id}` }, sid);
+    for (let i = 0; i < 80; i++) {
+      await sleep(150);
+      const ready = await evalJs(`Boolean(typeof puzzleSession !== 'undefined' && puzzleSession?.engine === 'continuum' && typeof scale === 'number' && scale > 0 && typeof stackRound !== 'undefined' && stackRound)`);
+      if (ready) return true;
+    }
+    return false;
+  };
+  const shotClip = async (name, sel) => {
+    const rect = await evalJs(`(() => {
+      const el = document.querySelector(${JSON.stringify(sel)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.max(0, r.left - 2), y: Math.max(0, r.top - 2), width: Math.min(${VIEWPORT.w} - Math.max(0, r.left - 2), r.width + 4), height: r.height + 4 };
+    })()`);
+    if (!rect) return null;
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 1 } }, sid);
+    const file = path.join(OUT, name);
+    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    return file;
+  };
+  const drag = async (from, to) => {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 }, sid);
+    await sleep(70);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, button: 'left' }, sid);
+    await sleep(70);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, button: 'left' }, sid);
+    await sleep(70);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 }, sid);
+  };
+  const worldToPage = `(wx, wy) => {
+    const br = document.getElementById('board').getBoundingClientRect();
+    return { x: br.left + (offsetX + wx * scaleX) / ratio, y: br.top + (offsetY + wy * scale) / ratio };
+  }`;
+
+  // 1. L14 in play: the prompt names the mechanism, the tier stays with goalSentence.
+  if (!await openLevel('roman')) throw new Error('L14 never reached a live continuum session');
+  const play = await evalJs(READ);
+  console.log(`build: ${play.stamp}`);
+  console.log(`L14 in play: ${JSON.stringify(play.goalText)}`);
+  note(play.goalShown, 'L14 shows a goal line');
+  note(!REWARD.test(play.goalText), `L14 in play names no Silver/Gold: ${JSON.stringify(play.goalText)}`);
+  note(/centering blocks/i.test(play.goalText), 'L14 names its mechanism (the centering blocks)');
+  note(/bronze 4 removed/i.test(play.goalText), 'L14 still carries the next tier from goalSentence');
+  note(!REWARD.test(play.visible), `no visible text on L14 in play says Silver or Gold: ${JSON.stringify(play.visible.slice(0, 200))}`);
+  const playClip = await shotClip('goal-copy-roman-play-390.png', '#level-goal');
+  if (playClip) {
+    const px = ocr(playClip);
+    if (!px.available) console.log('note: tesseract is not installed, the goal line was checked as DOM text only');
+    else {
+      console.log(`ocr (L14 in play): ${JSON.stringify(px.text)}`);
+      note(!REWARD.test(px.text), 'the L14 goal-line pixels carry no Silver/Gold (OCR)');
+      note(/centering/i.test(px.text), 'OCR read the L14 goal line, so that assertion is not vacuous');
+    }
+    const full = await cdp.send('Page.captureScreenshot', { format: 'png' }, sid);
+    fs.writeFileSync(path.join(OUT, 'goal-copy-roman-play-full-390.png'), Buffer.from(full.data, 'base64'));
+  }
+
+  // 2. The popover tag for L14 names the goal and must not smuggle the ladder
+  //    back in next to the play line (U1's rule: the ladder lives in this
+  //    popover; for the masonry levels the tag is prose, not the triple — that
+  //    gap is filed in BACKLOG, not fixed here).
+  await evalJs(`document.getElementById('levels-button')?.click()`);
+  await sleep(400);
+  let menu = await evalJs(READ);
+  if (!menu.menuOpen) await evalJs(`document.getElementById('levels-menu')?.showPopover?.()`);
+  await sleep(300);
+  menu = await evalJs(READ);
+  console.log(`L14 popover: ${JSON.stringify(menu.activeGoal)}`);
+  note(/supports/i.test(menu.activeGoal) && /crown/i.test(menu.activeGoal),
+    'the Levels popover tag for L14 names its goal (remove the supports, load the crown)');
+  note(!REWARD.test(menu.activeGoal), `the popover tag for L14 carries no tier names: ${JSON.stringify(menu.activeGoal)}`);
+  await evalJs(`document.getElementById('levels-menu')?.hidePopover?.()`);
+  await sleep(250);
+
+  // 3. Can a real buckle be driven? Tap out the four centering blocks, then drop
+  //    both heavy loads onto the crown from the top of the board.
+  const geo = await evalJs(`(() => {
+    const toPage = ${worldToPage};
+    const s = puzzleSession;
+    return {
+      scaf: s.world.bodies.filter(b => b.tag?.startsWith('scaf') && !b.removed).map(b => toPage(s.world.bodyCenter(b).x, s.world.bodyCenter(b).y)),
+      loads: s.world.bodies.filter(b => b.tag?.startsWith('load')).map(b => toPage(s.world.bodyCenter(b).x, s.world.bodyCenter(b).y)),
+      crown: toPage(5.77, 0.8)
+    };
+  })()`);
+  for (const pt of geo.scaf) { await click(cdp, sid, pt.x, pt.y); await sleep(500); }
+  for (const pt of geo.loads) { await drag(pt, geo.crown); await sleep(1200); }
+  let buckled = null, lowestY = 0;
+  for (let i = 0; i < 25; i++) {
+    await sleep(200);
+    const st = await evalJs(`(() => {
+      const s = puzzleSession; let low = 0;
+      for (const b of s.world.bodies) if (b.tag?.startsWith('v')) { const c = s.world.bodyCenter(b); if (c.y > low) low = c.y; }
+      return { frac: Boolean(s.fractured), collapsed: Boolean(stackRound?.collapsed), low: Math.round(low * 100) / 100 };
+    })()`);
+    if (st.low > lowestY) lowestY = st.low;
+    if (st.frac) { buckled = st; break; }
+  }
+  const afterAttempt = await evalJs(READ);
+  console.log(`L14 buckle attempt: ${JSON.stringify({ buckled: Boolean(buckled), maxLowestVoussoirY: lowestY, threshold: 7.15, removed: afterAttempt.visible.match(/(\\d+) removed/)?.[1] || null })}`);
+  if (buckled) {
+    note(!REWARD.test(afterAttempt.goalText), `a real L14 buckle's goal line names no Silver/Gold: ${JSON.stringify(afterAttempt.goalText)}`);
+  } else {
+    console.log('not observed: L14 did not buckle (all four centering blocks out and both loads dropped on the crown); the failure line below is rendered through the production path instead');
+  }
+
+  // 4. L14's failure line, at the start of a fresh round, through the same calls
+  //    a buckle makes (paste copy in app.js's onFracture).
+  if (!await openLevel('roman')) throw new Error('L14 reload failed');
+  await evalJs(`(() => {
+    stackRound.collapsed = true;
+    stackCollapseNote = collapseNoteText('arch_buckle', currentPuzzle);
+    showStackAction('collapse');
+    return true;
+  })()`);
+  await sleep(300);
+  const failed = await evalJs(READ);
+  console.log(`L14 failure line: ${JSON.stringify(failed.goalText)}`);
+  console.log(`L14 failure plaque: ${JSON.stringify(failed.actionText)}`);
+  note(failed.actionShown && /^Collapsed:/.test(failed.actionText), 'the L14 failure screen shows the collapse plaque');
+  note(/arch buckled/i.test(failed.actionText), 'the plaque names the mechanism (the arch buckled)');
+  note(!REWARD.test(failed.goalText), `L14's failure line names no Silver/Gold: ${JSON.stringify(failed.goalText)}`);
+  note(/centering blocks/i.test(failed.goalText), 'the failure line is the mechanism prompt, not the ladder');
+  note(!REWARD.test(failed.visible), `no visible text on the L14 failure screen says Silver or Gold: ${JSON.stringify(failed.visible.slice(0, 220))}`);
+  const failClip = await shotClip('goal-copy-roman-collapse-390.png', '#level-goal');
+  if (failClip) {
+    const px = ocr(failClip);
+    if (px.available) {
+      console.log(`ocr (L14 failure line): ${JSON.stringify(px.text)}`);
+      note(!REWARD.test(px.text), 'the L14 failure line pixels carry no Silver/Gold (OCR)');
+    }
+    const full = await cdp.send('Page.captureScreenshot', { format: 'png' }, sid);
+    fs.writeFileSync(path.join(OUT, 'goal-copy-roman-collapse-full-390.png'), Buffer.from(full.data, 'base64'));
+  }
+
+  // 5. A real continuum collapse: the Soft Wedge tips when its slab is slid past
+  //    the cliff edge. This is the render path (showStackAction('collapse') from
+  //    onFracture), driven by the game rather than by hand.
+  if (!await openLevel('wedge')) throw new Error('L15 never reached a live continuum session');
+  const wedge = await evalJs(`(() => {
+    const toPage = ${worldToPage};
+    const s = puzzleSession;
+    const slab = s.world.bodies.find(b => b.tag === 'slab');
+    return { slab: toPage(s.world.bodyCenter(slab).x, s.world.bodyCenter(slab).y), tip: toPage(6.4, 5.54) };
+  })()`);
+  await drag(wedge.slab, wedge.tip);
+  let tipped = null;
+  for (let i = 0; i < 50; i++) {
+    await sleep(200);
+    const st = await evalJs(READ);
+    if (st.collapsed) { tipped = st; break; }
+  }
+  if (!tipped) {
+    console.log('FAIL: the Soft Wedge did not tip; no real continuum collapse to measure');
+    note(false, 'a real continuum collapse was driven (L15 slab tipped off the edge)');
+  } else {
+    await sleep(300);
+    const t = await evalJs(READ);
+    console.log(`L15 collapse goal line: ${JSON.stringify(t.goalText)}`);
+    console.log(`L15 collapse plaque: ${JSON.stringify(t.actionText)}`);
+    console.log(`L15 collapse screen (verbatim, plaque included): ${JSON.stringify(t.visible.slice(0, 260))}`);
+    note(/tipped off the edge/i.test(t.actionText), 'the L15 plaque names the mechanism (the slab tipped off the edge)');
+    note(!REWARD.test(t.goalText), `the goal line above a real continuum collapse names no Silver/Gold: ${JSON.stringify(t.goalText)}`);
+    note(/stone slab over the abyss/i.test(t.goalText), 'the line above the board is the level prompt alone on a collapse');
+    const tipClip = await shotClip('goal-copy-wedge-collapse-390.png', '#level-goal');
+    if (tipClip) {
+      const px = ocr(tipClip);
+      if (px.available) {
+        console.log(`ocr (L15 collapse goal line): ${JSON.stringify(px.text)}`);
+        note(!REWARD.test(px.text), 'the goal-line pixels above a real continuum collapse carry no Silver/Gold (OCR)');
+      }
+      const full = await cdp.send('Page.captureScreenshot', { format: 'png' }, sid);
+      fs.writeFileSync(path.join(OUT, 'goal-copy-wedge-collapse-full-390.png'), Buffer.from(full.data, 'base64'));
+    }
+  }
+}
+
 const READ = `(() => {
   const vis = el => Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
   const goal = document.getElementById('level-goal');
@@ -173,6 +374,17 @@ async function main() {
   const note = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) bad.push(msg); };
 
   try {
+    if (ARG_LEVEL === 'roman') {
+      await romanScenario({ cdp, BASE, note });
+      if (bad.length) {
+        exitCode = 1;
+        console.error(`\nFAIL @ ${BASE}`);
+      } else {
+        console.log(`\nok   masonry goal copy holds @ ${BASE}`);
+      }
+      process.exitCode = exitCode;
+      return;
+    }
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const evalJs = async expr => {
