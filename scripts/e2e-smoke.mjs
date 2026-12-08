@@ -442,7 +442,7 @@ const SCENARIOS = [
     check: (p, r) => Boolean(p.bootStack && p.stackGame && r && !r.overlap && r.menuLblVisible && r.quickLblVisible && r.noHOverflow && r.allMinH && r.lvlNotClipped && r.lvlAvailW >= 230)
   },
   {
-    name: 'L1 Vault Worker Collapse->Undo',
+    name: 'L1 Vault Worker Collapse->Retry',
     path: '/?stack=1&level=vault',
     waitMs: 750,
     minBrightPct: 0.5,
@@ -459,57 +459,57 @@ const SCENARIOS = [
         const bp = best.body.getPosition();
         const sx = b.left + (offsetX + bp.x * scaleX) / ratio;
         const sy = b.top + (offsetY + bp.y * scale) / ratio;
-        const before = {};
-        for (const d of experiment.disks) {
-          const p = d.body.getPosition();
-          before[d.id] = [p.x, p.y];
-        }
-        return { threaded: Boolean(experiment.threaded), count: experiment.disks.length, sx, sy, before };
+        return { threaded: Boolean(experiment.threaded), count: experiment.disks.length, sx, sy };
       })()`);
       // Pull the keystone via real pointer click
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: setup.sx, y: setup.sy, button: 'left', clickCount: 1 }, sessionId);
       await new Promise(r => setTimeout(r, 60));
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: setup.sx, y: setup.sy, button: 'left', clickCount: 1 }, sessionId);
       // Wait for collapse
-      let collapsed = false, collapseHelp = '';
+      let collapsed = false;
       for (let i = 0; i < 25; i++) {
         await new Promise(r => setTimeout(r, 120));
-        const st = await evalJs(`({
+        const st = await evalJs(`({ collapsed: Boolean(stackRound?.collapsed) })`);
+        if (st?.collapsed) { collapsed = true; break; }
+      }
+      // U2: a collapse must offer exactly one primary (the plaque's Retry). The dock Undo
+      // is disabled there — restoring the snapshot leaves the fallen discs culled, so the
+      // round re-collapses and the button was a dead end. Retry is the way out.
+      const aria = await evalJs(`(() => {
+        const act = document.getElementById('stack-action');
+        const undo = document.getElementById('undo-button');
+        const retry = act ? [...act.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Retry') : null;
+        const r = retry ? retry.getBoundingClientRect() : null;
+        return {
+          plaqueUp: Boolean(act && !act.hidden && r),
+          undoDisabled: Boolean(undo?.disabled),
+          primaries: act ? [...act.querySelectorAll('button.action-win')].filter(b => b.offsetWidth > 0).length + (undo && !undo.disabled && /217, 172, 87/.test(getComputedStyle(undo).boxShadow || '') ? 1 : 0) : 0,
+          retryAt: r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null
+        };
+      })()`);
+      const clickAt = async pt => {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1 }, sessionId);
+        await new Promise(r => setTimeout(r, 60));
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: 1 }, sessionId);
+      };
+      let retryClicked = false;
+      if (aria?.retryAt) { await clickAt(aria.retryAt); retryClicked = true; }
+      // The rebuilt pile has to stay whole: a recover that decays is the old bug.
+      let after = null;
+      for (let i = 0; i < 15; i++) {
+        await new Promise(r => setTimeout(r, 120));
+        after = await evalJs(`({
+          count: experiment.disks.filter(d => !d.hidden && !d.pinned).length,
           collapsed: Boolean(stackRound?.collapsed),
-          help: document.getElementById('stack-help')?.textContent?.trim() || '',
+          plaqueUp: Boolean(document.getElementById('stack-action') && !document.getElementById('stack-action').hidden),
           undoDisabled: Boolean(document.getElementById('undo-button')?.disabled)
         })`);
-        if (st?.collapsed) { collapsed = true; collapseHelp = st.help; break; }
       }
-      // Click Undo button via real pointer click
-      const undoBtn = await evalJs(`(() => {
-        const r = document.getElementById('undo-button').getBoundingClientRect();
-        return { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
-      })()`);
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: undoBtn.x, y: undoBtn.y, button: 'left', clickCount: 1 }, sessionId);
-      await new Promise(r => setTimeout(r, 50));
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: undoBtn.x, y: undoBtn.y, button: 'left', clickCount: 1 }, sessionId);
-      // Wait 1.6s to confirm restored arch remains completely stable in worker mode
-      await new Promise(r => setTimeout(r, 1600));
-      const after = await evalJs(`((before) => {
-        let maxDrift = 0;
-        for (const d of experiment.disks) {
-          const p = d.body.getPosition();
-          const b = before[d.id];
-          if (!b) { maxDrift = 999; continue; }
-          maxDrift = Math.max(maxDrift, Math.hypot(p.x - b[0], p.y - b[1]));
-        }
-        return {
-          count: experiment.disks.length,
-          collapsed: Boolean(stackRound?.collapsed),
-          restoring: Boolean(stackRestoring),
-          maxDrift
-        };
-      })(${JSON.stringify(setup.before)})`);
-      return { threaded: setup.threaded, collapsed, collapseHelp, beforeCount: setup.count, after };
+      return { threaded: setup.threaded, collapsed, beforeCount: setup.count, undoDisabled: aria?.undoDisabled, primaries: aria?.primaries, retryClicked, after };
     },
-    check: (_p, r) => Boolean(r && r.threaded && r.collapsed && r.collapseHelp === '' &&
-      !r.after?.collapsed && !r.after?.restoring && r.after?.count === r.beforeCount && r.after?.maxDrift < 0.005)
+    check: (_p, r) => Boolean(r && r.threaded && r.collapsed && r.retryClicked &&
+      r.undoDisabled === true && r.primaries === 1 &&
+      r.after && !r.after.collapsed && !r.after.plaqueUp && r.after.count === r.beforeCount)
   },
   {
     name: 'L11 Jammed Silo (play-to-medal)',
@@ -837,8 +837,27 @@ const SCENARIOS = [
           if (st) { buckled = true; break; }
         }
         if (buckled) {
+          // U2, continuum side: here Undo really does rewind the fracture, so it keeps the
+          // brass and Retry steps back to secondary — one primary either way. Wait for the
+          // plaque first: `fractured` is set before the collapse handler paints the bar.
+          for (let i = 0; i < 20; i++) {
+            const up = await evalJs(`(() => { const a = document.getElementById('stack-action'); return Boolean(a && !a.hidden && a.offsetWidth > 0); })()`);
+            if (up) break;
+            await new Promise(r => setTimeout(r, 100));
+          }
+          const collapsePrimaries = await evalJs(`(() => {
+            const act = document.getElementById('stack-action');
+            const undo = document.getElementById('undo-button');
+            const vis = el => Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0);
+            let n = 0;
+            if (vis(act)) for (const b of act.querySelectorAll('button')) { if (vis(b) && b.classList.contains('action-win')) n++; }
+            if (vis(undo) && !undo.disabled && /217, 172, 87/.test(getComputedStyle(undo).boxShadow || '')) n++;
+            const retry = [...document.querySelectorAll('#stack-action button')].find(b => b.textContent.trim() === 'Retry');
+            return { count: n, undoDisabled: Boolean(undo?.disabled), retryBrass: Boolean(retry && retry.classList.contains('action-win')) };
+          })()`);
+          if (process.env.E2E_DEBUG) console.log('   [L14] collapse primary:', JSON.stringify(collapsePrimaries));
           await clickUndo();
-          collapseUndo = await readHud();
+          collapseUndo = { ...(await readHud()), ...collapsePrimaries };
         }
       }
 
@@ -870,6 +889,7 @@ const SCENARIOS = [
       /Bronze/i.test(r.silverToBronze?.actionText || '') &&
       r.collapseUndo && !r.collapseUndo.fractured && !r.collapseUndo.collapsed && r.collapseUndo.medal === 1 &&
       r.collapseUndo.removed === 4 && !r.collapseUndo.actionHidden &&
+      r.collapseUndo.count === 1 && r.collapseUndo.undoDisabled === false && r.collapseUndo.retryBrass === true &&
       r.pngWidth === 1200 && r.pngHeight === 675 &&
       (r.shareChromaPct ?? 0) >= 1.0 && (r.shareBrightPct ?? 0) >= 2.0 &&
       /^(Saved|Shared) ✓$/.test(r.shareBtnText || ''))

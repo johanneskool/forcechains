@@ -532,14 +532,12 @@ details p { margin: .55rem 0 0; font-size: .82rem; color: var(--muted); line-hei
   right: max(3.95rem, calc(env(safe-area-inset-right) + 3.2rem));
 }
 .stack-game #undo-button:disabled { opacity: .3; }
-/* 1-second collapse recovery: Undo (Z) is the unmistakable warm-brass primary action; Restart stays neutral secondary. */
-.stack-game.is-collapsed #undo-button:not(:disabled) {
-  background: linear-gradient(180deg, #43341a 0%, #2a200f 100%);
-  border-color: #e6ba64;
-  color: #fff3d2;
-  opacity: 1;
-  box-shadow: inset 0 1px 0 #ffe6a844, 0 0 22px #d9ac5766;
-}
+/* No brass glow on the dock while collapsed: the failure screen has exactly one
+ * primary, the plaque's Retry (`.action-win`). The rigid stack disables the dock
+ * there because its snapshot restore loses the fallen discs and the round
+ * re-collapses (see undoRecoversCollapse in app.js); the continuum dock keeps
+ * working but carries its own `.is-continuum` styling, not this glow. Restart
+ * stays neutral either way. */
 .stack-game.is-collapsed #reset {
   opacity: .92;
   border-color: #5b665d;

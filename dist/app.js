@@ -514,8 +514,19 @@ function measureRescueTargetLoad() {
   return sum;
 }
 
+function undoRecoversCollapse() {
+  // The continuum engine checkpoints its FEM state, so Undo really does rewind a
+  // fracture. The rigid stack does not: the discs that fell while collapsing are
+  // culled again right after the snapshot restore (measured 8 dec on 7750a9b:
+  // 17 -> 15 -> 12 -> 5 -> 2 visible in 3.7 s, then a second collapse with a
+  // different reason), so the dock there is a button that looks like a way out and
+  // is not one. Only that path is disabled; the plaque's Retry is its single primary.
+  return currentPuzzle?.engine === 'continuum';
+}
+
 function syncUndoButton() {
-  if (undoButton) undoButton.disabled = !stackGame || !puzzleSession?.canUndo() || stackPlacing;
+  if (undoButton) undoButton.disabled = !stackGame || !puzzleSession?.canUndo() || stackPlacing ||
+    (Boolean(stackRound?.collapsed) && !undoRecoversCollapse());
 }
 
 function pushStackUndo() {
@@ -577,7 +588,7 @@ function undoRigidMove() {
 }
 
 function undoStackMove() {
-  if (!stackGame || !puzzleSession || stackPlacing || !puzzleSession.undo()) return;
+  if (!stackGame || !puzzleSession || stackPlacing || (stackRound?.collapsed && !undoRecoversCollapse()) || !puzzleSession.undo()) return;
   undoCount++;
   stage.classList.remove('is-collapsed');
   if (puzzleSession.medal >= 1 && currentPuzzle) showStackAction('medal');
@@ -1968,7 +1979,10 @@ window.addEventListener('keydown', event => {
       requestFrame();
     }
   } else if (event.key === 'z' || event.key === 'Z') {
-    if (puzzleSession?.canUndo() && !stackPlacing) {
+    // The dock's disabled state already encodes "collapsed and the restore cannot
+    // recover it" (syncUndoButton), so the shortcut follows the same rule as the
+    // button it mirrors — no second condition that could drift out of parity.
+    if (!undoButton?.disabled && puzzleSession?.canUndo() && !stackPlacing) {
       event.preventDefault();
       undoStackMove();
     }
