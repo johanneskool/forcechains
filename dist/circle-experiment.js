@@ -434,9 +434,57 @@
         }
         return true;
       },
-      placeFree(x, y, r, density = 1) {
-        if (!this.canPlaceFree(x, y, r)) return null;
-        const disk = add(x, y, r, density, false);
+      // Nearest legal spot within `grace` of the hand. A snug gap — a hole exactly one
+      // disc wide, the space under an arch — is unreachable by an exact release, so the
+      // press is allowed to slide to the closest spot that fits. The search is small and
+      // only runs when the exact spot is illegal, so open-space drops are untouched.
+      // How many things would hold a disc placed at (x, y): neighbours within a
+      // contact gap, plus the walls and floor. Used by the 'cradle' assist, which
+      // only helps when the release is aimed into something that will hold it.
+      contactCountAt(x, y, r) {
+        let n = 0;
+        for (const d of disks) {
+          if (d.hidden) continue;
+          const dx = solver.x[d.index] - x, dy = solver.y[d.index] - y;
+          if (dx * dx + dy * dy <= (r + d.radius + .09) ** 2) n++;
+        }
+        if (x - r <= chamber.left + .08) n++;
+        if (x + r >= bulkRight - .08) n++;
+        if (y + r >= chamber.floor - .08) n++;
+        return n;
+      },
+      // Modes: 'nearest' slides anywhere legal, 'axis' only searches sideways at the
+      // release height (a hole is usually a horizontal gap), 'cradle' only accepts a
+      // spot that something will hold.
+      resolvePlacement(x, y, r, grace, mode = 'nearest') {
+        if (!(grace > 0)) return null;
+        const fits = (px, py) => this.canPlaceFree(px, py, r)
+          && (mode !== 'cradle' || this.contactCountAt(px, py, r) >= 2);
+        if (mode === 'axis') {
+          const step = Math.max(.03, r * .06);
+          for (let d = step; d <= grace + 1e-9; d += step) {
+            if (fits(x - d, y)) return { x: x - d, y };
+            if (fits(x + d, y)) return { x: x + d, y };
+          }
+          return null;
+        }
+        const step = Math.max(.03, r * .06);
+        for (let ring = step; ring <= grace + 1e-9; ring += step) {
+          const samples = Math.max(10, Math.round((2 * Math.PI * ring) / step));
+          for (let i = 0; i < samples; i++) {
+            const a = (i / samples) * Math.PI * 2;
+            const px = x + Math.cos(a) * ring;
+            const py = y + Math.sin(a) * ring;
+            if (fits(px, py)) return { x: px, y: py };
+          }
+        }
+        return null;
+      },
+      placeFree(x, y, r, density = 1, grace = 0) {
+        let spot = this.canPlaceFree(x, y, r) ? { x, y } : null;
+        if (!spot && grace > 0) spot = this.resolvePlacement(x, y, r, grace);
+        if (!spot) return null;
+        const disk = add(spot.x, spot.y, r, density, false);
         if (disk) refreshLoads();
         return disk;
       },

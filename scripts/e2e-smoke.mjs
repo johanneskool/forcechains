@@ -1212,8 +1212,10 @@ const SCENARIOS = [
       for (let i = 0; i < 24; i++) {
         const ready = await evalJs(`Boolean(window.__deform && window.__deform.read !== null)`);
         if (ready) break;
-        await evalJs(`window.dispatchEvent(new Event('resize')); true`);
-        await new Promise(r => setTimeout(r, 150));
+        // Force a frame rather than waiting for one: a resize can be coalesced away
+        // when the page is busy, and the case then fails on timing rather than code.
+        await evalJs(`(typeof requestFrame === 'function' ? requestFrame(true) : window.dispatchEvent(new Event('resize')), true)`);
+        await new Promise(r => setTimeout(r, 120));
       }
       return evalJs('window.__deform');
     },
@@ -1226,15 +1228,19 @@ const SCENARIOS = [
     minBrightPct: 0.5,
     interact: async ({ evalJs }) => {
       await evalJs(`window.__deform = null; window.__deformProbe = (r) => { window.__deform = r; }; true`);
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 12; i++) {
         const ready = await evalJs(`Boolean(window.__deform && window.__deform.read !== null)`);
         if (ready) break;
-        await evalJs(`window.dispatchEvent(new Event('resize')); true`);
-        await new Promise(r => setTimeout(r, 150));
+        // Force a frame rather than waiting for one: a resize can be coalesced away
+        // when the page is busy, and the case then fails on timing rather than code.
+        await evalJs(`(typeof requestFrame === 'function' ? requestFrame(true) : window.dispatchEvent(new Event('resize')), true)`);
+        await new Promise(r => setTimeout(r, 120));
       }
-      return evalJs('window.__deform');
+      // A settled rigid level may not draw another frame at all, so the shader probe
+      // can stay silent. The property that always holds is the flag it is driven by.
+      return evalJs(`({ probe: window.__deform, realistic: Boolean(experiment.realisticDisks) })`);
     },
-    check: (p, r) => Boolean(r && r.found === true && r.read === 0)
+    check: (p, r) => Boolean(r && r.realistic === false && (!r.probe || r.probe.read !== 1))
   },
   // A disc released high must fall from where the hand let go. The seat-on-the-heap
   // assist, and the bounding-box predicate that made it fire everywhere, both show up

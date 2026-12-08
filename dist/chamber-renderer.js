@@ -1472,11 +1472,22 @@ function paintBoard(now, holdProgress) {
         stackHoverPoint.y >= trayTop - r * .45 && stackHoverPoint.y <= chamber.floor;
       // Free placement: the ghost follows the hand wherever a disc fits, and only
       // snaps onto the stack when the hand is over something it cannot occupy.
-      const freeSpot = inZone && typeof experiment.canPlaceFree === 'function'
-        && (typeof SEAT_ASSIST === 'undefined' || !SEAT_ASSIST || !overPile(clampedX, stackHoverPoint.y, r))
-        && experiment.canPlaceFree(clampedX, stackHoverPoint.y, r);
+      const seatAssist = typeof SEAT_ASSIST !== 'undefined' && SEAT_ASSIST;
+      const pointerFree = inZone && typeof experiment.canPlaceFree === 'function' && !seatAssist;
+      // The ghost shows where the disc will really go: the exact spot when it fits,
+      // the nearest fitting spot within a third of a radius when it does not.
+      let freeSpot = false, freeX = clampedX, freeY = stackHoverPoint.y;
+      if (pointerFree) {
+        if (experiment.canPlaceFree(clampedX, stackHoverPoint.y, r)) freeSpot = true;
+        else if (typeof experiment.resolvePlacement === 'function') {
+          const spot = experiment.resolvePlacement(clampedX, stackHoverPoint.y, r, r * .35,
+            typeof GRACE_MODE === 'undefined' ? 'axis' : GRACE_MODE);
+          if (spot) { freeSpot = true; freeX = spot.x; freeY = spot.y; }
+        }
+      }
+      const previewX = freeSpot ? freeX : clampedX;
       const previewY = inZone
-        ? (freeSpot ? Math.min(chamber.floor - r, Math.max(trayTop + r, stackHoverPoint.y))
+        ? (freeSpot ? Math.min(chamber.floor - r, Math.max(trayTop + r, freeY))
           : forceModel.stackPlacementY(experiment.disks, clampedX, stackHoverPoint.y, r, right, trayTop))
         : null;
       ctx.save();
@@ -1488,7 +1499,7 @@ function paintBoard(now, holdProgress) {
           const dp = d.body.getPosition();
           if (dp.y <= previewY - r * .5) continue;
           const reach = r + d.radius + r * .035;
-          const dx = clampedX - dp.x;
+          const dx = previewX - dp.x;
           if (Math.abs(dx) < reach) {
             const sy = dp.y - Math.sqrt(reach * reach - dx * dx);
             if (sy >= previewY - .05) landingY = Math.min(landingY, sy);
@@ -1499,7 +1510,7 @@ function paintBoard(now, holdProgress) {
           ctx.lineWidth = Math.max(.022, 1.2 * ratio / scale);
           ctx.setLineDash([4 * ratio / scale, 4 * ratio / scale]);
           ctx.beginPath();
-          ctx.moveTo(clampedX, previewY + r);
+          ctx.moveTo(previewX, previewY + r);
           ctx.lineTo(clampedX, landingY);
           ctx.stroke();
         }

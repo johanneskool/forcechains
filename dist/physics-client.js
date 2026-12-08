@@ -131,7 +131,52 @@ function createThreadedCircleExperiment(options, updated, failed) {
     },
     releaseFloor(gateLeft, gateRight) { floorClosed = false; send('floor', { gateLeft, gateRight }); },
     placeOnStack(x, y, radius, density = 1) { send('placeOnStack', { x, y, radius, density }); },
-    placeFree(x, y, radius, density = 1) { send('placeFree', { x, y, radius, density }); },
+    placeFree(x, y, radius, density = 1, grace = 0) { send('placeFree', { x, y, radius, density, grace }); },
+    // Mirrors the engine's search so the ghost can show where the disc will really go.
+    resolvePlacement(x, y, radius, grace, mode = 'axis') {
+      if (!(grace > 0)) return null;
+      const step = Math.max(.03, radius * .06);
+      const fits = (px, py) => this.canPlaceFree(px, py, radius);
+      if (mode === 'axis') {
+        for (let d = step; d <= grace + 1e-9; d += step) {
+          if (fits(x - d, y)) return { x: x - d, y };
+          if (fits(x + d, y)) return { x: x + d, y };
+        }
+        return null;
+      }
+      if (mode === 'cradle') {
+        const held = (px, py) => {
+          let n = 0;
+          const r = radius;
+          for (const d of (this.disks || [])) {
+            if (d.hidden) continue;
+            const p = d.body.getPosition();
+            if (Math.hypot(p.x - px, p.y - py) <= r + d.radius + .09) n++;
+          }
+          return n >= 2;
+        };
+        for (let ring = step; ring <= grace + 1e-9; ring += step) {
+          const samples = Math.max(10, Math.round((2 * Math.PI * ring) / step));
+          for (let i = 0; i < samples; i++) {
+            const a = (i / samples) * Math.PI * 2;
+            const px = x + Math.cos(a) * ring;
+            const py = y + Math.sin(a) * ring;
+            if (fits(px, py) && held(px, py)) return { x: px, y: py };
+          }
+        }
+        return null;
+      }
+      for (let ring = step; ring <= grace + 1e-9; ring += step) {
+        const samples = Math.max(10, Math.round((2 * Math.PI * ring) / step));
+        for (let i = 0; i < samples; i++) {
+          const a = (i / samples) * Math.PI * 2;
+          const px = x + Math.cos(a) * ring;
+          const py = y + Math.sin(a) * ring;
+          if (fits(px, py)) return { x: px, y: py };
+        }
+      }
+      return null;
+    },
     canPlaceFree(x, y, radius) {
       const disks = this.disks || [];
       for (const d of disks) {

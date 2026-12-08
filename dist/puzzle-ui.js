@@ -784,6 +784,17 @@ const SEAT_ASSIST = (() => {
   try { return new URLSearchParams(location.search).get('seat') === '1'; } catch { return false; }
 })();
 
+// Placement grace: 'axis' (default) only slides sideways, so a disc released at a
+// chosen height keeps that height and can still find a horizontal slot; 'nearest'
+// searches everywhere within the reach and will also move vertically; 'cradle' only
+// accepts a spot that two things will hold. See the comparison in BACKLOG.
+const GRACE_MODE = (() => {
+  try {
+    const m = new URLSearchParams(location.search).get('grace');
+    return m === 'nearest' || m === 'cradle' ? m : 'axis';
+  } catch { return 'axis'; }
+})();
+
 // Is the release point close enough to the surface at this x that the disc should
 // seat on it? The old test used the pile's bounding box, which on wall-to-wall
 // levels covers the whole chamber — every drop counted as "over the pile" and the
@@ -818,13 +829,22 @@ function placeStackDisc(point, alreadyLifted = false) {
   // Free placement first: drop the disc where the hand is, and only fall back to
   // the snapped stack surface when it would not fit there. "Always on top" made
   // every drop look like the game had already decided where it goes.
-  const free = typeof experiment.canPlaceFree === 'function'
-    && (!SEAT_ASSIST || !overPile(point.x, point.y, item.radius))
-    && experiment.canPlaceFree(point.x, point.y, item.radius);
-  if (experiment.threaded) experiment[free ? 'placeFree' : 'placeOnStack'](point.x, point.y, item.radius, item.density);
+  // Exact spot first; if that is illegal, let the press slide to the nearest spot
+  // that fits (a hole one disc wide, the space under an arch). Never more than a
+  // third of a radius, and never over the heap when the seat assist is on.
+  const reach = item.radius * .35;
+  let free = false, px = point.x, py = point.y;
+  if (typeof experiment.canPlaceFree === 'function' && !(SEAT_ASSIST && overPile(point.x, point.y, item.radius))) {
+    if (experiment.canPlaceFree(point.x, point.y, item.radius)) free = true;
+    else {
+      const spot = experiment.resolvePlacement?.(point.x, point.y, item.radius, reach, GRACE_MODE);
+      if (spot) { free = true; px = spot.x; py = spot.y; }
+    }
+  }
+  if (experiment.threaded) experiment[free ? 'placeFree' : 'placeOnStack'](px, py, item.radius, item.density);
   else {
     const disk = free
-      ? experiment.placeFree(point.x, point.y, item.radius, item.density)
+      ? experiment.placeFree(px, py, item.radius, item.density)
       : experiment.placeOnStack(point.x, point.y, item.radius, item.density);
     finishStackPlacement(Boolean(disk));
     if (disk) { quietTicks = 0; framesLeft = 420; }
@@ -947,10 +967,17 @@ function createRigidPuzzleSession(level, host = {}) {
         round: localRound ? { ...localRound } : null
       });
     }
-    const free = typeof e.canPlaceFree === 'function' && (!SEAT_ASSIST || !overPile(pt.x, pt.y, item.radius))
-      && e.canPlaceFree(pt.x, pt.y, item.radius);
+    const reach = item.radius * .35;
+    let free = false, px = pt.x, py = pt.y;
+    if (typeof e.canPlaceFree === 'function' && !(SEAT_ASSIST && overPile(pt.x, pt.y, item.radius))) {
+      if (e.canPlaceFree(pt.x, pt.y, item.radius)) free = true;
+      else {
+        const spot = e.resolvePlacement?.(pt.x, pt.y, item.radius, reach, GRACE_MODE);
+        if (spot) { free = true; px = spot.x; py = spot.y; }
+      }
+    }
     const disk = free
-      ? e.placeFree?.(pt.x, pt.y, item.radius, item.density)
+      ? e.placeFree?.(px, py, item.radius, item.density)
       : e.placeOnStack?.(pt.x, pt.y, item.radius, item.density);
     if (disk) {
       localHand.shift();

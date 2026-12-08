@@ -225,7 +225,7 @@ self.onmessage = ({ data }) => {
       break;
     }
     case 'placeFree': {
-      const accepted = Boolean(simulation.placeFree(data.x, data.y, data.radius, data.density));
+      const accepted = Boolean(simulation.placeFree(data.x, data.y, data.radius, data.density, data.grace || 0));
       postMessage({ generation, placementAccepted: accepted });
       if (!accepted) return;
       break;

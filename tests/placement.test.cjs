@@ -147,3 +147,35 @@ test('a disc released high falls and gains speed before it lands', () => {
   assert.ok(later > early, `falling should accelerate: ${early.toFixed(2)} -> ${later.toFixed(2)}`);
   assert.ok(later > 0.5, `a drop from the ceiling should arrive with real speed, got ${later.toFixed(2)}`);
 });
+
+test('a snug gap one disc wide accepts a release that is slightly off-centre', () => {
+  const exp = build();
+  const chamber = globalThis.forceModel.chamber;
+  const r = level.layout.radius;
+  const floorY = chamber.floor - r - .05;
+  for (const d of [...exp.disks]) exp.remove(d);
+  const leftX = chamber.left + 2;
+  const gapX = leftX + 2 * r + .03;          // a slot exactly one disc wide
+  exp.placeFree(leftX, floorY, r, 1);
+  exp.placeFree(leftX + 4 * r + .06, floorY, r, 1);
+  assert.equal(exp.canPlaceFree(gapX, floorY, r), true, 'the slot itself must be legal');
+  const offX = gapX + r * .18;
+  assert.equal(exp.canPlaceFree(offX, floorY, r), false, 'this exact spot overlaps a neighbour');
+  const spot = exp.resolvePlacement(offX, floorY, r, r * .35);
+  assert.ok(spot, 'the press should slide into the slot');
+  const disk = exp.placeFree(offX, floorY, r, 1, r * .35);
+  assert.ok(disk, 'a graced release must place');
+  assert.ok(Math.abs(disk.body.getPosition().x - gapX) < r * .25, 'and land in the slot, not beside it');
+});
+
+test('open space is never snapped: a free release stays exactly where it was let go', () => {
+  const exp = build();
+  const chamber = globalThis.forceModel.chamber;
+  const r = level.layout.radius;
+  const x = chamber.left + 3.3, y = level.layout.top + r + 1;
+  assert.equal(exp.canPlaceFree(x, y, r), true);
+  const disk = exp.placeFree(x, y, r, 1, r * .35);
+  assert.ok(disk);
+  const p = disk.body.getPosition();
+  assert.ok(Math.abs(p.x - x) < 1e-6 && Math.abs(p.y - y) < 1e-6, 'no grace may move a legal drop');
+});
