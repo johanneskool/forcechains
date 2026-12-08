@@ -298,6 +298,14 @@ function showStackAction(kind) {
         : '';
     }
     const items = [makeMedalBadge(tier, rankSuffix)];
+    // U5: below gold the win screen owes the player the thing the game is actually
+    // about — another attempt at the next tier. Replay sits first among the
+    // actions and carries the brass while a tier is still open, so "Next" reads
+    // as the option instead of the instruction. At gold nothing is left to earn
+    // on this level and Next keeps the primary; on the last level there is no
+    // Next at all, and before this the bar had offered no action but Share.
+    const canReplay = tier < 3 && Boolean(currentPuzzle);
+    if (canReplay) items.push(makeBtn('Replay', 'action-win', () => reset()));
     if (hasCommunity && gr?.wrSilhouette?.length) {
       items.push(makeBtn(showWrGhost ? 'Hide Ghost' : 'WR Ghost', 'action-secondary', () => {
         showWrGhost = !showWrGhost;
@@ -351,7 +359,7 @@ function showStackAction(kind) {
       });
     });
     items.push(shareBtn);
-    if (hasNext) items.push(makeBtn(nextLabel, 'action-win', () => selectPuzzle(next.id)));
+    if (hasNext) items.push(makeBtn(nextLabel, canReplay ? 'action-secondary' : 'action-win', () => selectPuzzle(next.id)));
     stackAction.replaceChildren(...items);
   }
 }
