@@ -609,8 +609,14 @@ ${atlasSample}
         value: deformLoc ? Number(Boolean(experiment.realisticDisks)) : null,
         // Read it back from the program: a uniform written to a location that
         // belongs to another program leaves this at 0, which is the whole bug.
-        read: deformLoc ? ((v) => (typeof v === 'boolean' ? (v ? 1 : 0)
-          : typeof v === 'number' ? v : null))(gl.getUniform(activeProgram, deformLoc)) : null
+        // getUniform returns a bare value for a plain bool on some drivers and a
+        // one-element array on others; normalise both, or the assertion reads null
+        // and a flaky test is born.
+        read: deformLoc ? ((v) => {
+          const raw = (v && typeof v === 'object' && typeof v.length === 'number') ? v[0] : v;
+          if (typeof raw === 'boolean') return raw ? 1 : 0;
+          return typeof raw === 'number' ? raw : null;
+        })(gl.getUniform(activeProgram, deformLoc)) : null
       });
     }
     if (atlasMode || atlas?.direct) {
