@@ -365,7 +365,9 @@
       invTan[slot] = 1 / (masses * 3);
       bias[slot] = targetBias;
       // Rubberized vertical vise jaws (0.80) let clamped granular arches hold against gravity (Janssen's law).
-      friction[slot] = j < 0 ? rubberFriction : discFriction;
+      // In a point-gravity scene the chamber walls are not a floor: with rubber friction
+      // the pull of the point mass is simply held in place and nothing ever moves.
+      friction[slot] = j < 0 ? (gravK !== 0 ? 0 : rubberFriction) : discFriction;
     }
 
     function cellX(value) {
