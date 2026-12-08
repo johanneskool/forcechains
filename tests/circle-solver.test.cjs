@@ -134,7 +134,7 @@ test('distribution has zero Planck dependency or obsolete physics.js', () => {
   const dist = path.resolve(__dirname, '../dist');
   assert.equal(fs.existsSync(path.join(dist, 'physics.js')), false);
   assert.equal(fs.existsSync(path.join(dist, 'planck.min.js')), false);
-  for (const file of ['index.html', 'diagnostics.html']) {
+  for (const file of ['index.html']) {
     const html = fs.readFileSync(path.join(dist, file), 'utf8');
     assert.ok(!/planck|physics\.js/i.test(html), file + ' should not reference Planck or physics.js');
   }

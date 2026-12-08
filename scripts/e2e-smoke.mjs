@@ -1211,24 +1211,18 @@ const SCENARIOS = [
     check: (p, r) => p.bootStack && p.photoelasticResources >= 3 && r?.hasStress && r?.sheetActive
   },
   {
-    name: 'PhotoelasticUI Standalone Demo',
-    path: '/material-demo.html',
-    waitMs: 500,
+    name: 'Continuum Lab (2D FEM)',
+    path: '/continuum.html',
+    waitMs: 900,
     minBrightPct: 0.2,
-    interact: async ({ cdp, sessionId, evalJs }) => {
-      const card = await evalJs(`(() => {
-        const c = document.querySelector('[data-pm-role="card"]').getBoundingClientRect();
-        return { x: c.left + c.width * 0.78, y: c.top + c.height * 0.78 };
-      })()`);
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: card.x, y: card.y, button: 'left', clickCount: 1 }, sessionId);
-      await new Promise(r => setTimeout(r, 80));
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: card.x + 18, y: card.y + 10, button: 'left' }, sessionId);
-      await new Promise(r => setTimeout(r, 90));
-      const cardFlexed = await evalJs(`Boolean(document.querySelector('[data-pm-role="card"].pm-cap-loaded'))`);
-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: card.x + 18, y: card.y + 10, button: 'left', clickCount: 1 }, sessionId);
-      return { cardFlexed };
+    interact: async ({ evalJs }) => {
+      const caption = await evalJs(`document.getElementById('preset-caption')?.textContent || ''`);
+      await evalJs(`(() => { document.querySelector('[data-preset="arch"]').click(); return true; })()`);
+      await new Promise(r => setTimeout(r, 600));
+      const pressed = await evalJs(`[document.querySelector('[data-preset="brazilian"]')?.getAttribute('aria-pressed'), document.querySelector('[data-preset="arch"]')?.getAttribute('aria-pressed')]`);
+      return { caption, pressed };
     },
-    check: (_p, r) => Boolean(r?.cardFlexed)
+    check: (p, r) => Boolean(r?.caption) && r?.pressed?.[0] === 'false' && r?.pressed?.[1] === 'true'
   }
 ];
 

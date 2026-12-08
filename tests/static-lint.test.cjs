@@ -283,13 +283,14 @@ test('dist/index.html excludes PhotoelasticUI assets from the default critical p
 });
 
 test('all local HTML asset references exist in dist/ and carry ?build=dev where cache-busted', () => {
-  const htmlFiles = ['index.html', 'diagnostics.html', 'continuum.html', 'privacy.html', 'material-demo.html'];
+  const htmlFiles = ['index.html', 'continuum.html', 'privacy.html', '404.html'];
   for (const f of htmlFiles) {
     const html = fs.readFileSync(path.join(DIST, f), 'utf8');
     for (const m of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
       const ref = m[1];
-      if (/^(https?:|mailto:|\/|$|\.)/.test(ref)) continue;
-      const [cleanPath, query] = ref.split('?');
+      if (/^(https?:|mailto:|$|\.)/.test(ref)) continue;
+      const [cleanPath, query] = ref.replace(/^\//, '').split('?');
+      if (!cleanPath) continue;
       assert.ok(fs.existsSync(path.join(DIST, cleanPath)), `${f} references missing file: ${cleanPath}`);
       if (cleanPath.endsWith('.js') || cleanPath.endsWith('.css')) {
         assert.equal(query, 'build=dev', `${f} asset "${ref}" must use ?build=dev for immutable cache-busting`);
@@ -303,6 +304,20 @@ test('all local HTML asset references exist in dist/ and carry ?build=dev where 
     .join('\n');
   for (const f of fs.readdirSync(DIST).filter(f => f.endsWith('.png'))) {
     assert.ok(allText.includes(f), `Unreferenced dead image in dist/: ${f}`);
+  }
+});
+
+test('every deployed HTML page is reachable from index.html (no orphan pages)', () => {
+  // D1r: diagnostics.html and material-demo.html shipped unlinked after the About trim.
+  // Cloudflare Pages serves anything in dist/, so an unlinked page is a public URL nobody
+  // explains. index.html, 404.html (served by Pages on a miss) and anything linked from the
+  // simulator are the allowed set.
+  const index = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  const linked = new Set([...index.matchAll(/(?:src|href)="([^"#?]+)/g)].map(m => m[1]));
+  const allowed = new Set(['index.html', '404.html']);
+  for (const f of fs.readdirSync(DIST).filter(f => f.endsWith('.html'))) {
+    if (allowed.has(f)) continue;
+    assert.ok(linked.has(f), `dist/${f} is deployed but unlinked from index.html (orphan page)`);
   }
 });
 

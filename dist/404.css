@@ -1,0 +1,10 @@
+body {
+  background: #141914;
+  color: #eee;
+  font: 16px/1.5 system-ui, -apple-system, sans-serif;
+  margin: 1rem;
+}
+
+a {
+  color: wheat;
+}
