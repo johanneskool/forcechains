@@ -1974,17 +1974,23 @@ function posToDiscs(pos) {
   const raw = DISC_MIN * Math.pow(DISC_MAX / DISC_MIN, t);
   return Math.max(DISC_MIN, Math.min(DISC_MAX, Math.round(raw / 10) * 10));
 }
+// Past ~1500 discs the tray costs real frame time; the number should carry that
+// instead of leaving the player to find out by dragging.
+const HEAVY_DISCS = 1500;
+function discLabel(n) {
+  return n > HEAVY_DISCS ? `${n.toLocaleString('en')} · heavy` : n.toLocaleString('en');
+}
 function syncDiscScale() {
   if (!discScale) return;
   discScale.value = String(discsToPos(targetDiscs));
-  discScale.setAttribute('aria-valuetext', `${targetDiscs.toLocaleString('en')} discs`);
-  if (discScaleValue) discScaleValue.value = targetDiscs.toLocaleString('en');
+  discScale.setAttribute('aria-valuetext', `${targetDiscs.toLocaleString('en')} discs${targetDiscs > HEAVY_DISCS ? ', a heavy load' : ''}`);
+  if (discScaleValue) discScaleValue.value = discLabel(targetDiscs);
 }
 let discScaleTimer = null;
 discScale?.addEventListener('input', () => {
   const next = posToDiscs(discScale.value);
-  discScale.setAttribute('aria-valuetext', `${next.toLocaleString('en')} discs`);
-  if (discScaleValue) discScaleValue.value = next.toLocaleString('en');
+  discScale.setAttribute('aria-valuetext', `${next.toLocaleString('en')} discs${next > HEAVY_DISCS ? ', a heavy load' : ''}`);
+  if (discScaleValue) discScaleValue.value = discLabel(next);
   clearTimeout(discScaleTimer);
   // Rebuilding the tray is expensive; wait for the drag to settle.
   discScaleTimer = setTimeout(() => {
