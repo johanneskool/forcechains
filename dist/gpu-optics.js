@@ -263,7 +263,9 @@ ${atlasSample}
             float lathe = sin(radius * 42.) * .016 * smoothstep(.18, .88, radius);
             float dirSpec = clamp(.55 - .45 * (point.x * .7 + point.y * .7), 0., 1.);
             vec3 brass = mix(vec3(.24, .17, .06), vec3(.62, .46, .19), dirSpec) + lathe;
-            glass = mix(glass * vec3(1.22, 1.02, .68), brass, .46 + .32 * smoothstep(.72, .94, radius));
+            // Brass is metal: the backdrop should not show through it. It was a 46/54
+            // blend with the glass, which read as tinted perspex rather than ballast.
+            glass = mix(glass * vec3(1.22, 1.02, .68), brass, .82 + .13 * smoothstep(.72, .94, radius));
           } else if (matId == 3) {
             // Machined fixed steel bolt anchor with recessed 6-sided hex socket.
             float dirSpec = clamp(.58 - .46 * (point.x * .65 + point.y * .75), 0., 1.);
@@ -447,8 +449,20 @@ ${atlasSample}
       filters: gl.getUniformLocation(display, 'filters'),
       shimmerTime: gl.getUniformLocation(display, 'shimmerTime'),
       previousLoads: new Float32Array(maxDiscs * maxLoads * 4),
-      previousCounts: new Uint8Array(maxDiscs)
+      previousCounts: new Uint8Array(maxDiscs),
+      previousMat: new Uint8Array(maxDiscs).fill(255)
     };
+  }
+
+  // One definition of a disc's material, shared by the atlas and direct paths. The
+  // atlas used to carry only the elastomer bit, so every brass, pinned and target disc
+  // was rendered as glass there — a translucent brass disc.
+  function staticMaterialId(disk) {
+    if (disk.pinned) return 3;
+    if (disk.isTarget) return 4;
+    if (disk.heavy) return 2;
+    if (disk.soft) return 7;
+    return 0;
   }
 
   function updateAtlas({ disks, diskLoads, loadCounts, realisticDisks }, pixelsPerArea, moving) {
@@ -463,7 +477,8 @@ ${atlasSample}
       }
       screenFragments += Math.PI * disk.radius * disk.radius * pixelsPerArea;
       const start = slot * maxLoads * 4;
-      let changed = loads !== atlas.previousCounts[slot];
+      const mat = staticMaterialId(disk);
+      let changed = loads !== atlas.previousCounts[slot] || mat !== atlas.previousMat[slot];
       if (!changed) {
         for (let i = start; i < start + loads * 4; i++) {
           if (Math.abs(diskLoads[i] - atlas.previousLoads[i]) > .02) { changed = true; break; }
@@ -480,7 +495,7 @@ ${atlasSample}
       instances[offset+2] = atlas.tile / atlas.width;
       instances[offset+3] = atlas.tile / atlas.height;
       instances[offset+4] = 0;
-      instances[offset+5] = (disk.soft ? 7 * 524288 : 0) + slot * 32 + loads;
+      instances[offset+5] = staticMaterialId(disk) * 524288 + slot * 32 + loads;
       minSlot = Math.min(minSlot, slot);
       maxSlot = Math.max(maxSlot, slot);
     }
@@ -490,6 +505,7 @@ ${atlasSample}
       const encoded = instances[i * 7 + 5];
       const slot = (encoded >> 5) & 16383, loads = encoded & 31;
       atlas.previousCounts[slot] = loads;
+      atlas.previousMat[slot] = (encoded >> 19) & 7;
       const start = slot * maxLoads * 4;
       for (let k = start; k < start + loads * 4; k++) atlas.previousLoads[k] = diskLoads[k];
     }
@@ -686,12 +702,8 @@ ${atlasSample}
         if (left + arx < -1 || left - arx > 1 || top + ary < -1 || top - ary > 1) continue;
         const pixelRadius = Math.min(sx,sy)*r*resolution;
         if (batch) {
-          let matId = 0;
-          if (disk.pinned) matId = 3;
-          else if (disk.isTarget) matId = 4;
-          else if (disk.heavy) matId = 2;
-          else if (disk.soft) matId = 7;
-          else if (scene?.onboardingId === disk.id) matId = 5;
+          let matId = staticMaterialId(disk);
+          if (!matId && scene?.onboardingId === disk.id) matId = 5;
           else if (scene?.strainedIds?.has(disk.id)) matId = 6;
           else if (scene?.prevLifted?.has(disk.id)) matId = 1;
           const offset = slot++ * 7;

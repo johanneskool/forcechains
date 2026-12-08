@@ -423,14 +423,18 @@
         if (disk) refreshLoads();
         return disk;
       },
+      // The tolerance is the solver's own: a disc at rest touches its neighbours and the
+      // walls exactly, so demanding clearance made a disc impossible to put back where it
+      // came from — the bottom-left corner of the Vault was permanently red.
       canPlaceFree(x, y, r) {
         if (!stackGame || !(r > 0) || r > radius + .01) return false;
-        if (x - r < chamber.left + .02 || x + r > bulkRight - .02) return false;
-        if (y - r < trayTop || y + r > chamber.floor) return false;
+        const slop = Math.max(1e-4, radius * .002);
+        if (x - r < chamber.left - slop || x + r > bulkRight + slop) return false;
+        if (y - r < trayTop - slop || y + r > chamber.floor + slop) return false;
         for (const d of disks) {
           if (d.hidden) continue;
           const dx = solver.x[d.index] - x, dy = solver.y[d.index] - y;
-          if (dx * dx + dy * dy < (r + d.radius + .01) ** 2) return false;
+          if (dx * dx + dy * dy < (r + d.radius - slop) ** 2) return false;
         }
         return true;
       },

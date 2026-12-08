@@ -179,3 +179,33 @@ test('open space is never snapped: a free release stays exactly where it was let
   const p = disk.body.getPosition();
   assert.ok(Math.abs(p.x - x) < 1e-6 && Math.abs(p.y - y) < 1e-6, 'no grace may move a legal drop');
 });
+
+test('a disc can be put back exactly where it was resting', () => {
+  const exp = build();
+  const resting = exp.disks.filter(d => !d.hidden && !d.pinned);
+  let checked = 0;
+  for (const disk of resting.slice(0, 6)) {
+    const p = disk.body.getPosition();
+    const { x, y } = { x: p.x, y: p.y };
+    const r = disk.radius;
+    exp.remove(disk);
+    assert.equal(exp.canPlaceFree(x, y, r), true,
+      `resting spot (${x.toFixed(2)}, ${y.toFixed(2)}) must accept the same disc back`);
+    const back = exp.placeFree(x, y, r, disk.density || 1);
+    assert.ok(back, 'the disc must go back');
+    checked++;
+  }
+  assert.ok(checked >= 3, 'this test must actually exercise several discs');
+});
+
+test('the bottom-left corner accepts a disc that touches both surfaces', () => {
+  const exp = build();
+  const chamber = globalThis.forceModel.chamber;
+  const r = level.layout.radius;
+  for (const d of [...exp.disks]) exp.remove(d);
+  const x = chamber.left + r;          // touching the wall
+  const y = chamber.floor - r;         // resting on the floor
+  assert.equal(exp.canPlaceFree(x, y, r), true, 'wall and floor contact is legal, not an overlap');
+  const disk = exp.placeFree(x, y, r, 1);
+  assert.ok(disk);
+});

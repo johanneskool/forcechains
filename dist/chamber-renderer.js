@@ -808,6 +808,46 @@ function clipDiskContacts(disk, x, y) {
   }
 }
 
+// Horizontal guides used to be painted straight across the heap, which read as the
+// discs being see-through. Stroke only the spans where no disc's silhouette crosses.
+function strokeGuideY(y, x0, x1) {
+  const spans = [];
+  for (const d of experiment.disks) {
+    if (d.hidden) continue;
+    const p = d.body.getPosition();
+    const dy = y - p.y;
+    if (Math.abs(dy) >= d.radius) continue;
+    const half = Math.sqrt(d.radius * d.radius - dy * dy);
+    spans.push([p.x - half, p.x + half]);
+  }
+  if (!spans.length) {
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x1, y);
+    ctx.stroke();
+    return;
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let cursor = x0;
+  for (const [a, b] of spans) {
+    if (b <= cursor) continue;
+    if (a > cursor) {
+      ctx.beginPath();
+      ctx.moveTo(cursor, y);
+      ctx.lineTo(Math.min(a, x1), y);
+      ctx.stroke();
+    }
+    cursor = Math.max(cursor, b);
+    if (cursor >= x1) return;
+  }
+  if (cursor < x1) {
+    ctx.beginPath();
+    ctx.moveTo(cursor, y);
+    ctx.lineTo(x1, y);
+    ctx.stroke();
+  }
+}
+
 function drawDisk(disk, x, y, raised = 0, opacity = 1) {
   const r = disk.radius * (1 + raised * .18);
   const clip = experiment?.realisticDisks && !raised && !disk.hidden && experiment.disks[disk.slot] === disk;
@@ -1352,10 +1392,7 @@ function paintBoard(now, holdProgress) {
         ctx.strokeStyle = 'rgba(255, 219, 145, 0.52)';
         ctx.lineWidth = Math.max(.02, 1.1 * css);
         ctx.setLineDash([5 * css, 4 * css]);
-        ctx.beginPath();
-        ctx.moveTo(chamber.left, bestY);
-        ctx.lineTo(right, bestY);
-        ctx.stroke();
+        strokeGuideY(bestY, chamber.left, right);
         ctx.setLineDash([]);
         ctx.fillStyle = '#f2ce80';
         ctx.beginPath();
@@ -1521,10 +1558,7 @@ function paintBoard(now, holdProgress) {
           ctx.strokeStyle = 'rgba(120, 178, 255, 0.70)'; // blue: your best, not a placement verdict
           ctx.lineWidth = Math.max(.024, 1.4 * ratio / scale);
           ctx.setLineDash([5 * ratio / scale, 4 * ratio / scale]);
-          ctx.beginPath();
-          ctx.moveTo(chamber.left, newTop);
-          ctx.lineTo(right, newTop);
-          ctx.stroke();
+          strokeGuideY(newTop, chamber.left, right);
           ctx.setLineDash([]);
           const delta = (stackRound.start - newTop) / stackRound.diameter;
           const fontPx = Math.max(.26, 12 * ratio / scale);

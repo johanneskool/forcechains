@@ -183,15 +183,16 @@ function createThreadedCircleExperiment(options, updated, failed) {
     canPlaceFree(x, y, radius) {
       if (!(radius > 0)) return false;
       const left = options.left, right = options.bulkRight, top = options.trayTop, floor = options.floor;
-      if (Number.isFinite(left) && x - radius < left + .02) return false;
-      if (Number.isFinite(right) && x + radius > right - .02) return false;
-      if (Number.isFinite(top) && y - radius < top) return false;
-      if (Number.isFinite(floor) && y + radius > floor) return false;
+      const slop = Math.max(1e-4, (options.radius || radius) * .002);
+      if (Number.isFinite(left) && x - radius < left - slop) return false;
+      if (Number.isFinite(right) && x + radius > right + slop) return false;
+      if (Number.isFinite(top) && y - radius < top - slop) return false;
+      if (Number.isFinite(floor) && y + radius > floor + slop) return false;
       for (const d of (this.disks || [])) {
         if (d.hidden) continue;
         const p = d.body.getPosition();
         const dx = p.x - x, dy = p.y - y;
-        if (dx * dx + dy * dy < (radius + d.radius + .01) ** 2) return false;
+        if (dx * dx + dy * dy < (radius + d.radius - slop) ** 2) return false;
       }
       return true;
     },
