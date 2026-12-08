@@ -53,8 +53,9 @@ function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
           if (i >= count) break;
           vec2 boundary = loads[i].xy;
           float edge = length(boundary);
-          if (edge < .999 && edge > 0.) {
-            coverage = min(coverage, clamp((edge - dot(point, boundary) / edge) * pixelRadius + .5, 0., 1.));
+          if (edge > 0. && edge < (matId == 7 ? 1.02 : .999)) {
+            float flatten = matId == 7 ? .15 : 0.;
+            coverage = min(coverage, clamp((edge - flatten - dot(point, boundary) / edge) * pixelRadius + .5, 0., 1.));
           }
         }
       }
@@ -132,6 +133,7 @@ ${color}
   const corner = gl.getAttribLocation(program, 'corner');
   gl.enableVertexAttribArray(corner);
   gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+  const deformLocations = new Map();
   const uniform = Object.fromEntries(['rectangle','loads[0]','count','pixelRadius','filters','deformDiscs']
     .map(name => [name, gl.getUniformLocation(program, name)]));
   const instances = batch ? new Float32Array(maxDiscs * 7) : null;
@@ -471,7 +473,7 @@ ${atlasSample}
       instances[offset+2] = atlas.tile / atlas.width;
       instances[offset+3] = atlas.tile / atlas.height;
       instances[offset+4] = 0;
-      instances[offset+5] = slot * 32 + loads;
+      instances[offset+5] = (disk.soft ? 7 * 524288 : 0) + slot * 32 + loads;
       minSlot = Math.min(minSlot, slot);
       maxSlot = Math.max(maxSlot, slot);
     }
@@ -479,7 +481,7 @@ ${atlasSample}
     if (!forceAtlas && moving && atlas.direct && count * atlas.tile * atlas.tile > screenFragments) return false;
     for (let i = 0; i < count; i++) {
       const encoded = instances[i * 7 + 5];
-      const slot = encoded >> 5, loads = encoded & 31;
+      const slot = (encoded >> 5) & 16383, loads = encoded & 31;
       atlas.previousCounts[slot] = loads;
       const start = slot * maxLoads * 4;
       for (let k = start; k < start + loads * 4; k++) atlas.previousLoads[k] = diskLoads[k];
@@ -580,9 +582,16 @@ ${atlasSample}
       gl.bindVertexArray(sc.vao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(atlasMode ? atlas.display : atlas?.direct || program);
-    const deformationUniform = atlasMode ? atlas.deformDisplay : atlas?.direct ? atlas.deformDirect : uniform.deformDiscs;
-    gl.uniform1i(deformationUniform, Number(Boolean(experiment.realisticDisks)));
+    const activeProgram = atlasMode ? atlas.display : atlas?.direct || program;
+    gl.useProgram(activeProgram);
+    // uniform1i lands on the *current* program: look the location up per program
+    // instead of guessing which one has the deform uniform.
+    let deformLoc = deformLocations.get(activeProgram);
+    if (deformLoc === undefined) {
+      deformLoc = gl.getUniformLocation(activeProgram, 'deformDiscs');
+      deformLocations.set(activeProgram, deformLoc);
+    }
+    if (deformLoc) gl.uniform1i(deformLoc, Number(Boolean(experiment.realisticDisks)));
     if (atlasMode || atlas?.direct) {
       const solid = scene?.solidSurface;
       const solidUniform = atlasMode ? atlas.solidDisplay : atlas.solidDirect;
