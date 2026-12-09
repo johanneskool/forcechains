@@ -2,7 +2,10 @@
  * Strictly allowlists known gameplay fields; never reads or stores IP, User-Agent, or cookies.
  */
 const ALLOWED_TYPES = new Set([
-  'session_start', 'level_start', 'medal', 'record', 'collapse', 'restart', 'level_switch', 'signal'
+  'session_start', 'level_start', 'medal', 'record', 'collapse', 'restart', 'level_switch', 'signal',
+  // One row per benchmark scenario run from /bench.html: p50/p95/worst frame times and the
+  // device that produced them, in `meta`.
+  'bench'
 ]);
 
 const ALLOWED_ORIGINS = new Set([
@@ -318,6 +321,20 @@ export async function onRequestGet(context) {
 
   // The last score-bearing rows, optionally for one level: "what did my last few games
   // actually record" without a database console. No sid leaves the server.
+  if (url.searchParams.get('view') === 'bench') {
+    // Rows written by /bench.html: one per scene per device, in `meta`.
+    const { results } = await env.TELEMETRY_DB.prepare(
+      `SELECT created_at, level, meta FROM telemetry_events WHERE type = 'bench' ORDER BY id DESC LIMIT 60`
+    ).all();
+    const runs = (results || []).map(row => {
+      let meta = null;
+      try { meta = JSON.parse(row.meta || 'null'); } catch { /* keep null */ }
+      return { at: row.created_at, scene: row.level, ...(meta || {}) };
+    });
+    return new Response(JSON.stringify({ runs }, null, 2), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
   if (url.searchParams.get('view') === 'recent') {
     const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit') || 10)));
     const level = url.searchParams.get('level');
