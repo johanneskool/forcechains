@@ -1,6 +1,6 @@
 /* global importScripts, forceCircleExperiment, forcePhysicsSnapshot, forceModel */
 const physicsBuildQuery = self.location?.search || '';
-importScripts(...['physics-geometry.js', 'daily-puzzles.js', 'puzzles.js', 'circle-solver.js', 'circle-experiment.js', 'physics-snapshot.js']
+importScripts(...['physics-geometry.js', 'daily-puzzles.js', 'puzzles.js', 'placement-rules.js', 'circle-solver.js', 'circle-experiment.js', 'physics-snapshot.js']
   .map(file => file + physicsBuildQuery));
 
 let pistonAxis = 'x';

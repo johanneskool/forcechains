@@ -4,6 +4,9 @@ const physicsBuildQuery = document.currentScript?.src
   ? new URL(document.currentScript.src).search : '';
 
 function createThreadedCircleExperiment(options, updated, failed) {
+  // Pooled provider for the shared placement predicate (see placement-rules.js).
+  const clientPool = [];
+  const clientProvider = { count: 0, x(i) { return clientPool[i].x; }, y(i) { return clientPool[i].y; }, r(i) { return clientPool[i].r; } };
   const worker = new Worker('physics-worker.js' + physicsBuildQuery);
   const layout = forcePhysicsSnapshot.forCapacity(options.capacity || forcePhysicsSnapshot.capacity);
   const generation = ++physicsGeneration;
@@ -179,24 +182,23 @@ function createThreadedCircleExperiment(options, updated, failed) {
       }
       return null;
     },
-    // Mirrors the engine's canPlaceFree, bounds included: without the wall/floor test
-    // the ghost said "legal" for a spot the worker refused (the floor of this chamber
-    // is higher than the visual tank), so releases lit up green and placed nothing.
+    // The predicate is shared with the engine (placement-rules.js), so the ghost cannot
+    // promise a spot the worker refuses — which it did when this was a second copy.
     canPlaceFree(x, y, radius) {
       if (!(radius > 0)) return false;
-      const left = options.left, right = options.bulkRight, top = options.trayTop, floor = options.floor;
-      const slop = Math.max(2e-3, (options.radius || radius) * .02);
-      if (Number.isFinite(left) && x - radius < left - slop) return false;
-      if (Number.isFinite(right) && x + radius > right + slop) return false;
-      if (Number.isFinite(top) && y - radius < top - slop) return false;
-      if (Number.isFinite(floor) && y + radius > floor + slop) return false;
+      clientProvider.count = 0;
       for (const d of (this.disks || [])) {
         if (d.hidden) continue;
         const p = d.body.getPosition();
-        const dx = p.x - x, dy = p.y - y;
-        if (dx * dx + dy * dy < (radius + d.radius - slop) ** 2) return false;
+        const slot = clientPool[clientProvider.count] || (clientPool[clientProvider.count] = { x: 0, y: 0, r: 0 });
+        slot.x = p.x; slot.y = p.y; slot.r = d.radius;
+        clientProvider.count++;
       }
-      return true;
+      return forcePlacementRules.canPlaceAt(
+        { left: options.left, right: options.bulkRight, top: options.trayTop, floor: options.floor, radius: options.radius || radius },
+        clientProvider,
+        x, y, radius
+      );
     },
     pushStackUndo() { send('pushStackUndo'); },
     popStackUndo() { send('popStackUndo'); },

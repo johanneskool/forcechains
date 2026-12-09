@@ -1,5 +1,10 @@
 /* Composition layer shared by the solver and simulator views. */
 (function (root) {
+  // The placement predicate is shared with the threaded client. In the browser it is a
+  // global loaded before this file; under node the tests require() both, so resolve it
+  // either way rather than assuming the script order.
+  const placementRules = root.forcePlacementRules
+    || (typeof require === 'function' ? (() => { try { return require('./placement-rules.js'); } catch { return null; } })() : null);
   const topArchCache = new Map();
   function prepareTopArch(trayTop, bulkRight, target, capacity) {
     const cacheKey = `${trayTop}|${bulkRight}|${target}`;
@@ -242,6 +247,29 @@
       return added;
     }
 
+    // Live-disc snapshot for the shared placement predicate. Pooled, so a frame of ghost
+    // calls allocates nothing; O(live discs) per call, which is the same order as the
+    // predicate itself.
+    const livePool = [];
+    const liveProvider = {
+      count: 0,
+      x(i) { return livePool[i].x; },
+      y(i) { return livePool[i].y; },
+      r(i) { return livePool[i].r; }
+    };
+    function refreshLive() {
+      let k = 0;
+      for (const d of disks) {
+        if (d.hidden) continue;
+        const slot = livePool[k] || (livePool[k] = { x: 0, y: 0, r: 0 });
+        slot.x = solver.x[d.index];
+        slot.y = solver.y[d.index];
+        slot.r = d.radius;
+        k++;
+      }
+      liveProvider.count = k;
+    }
+
     function refreshLoads() {
       loadCounts.fill(0);
       contactCount = solver.packLoads(slotOf, stressScaleOf, diskLoads, loadCounts, maxLoads, pathsEnabled ? pathBuffers : null);
@@ -477,19 +505,16 @@
       // came from — the bottom-left corner of the Vault was permanently red.
       canPlaceFree(x, y, r) {
         if (!stackGame || !(r > 0) || r > radius + .01) return false;
-        // A settled disc sits a sliver inside the floor and its neighbours (the solver's
-        // slop plus gravity), so the predicate has to allow that sliver or a removed disc
-        // can never be put back. 2% of a radius is a millimetre-scale overlap the solver
-        // resolves in one frame.
-        const slop = Math.max(2e-3, radius * .02);
-        if (x - r < chamber.left - slop || x + r > bulkRight + slop) return false;
-        if (y - r < trayTop - slop || y + r > chamber.floor + slop) return false;
-        for (const d of disks) {
-          if (d.hidden) continue;
-          const dx = solver.x[d.index] - x, dy = solver.y[d.index] - y;
-          if (dx * dx + dy * dy < (r + d.radius - slop) ** 2) return false;
-        }
-        return true;
+        // The predicate itself lives in placement-rules.js, shared with the threaded
+        // client's mirror, so the two can no longer drift apart (they did: the ghost
+        // promised spots the worker refused). The tolerance it applies — a settled disc
+        // sits a sliver inside the floor and its neighbours — is in there.
+        refreshLive();
+        return placementRules.canPlaceAt(
+          { left: chamber.left, right: bulkRight, top: trayTop, floor: chamber.floor, radius },
+          liveProvider,
+          x, y, r
+        );
       },
       // Nearest legal spot within `grace` of the hand. A snug gap — a hole exactly one
       // disc wide, the space under an arch — is unreachable by an exact release, so the
