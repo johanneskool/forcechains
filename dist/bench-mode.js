@@ -103,7 +103,11 @@
     // The scene name travels in meta, which is where the numbers live anyway.
     const events = rows.map(r => ({
       type: 'bench', sid, durationMs: SAMPLE_MS,
-      meta: JSON.stringify({ ...r, ...dev }).slice(0, 400)
+      meta: {
+        scene: r.scene, fps: r.fps, p50ms: r.p50, p95ms: r.p95,
+        worstMs: r.worst, droppedPct: r.droppedPct,
+        cores: dev.cores || 0, dpr: String(dev.dpr)
+      }
     }));
     const res = await fetch('/api/telemetry', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ events })

@@ -129,7 +129,10 @@ async function pruneOldRows(db) {
 function cleanMeta(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
-  const keys = ['ttfmMs', 'fatalDiskId', 'wasKeystone', 'undoSaved', 'rageRestart', 'returnBucket', 'dialTurns', 'rackDrags', 'undos', 'wrGhost', 'pocketPlace', 'cwUsed', 'fractureCount', 'femMs'];
+  // Collapse forensics plus the frame bench. Every key is named here rather than passed
+  // through, so a client cannot smuggle arbitrary text into the store.
+  const keys = ['ttfmMs', 'fatalDiskId', 'wasKeystone', 'undoSaved', 'rageRestart', 'returnBucket', 'dialTurns', 'rackDrags', 'undos', 'wrGhost', 'pocketPlace', 'cwUsed', 'fractureCount', 'femMs',
+    'scene', 'fps', 'p50ms', 'p95ms', 'worstMs', 'droppedPct', 'cores', 'dpr'];
   for (const k of keys) {
     if (!(k in v)) continue;
     const val = v[k];
