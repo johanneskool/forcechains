@@ -104,23 +104,23 @@ function buildHistogram(values, lowerIsBetter, buckets = 8) {
 export const RULES_SINCE = '2026-12-08T12:35:00.000Z';
 
 export const MIRROR_SCORE_SQL = `
-        SELECT level, sid, score, moves, duration_ms, silhouette
+        SELECT level, sid, score, moves, duration_ms, silhouette, created_at
         FROM scores
         WHERE created_at >= '${RULES_SINCE}'
           AND level IS NOT NULL
           AND score IS NOT NULL
-          AND (duration_ms IS NULL OR duration_ms >= 800)
+          AND (duration_ms IS NULL OR duration_ms <= 0 OR duration_ms >= 800)
         ORDER BY id DESC
         LIMIT 4000
       `;
 export const LEGACY_SCORE_SQL = `
-        SELECT level, sid, score, moves, duration_ms, silhouette
+        SELECT level, sid, score, moves, duration_ms, silhouette, created_at
         FROM telemetry_events
         WHERE created_at >= '${RULES_SINCE}'
           AND type IN ('medal', 'record')
           AND level IS NOT NULL
           AND score IS NOT NULL
-          AND (duration_ms IS NULL OR duration_ms >= 800)
+          AND (duration_ms IS NULL OR duration_ms <= 0 OR duration_ms >= 800)
         ORDER BY id DESC
         LIMIT 4000
       `;
@@ -175,13 +175,21 @@ export async function onRequestGet(context) {
     // Best row per session *within* one source, then union keyed `level|sid` with
     // the mirror winning an overlap: a session present in both tables is one
     // clear, never two, and the mirror is the newer write for that session.
+    // Diagnostics that need no extra D1 reads: the last few accepted clears per level, and
+    // how many rows the plausibility filter refused. "My score did not count" is answerable
+    // from the board itself instead of from a database console.
+    const recentByLevel = new Map();
+    const filteredByLevel = new Map();
     const foldSessions = (rows) => {
       const out = new Map();
       for (const row of rows) {
         const cfg = resolveLevelBounds(row.level);
         if (!cfg) continue;
         const val = Number(row.score);
-        if (!isPlausibleScore(cfg, val, row.moves, row.duration_ms)) continue;
+        if (!isPlausibleScore(cfg, val, row.moves, row.duration_ms)) {
+          filteredByLevel.set(row.level, (filteredByLevel.get(row.level) || 0) + 1);
+          continue;
+        }
         let validSil = null;
         if (row.silhouette) {
           try {
@@ -193,8 +201,11 @@ export async function onRequestGet(context) {
         const prev = out.get(key);
         const lower = cfg.type === 'rescue' || cfg.type === 'unclog';
         if (!prev || (lower ? val < prev.val : val > prev.val) || (val === prev.val && !prev.silhouette && validSil)) {
-          out.set(key, { level: row.level, val, silhouette: validSil || prev?.silhouette || null });
+          out.set(key, { level: row.level, val, silhouette: validSil || prev?.silhouette || null, at: row.created_at || null, moves: row.moves ?? null });
         }
+        const list = recentByLevel.get(row.level) || [];
+        list.push({ score: Number(val.toFixed(2)), moves: row.moves ?? null, at: row.created_at || null });
+        recentByLevel.set(row.level, list);
       }
       return out;
     };
@@ -229,6 +240,8 @@ export async function onRequestGet(context) {
         p50: Number(p50.toFixed(decimals)),
         p90: Number(p90.toFixed(decimals)),
         histogram: buildHistogram(vals, lowerIsBetter, 8),
+        recent: (recentByLevel.get(id) || []).slice(0, 8),
+        filtered: filteredByLevel.get(id) || 0,
         wrSilhouette
       };
     }
