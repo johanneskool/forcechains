@@ -63,8 +63,9 @@
   });
 
   function go(next) {
+    // next === SCENES.length is the reporting load, which carries no scene query.
     const scene = SCENES[next];
-    const q = new URLSearchParams(scene.query);
+    const q = new URLSearchParams(scene ? scene.query : '');
     q.set('bench', String(next));
     location.replace(`?${q.toString()}`);
   }
