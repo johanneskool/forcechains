@@ -329,7 +329,7 @@ export async function onRequestGet(context) {
     const runs = (results || []).map(row => {
       let meta = null;
       try { meta = JSON.parse(row.meta || 'null'); } catch { /* keep null */ }
-      return { at: row.created_at, scene: row.level, ...(meta || {}) };
+      return { at: row.created_at, scene: (meta && meta.scene) || row.level, ...(meta || {}) };
     });
     return new Response(JSON.stringify({ runs }, null, 2), {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }

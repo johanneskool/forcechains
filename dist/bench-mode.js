@@ -99,9 +99,10 @@
   async function post(rows) {
     const sid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).replace(/-/g, '').slice(0, 16);
     const dev = device();
+    // No level: the collector only accepts known puzzle ids, and a bench scene is not one.
+    // The scene name travels in meta, which is where the numbers live anyway.
     const events = rows.map(r => ({
-      type: 'bench', sid, level: r.scene.slice(0, 24), durationMs: SAMPLE_MS,
-      value: Math.round(r.p50 * 10), moves: Math.round(r.p95 * 10),
+      type: 'bench', sid, durationMs: SAMPLE_MS,
       meta: JSON.stringify({ ...r, ...dev }).slice(0, 400)
     }));
     const res = await fetch('/api/telemetry', {
