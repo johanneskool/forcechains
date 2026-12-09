@@ -138,7 +138,20 @@ export async function onRequestGet(context) {
   const EDGE_CACHE_KEY = `https://forcechains.internal/api/records/${Math.floor(Date.now() / 60000)}`;
   let edgeCache = null;
   try { edgeCache = globalThis.caches?.default || null; } catch { /* No cache API here. */ }
-  if (edgeCache) {
+  // ?fresh=1 skips the cache read so a just-recorded clear can be confirmed without
+  // waiting out the minute. It costs D1 rows, so it needs the read token; the write side
+  // still refreshes the cache for everyone else.
+  let requestUrl = null;
+  try { requestUrl = new URL(context.request?.url || 'https://play.jkool.dev/api/records'); } catch { /* no URL */ }
+  const wantsFresh = requestUrl?.searchParams.get('fresh') === '1';
+  let canGoFresh = false;
+  if (wantsFresh && env?.TELEMETRY_READ_TOKEN) {
+    const auth = context.request?.headers?.get('authorization') || '';
+    const expected = `Bearer ${env.TELEMETRY_READ_TOKEN}`;
+    canGoFresh = auth.length === expected.length
+      && [...auth].every((ch, i) => ch === expected[i]);
+  }
+  if (edgeCache && !canGoFresh) {
     try {
       const hit = await edgeCache.match(EDGE_CACHE_KEY);
       if (hit) return hit;

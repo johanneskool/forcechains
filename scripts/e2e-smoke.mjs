@@ -1353,9 +1353,12 @@ async function main() {
     // Run scenarios in parallel batches of 4 for speed!
     const results = [];
     const ONLY = process.env.ONLY || '';
+    // Concurrency knob: the scenarios run in one process against one CDP session, so the
+    // ceiling is CPU (swiftshader WebGL), not process count. Measure before raising it.
+    const BATCH = Math.max(1, Math.min(12, Number(process.env.BATCH || 4)));
     const SCEN = ONLY ? SCENARIOS.filter(s => s.name.includes(ONLY)) : SCENARIOS;
-    for (let i = 0; i < SCEN.length; i += 4) {
-      const batch = SCEN.slice(i, i + 4);
+    for (let i = 0; i < SCEN.length; i += BATCH) {
+      const batch = SCEN.slice(i, i + BATCH);
       const out = await Promise.all(batch.map(s => runScenario(cdp, baseUrl, s)));
       results.push(...out);
     }
