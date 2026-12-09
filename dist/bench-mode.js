@@ -34,17 +34,24 @@
   }
 
   function sample(ms) {
+    // Two limits: enough frame time to be representative, and a wall-clock ceiling. The
+    // heavy scenes can be slow enough that five seconds of frames takes far longer than
+    // five seconds — without the ceiling the walk stalls on exactly the scene it exists to
+    // measure.
     return new Promise(resolve => {
       const deltas = [];
+      const wallStart = performance.now();
       let last = 0, elapsed = 0, stop = false;
+      const finish = () => { if (!stop) { stop = true; resolve(deltas); } };
       const tick = now => {
         if (stop) return;
         if (last) { deltas.push(now - last); elapsed += now - last; }
         last = now;
-        if (elapsed >= ms) { stop = true; resolve(deltas); return; }
+        if (elapsed >= ms || performance.now() - wallStart >= ms * 3) { finish(); return; }
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
+      setTimeout(finish, ms * 4);
     });
   }
 
