@@ -209,8 +209,6 @@ function refreshStructuralTension(now) {
 let stackRound, stackPlacing = false, stackScorePending = false, stackRestoring = false, stackUndoPushedForPlace = false;
 let stackHoverPoint = null, stackHoverDisk = null, stackLastRemoved = null, stackLastPlaced = null, stackCollapseMark = null;
 let stackPinnedFlash = null, stackMedalSweep = null;
-let puzzleMedals = {};
-let puzzleRecords = {};
 let globalRecords = {};
 let recordsUnavailable = false;
 let recordsTriedAt = 0;
@@ -224,14 +222,6 @@ try {
   const s = JSON.parse(localStorage.getItem('force-chains-daily-streak') || 'null');
   if (s && typeof s.count === 'number') dailyStreak = s;
 } catch { /* optional */ }
-function recordDailyWin(dateLabel) {
-  if (!dateLabel || dailyStreak.lastDay === dateLabel) return;
-  const prev = dailyStreak.lastDay ? Date.parse(dailyStreak.lastDay + 'T00:00:00Z') : 0;
-  const cur = Date.parse(dateLabel + 'T00:00:00Z');
-  const consecutive = prev && (cur - prev) === 86400000;
-  dailyStreak = { count: consecutive ? dailyStreak.count + 1 : 1, lastDay: dateLabel };
-  try { localStorage.setItem('force-chains-daily-streak', JSON.stringify(dailyStreak)); } catch { /* optional */ }
-}
 function parseFriendGhostHash() {
   try {
     if (!location.hash.startsWith('#ghost=')) return null;
@@ -329,25 +319,6 @@ function formatGlobalScore(lv, val) {
   }
   const n = Math.round(val);
   return `${n} ${n === 1 ? 'move' : 'moves'}`;
-}
-function checkWorldRecord(level, score) {
-  if (!level || !Number.isFinite(score)) return false;
-  const g = globalRecords[level.id];
-  if (!g || !(g.clears >= forcePuzzles.WORLD_RECORD_MIN_CLEARS)) return false;
-  const lower = level.goal.type === 'rescue' || level.goal.type === 'unclog';
-  const isFloat = level.goal.type === 'height' || level.goal.type === 'span';
-  const prev = g.worldBest;
-  const isNew = prev !== undefined && (lower ? score < prev - 0.01 : score > prev + (isFloat ? 0.04 : 0));
-  if (isNew) {
-    globalRecords[level.id] = {
-      ...g,
-      worldBest: Number(score.toFixed(isFloat ? 2 : 0))
-    };
-    stackMedalSweep = { tier: 4, start: performance.now() };
-    renderLevelsTree();
-    requestFrame();
-  }
-  return isNew;
 }
 try {
   const savedMedals = JSON.parse(localStorage.getItem('force-chains-puzzle-medals') || '{}');
@@ -506,10 +477,6 @@ function chamberInnerRight() {
   return trayRight;
 }
 
-function levelMedal(id) {
-  return Math.max(0, Math.min(3, Number(puzzleMedals[id]) || 0));
-}
-
 // The menu, the progress line and the medal total all speak about the levels on
 // offer; the parked mechanisms keep their records but do not inflate "how far".
 function menuLevels() {
@@ -558,17 +525,6 @@ function puzzleDisplayNum(level) {
 // The Levels popover is where the full tier ladder lives (puzzleGoalTag in
 // puzzle-ui.js, next to goalSentence so the two cannot drift); the line above the
 // board names one tier at a time.
-
-function currentPuzzleRecord() {
-  return Number(puzzleRecords[currentPuzzle?.id || 'vault']) || 0;
-}
-
-function savePuzzleProgress() {
-  try {
-    localStorage.setItem('force-chains-puzzle-medals', JSON.stringify(puzzleMedals));
-    localStorage.setItem('force-chains-puzzle-records', JSON.stringify(puzzleRecords));
-  } catch { /* Storage is optional. */ }
-}
 
 function measureRescueTargetLoad() {
   if (!experiment || currentPuzzle?.goal.type !== 'rescue') return null;
