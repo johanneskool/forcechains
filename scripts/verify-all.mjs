@@ -25,4 +25,10 @@ console.log('\n[2/2] Running Headless Chromium E2E Visual + CSP + Play-to-Medal 
 const r2 = spawnSync(process.execPath, ['scripts/e2e-smoke.mjs'], { cwd: ROOT, stdio: 'inherit' });
 if (r2.status !== 0) process.exit(r2.status || 1);
 
+// The e2e gate launches a browser per scenario; a scenario that throws can leave its tree
+// behind, and an orphaned headless browser renders at 100% CPU forever (see
+// scripts/reap-browsers.mjs for the 29-hour one that started this).
+const reap = spawnSync(process.execPath, ['scripts/reap-browsers.mjs', '--kill', '--min-age', '0'], { cwd: ROOT, encoding: 'utf8' });
+if (reap.stdout && !/no stray/.test(reap.stdout)) console.log(reap.stdout.trim());
+
 console.log(`ALL GATES PASSED in ${((performance.now() - t0) / 1000).toFixed(1)} s.\n`);
