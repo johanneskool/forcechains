@@ -333,7 +333,7 @@ function formatGlobalScore(lv, val) {
 function checkWorldRecord(level, score) {
   if (!level || !Number.isFinite(score)) return false;
   const g = globalRecords[level.id];
-  if (!g || !(g.clears >= 1)) return false;
+  if (!g || !(g.clears >= forcePuzzles.WORLD_RECORD_MIN_CLEARS)) return false;
   const lower = level.goal.type === 'rescue' || level.goal.type === 'unclog';
   const isFloat = level.goal.type === 'height' || level.goal.type === 'span';
   const prev = g.worldBest;
@@ -435,7 +435,7 @@ function updateWrLine() {
   const gr = globalRecords[currentPuzzle.id];
   const sessionBest = typeof puzzleSession !== 'undefined' && puzzleSession ? (puzzleSession.bestScore ?? 0) : 0;
   const own = Math.max(sessionBest, Number(puzzleRecords[currentPuzzle.id]) || 0);
-  if (!gr || gr.clears < 1 || gr.worldBest === undefined) {
+  if (!gr || gr.clears < forcePuzzles.WORLD_RECORD_MIN_CLEARS || gr.worldBest === undefined) {
     // No community record to state. The player's own best is not said here: the
     // board draws it as a dashed line at that height, and a sentence repeating a
     // number that is already on screen is the thing to remove, not to add.

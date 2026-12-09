@@ -63,7 +63,7 @@ export function isPlausibleScore(cfg, val, moves, durationMs) {
   // not know when the round began) send 0 or nothing, and rejecting those silently threw
   // away real records — the board kept the older, smaller score.
   const dur = Number(durationMs);
-  if (Number.isFinite(dur) && dur > 0 && dur < 800) return false;
+  if (Number.isFinite(dur) && dur > 0 && dur < MIN_PLAUSIBLE_DURATION_MS) return false;
   // Physical plausibility: you cannot excavate more discs than moves + 2, nor clear rescue/unclog in < 1 move.
   if (cfg.type === 'excavate' && val > m + 2) return false;
   if ((cfg.type === 'rescue' || cfg.type === 'unclog') && m > 0 && val > m + 2) return false;
@@ -103,13 +103,19 @@ function buildHistogram(values, lowerIsBetter, buckets = 8) {
 // second of the new rules.
 export const RULES_SINCE = '2026-12-08T12:35:00.000Z';
 
+// One number, used by the SQL prefilter and by isPlausibleScore. They diverged once: the
+// SQL demanded duration_ms >= 800, the client legitimately sends 0 when it does not know
+// when the round began, and every such row was deleted before the JavaScript could treat
+// it as unknown. A positive duration below this is still refused as impossibly fast.
+export const MIN_PLAUSIBLE_DURATION_MS = 800;
+
 export const MIRROR_SCORE_SQL = `
         SELECT level, sid, score, moves, duration_ms, silhouette, created_at
         FROM scores
         WHERE created_at >= '${RULES_SINCE}'
           AND level IS NOT NULL
           AND score IS NOT NULL
-          AND (duration_ms IS NULL OR duration_ms <= 0 OR duration_ms >= 800)
+          AND (duration_ms IS NULL OR duration_ms <= 0 OR duration_ms >= ${MIN_PLAUSIBLE_DURATION_MS})
         ORDER BY id DESC
         LIMIT 4000
       `;
@@ -120,7 +126,7 @@ export const LEGACY_SCORE_SQL = `
           AND type IN ('medal', 'record')
           AND level IS NOT NULL
           AND score IS NOT NULL
-          AND (duration_ms IS NULL OR duration_ms <= 0 OR duration_ms >= 800)
+          AND (duration_ms IS NULL OR duration_ms <= 0 OR duration_ms >= ${MIN_PLAUSIBLE_DURATION_MS})
         ORDER BY id DESC
         LIMIT 4000
       `;

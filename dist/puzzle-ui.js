@@ -321,7 +321,7 @@ function showStackAction(kind) {
     stage.classList.remove('is-collapsed');
     const tier = puzzleSession?.medal || stackRound?.medal || 1;
     const gr = currentPuzzle ? globalRecords[currentPuzzle.id] : null;
-    const hasCommunity = Boolean(gr && gr.clears >= 1 && gr.worldBest !== undefined);
+    const hasCommunity = Boolean(gr && gr.clears >= forcePuzzles.WORLD_RECORD_MIN_CLEARS && gr.worldBest !== undefined);
     const scoreVal = currentPuzzle.goal.type === 'span'
       ? (puzzleSession?.bestScore || puzzleRecords[currentPuzzle.id] || 0)
       : (puzzleSession?.bestScore ?? puzzleSession?.score ?? stackRound?.removed ?? 0);
@@ -464,7 +464,7 @@ function renderLevelsTree() {
       ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>`
       : (active ? '<span class="active-dot" aria-hidden="true">●</span>' : '');
     const gr = globalRecords[id];
-    const wrTag = gr?.clears >= 1 && gr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(lv, gr.worldBest)}</span>` : '';
+    const wrTag = gr?.clears >= forcePuzzles.WORLD_RECORD_MIN_CLEARS && gr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(lv, gr.worldBest)}</span>` : '';
     btn.innerHTML = `<span class="node-num">${puzzleDisplayNum(lv)}</span>` +
       `<span class="node-meta"><span class="node-name">${lv.title}</span><span class="node-goal">${puzzleGoalTag(lv)}${wrTag}</span></span>` +
       `<span class="node-badge">${badge}</span>`;
@@ -485,7 +485,7 @@ function renderLevelsTree() {
     const streakTxt = dailyStreak.count > 0 ? ` · ${dailyStreak.count}d streak` : '';
     const countdown = dm ? ` · ${formatNextDailyCountdown()}` : '';
     const dGr = globalRecords[daily.id];
-    const dWr = dGr?.clears >= 1 && dGr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(daily, dGr.worldBest)}</span>` : '';
+    const dWr = dGr?.clears >= forcePuzzles.WORLD_RECORD_MIN_CLEARS && dGr?.worldBest !== undefined ? ` <span class="node-wr">· WR ${formatGlobalScore(daily, dGr.worldBest)}</span>` : '';
     const badge = dm ? `<span class="medal-pill medal-${key}"><i class="medal-dot medal-${key}" aria-hidden="true"></i>${name}</span>` : '<span class="daily-pill">DAILY</span>';
     dBtn.innerHTML = `<span class="node-num">★</span>` +
       `<span class="node-meta"><span class="node-name">${daily.title} (${daily.dateLabel}${streakTxt})</span><span class="node-goal">${puzzleGoalTag(daily)}${countdown}${dWr}</span></span>` +

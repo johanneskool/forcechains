@@ -18,6 +18,14 @@ const assert = require('node:assert/strict');
     assert.equal(mod.isPlausibleScore(vault, 3.84, 4, 5000), true);
   });
 
+  test('the SQL prefilter and the JavaScript rule use the same threshold', () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../functions/api/records.js'), 'utf8');
+    const sql = src.match(/MIRROR_SCORE_SQL = `([\s\S]*?)`/)[1];
+    assert.match(sql, /duration_ms >= \$\{MIN_PLAUSIBLE_DURATION_MS\}/,
+      'the SQL must interpolate the shared threshold, not a literal');
+    assert.doesNotMatch(sql, />= 800/, 'a literal 800 in the SQL is how the two sides drifted apart');
+  });
+
   test('moves and bounds still apply', () => {
     assert.equal(mod.isPlausibleScore(vault, 3.84, 0, 5000), false);
     assert.equal(mod.isPlausibleScore(vault, 9.9, 4, 5000), false);

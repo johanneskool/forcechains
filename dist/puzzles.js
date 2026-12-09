@@ -362,7 +362,11 @@
     return String(Math.round(n * 100) / 100);
   }
 
-  const api = { levels, byId, getLevel, medalFor, nextMedalTarget, MEDAL_NAMES, MEDAL_KEYS, scoreText };
+  // How many clears a level needs before its best counts as a world record. It is one —
+  // a single clear is the record by definition — and it lives here so the seven places
+  // that ask the question cannot answer it differently.
+  const WORLD_RECORD_MIN_CLEARS = 1;
+  const api = { levels, byId, getLevel, medalFor, nextMedalTarget, MEDAL_NAMES, MEDAL_KEYS, scoreText, WORLD_RECORD_MIN_CLEARS };
   if (typeof module === 'object') module.exports = api;
   else root.forcePuzzles = api;
 })(globalThis);
