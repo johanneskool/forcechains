@@ -4,7 +4,7 @@ Ordered by value against cost. Every phase ends with a verified deploy and a boa
 update; nothing lands without a gate. Numbers in brackets are measured on this host
 unless marked (est.).
 
-## Phase A — one authority per decision
+## Phase A — one authority per decision  (done: A1, A2, A3)
 
 The bug family of the last two days is the same shape: the same decision implemented
 in more than one place, drifting apart. Placement existed in three places (ghost,
@@ -26,7 +26,7 @@ Gain: removes a whole incident class (two live bugs today), and makes every futu
 balance change a one-line edit instead of eight (est. 30 minutes saved per threshold
 change, plus the risk).
 
-## Phase B — split the big files by ownership
+## Phase B — split the big files by ownership  (B1 done: progress.js; B2/B3 open)
 
 `app.js` 2,331 lines, `chamber-renderer.js` 1,933, `puzzle-ui.js` 1,340. I opened
 `app.js` four times today for four unrelated concerns. Extract along the seams that
@@ -40,7 +40,7 @@ Acceptance: identical gate; `app.js` under 1,200 lines; a lint that fails if a n
 top-level function is added to `app.js` without a namespace. Gain (est. 30–40% less
 reading per task, and fewer collisions with the second agent editing the same tree).
 
-## Phase C — faster loop
+## Phase C — faster loop  (done: both hosts, ?fresh=1, BATCH knob)
 
 - **C1** Run the 22 e2e scenarios in 3–4 processes. Measured today: gate 39 s (4 s
   unit, 35 s e2e, sequential). Expect 15–20 s, not 10, because the WebGL path is
@@ -49,7 +49,7 @@ reading per task, and fewer collisions with the second agent editing the same tr
   edge-cache waiting per records check.
 - **C3** `verify-deploy` checks both hosts in one command.
 
-## Phase D — sandbox performance, but only against a target
+## Phase D — sandbox performance, but only against a target  (harness shipped: ?bench=0)
 
 Measured solver cost per step (r = 0.2): 500 discs 0.44 ms (2,292 steps/s), 1,500 discs
 3.68 ms (272/s), 3,000 discs 8.70 ms (115/s) — superlinear, so 3,000 discs cannot hold
@@ -60,7 +60,7 @@ Measured solver cost per step (r = 0.2): 500 discs 0.44 ms (2,292 steps/s), 1,50
 - **D2** If it matters: cell sizing per radius for the broadphase and a batched contact
   solve. Expect 10–25% (est.), which changes no player experience except in the toys.
 
-## Phase E — the puzzle, measured before touched
+## Phase E — the puzzle, measured before touched  (harness shipped: ?bench=0)
 
 At the puzzle's real size (32 discs, r = 0.72) physics costs 0.146 ms/step — 0.9% of a
 60 fps frame. 200 discs is 2.8%, 800 is 15.5%. So the puzzle will not be fixed by solver
