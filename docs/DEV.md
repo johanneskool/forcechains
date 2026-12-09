@@ -42,9 +42,28 @@ Per level: `clears`, `worldBest`, `p50`, `p90`, `histogram`, `wrSilhouette`, plu
 `filtered` did not move, it never reached D1 — that is a client or transport problem,
 not a scoring one.
 
-The raw event table is **not** readable from this host: the D1 query endpoint answers
-403 / code 7403 for the grant in use. Anything needing per-event detail has to be
-answered through `recent` or by adding a field to the endpoint.
+For per-event detail there is a token-guarded read on the same origin. The token lives
+in `~/.config/cloudflare/telemetry-read.env` (0600) and `scripts/telemetry-report.mjs`
+picks it up by itself:
+
+```bash
+node scripts/telemetry-report.mjs                     # per-level sessions, medals, collapses
+node scripts/telemetry-report.mjs --insights          # per build
+curl -s -H "Authorization: Bearer $(cut -d= -f2 ~/.config/cloudflare/telemetry-read.env)" \
+  'https://play.jkool.dev/api/telemetry?view=recent&level=vault&limit=5' | python3 -m json.tool
+curl -s -H "Authorization: Bearer $TOKEN" \
+  'https://play.jkool.dev/api/telemetry?view=forensics&limit=20' | python3 -m json.tool
+```
+
+`view=recent` (optionally `&level=`) lists the last score-bearing rows with timestamp,
+build, tier, score, moves and duration — that is the "did my last game count" query.
+`view=forensics` gives recent collapses with their metadata. No session id leaves the
+server.
+
+The **D1 REST API itself** still answers 403 / code 7403 to this host's grant, so the
+database cannot be queried directly; everything goes through those read views. Rotating
+the token means patching the Pages project's `TELEMETRY_READ_TOKEN` env var (the
+Cloudflare MCP can do it) and redeploying, because Pages reads env vars at deploy time.
 
 ## Records rules worth knowing
 
