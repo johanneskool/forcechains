@@ -1297,6 +1297,25 @@ const SCENARIOS = [
       && r.after.count > r.before
       && Math.abs(r.after.highestY - r.target.y) < 0.9)
   },
+  {
+    // The bench is a mode of the game, so a regression there is a regression in the game.
+    // This exercises the reporting load (no sampling, no navigation): the table must render
+    // from whatever is in sessionStorage, including nothing.
+    name: 'Frame bench reports',
+    path: '/?bench=5',
+    waitMs: 900,
+    // The overlay is deliberately near-monochrome; this scenario asserts the DOM, not pixels.
+    minChromaPct: 0,
+    interact: async ({ evalJs }) => {
+      const out = await evalJs(`(() => {
+        const o = document.querySelector('.bench-overlay');
+        if (!o) return null;
+        return { rows: o.querySelectorAll('tbody tr').length, head: o.querySelector('h2')?.textContent || '', json: (o.querySelector('pre')?.textContent || '').slice(0, 2) };
+      })()`);
+      return out;
+    },
+    check: (p, r) => Boolean(r && /^\[/.test(r.json || '') && typeof r.head === 'string')
+  },
   { name: 'L16 Elastomer Cushion', path: '/?stack=1&level=cushion', waitMs: 650, minBrightPct: 0.5 },
   {
     name: 'PhotoelasticUI (?material=1)',
