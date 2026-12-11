@@ -1773,11 +1773,10 @@ board.addEventListener('blur', () => {
 
 function updateFilters() {
   const degrees = Number(filterAngle.value);
-  const fixedAngle = 22 * Math.PI / 180;
   angleValue.value = degrees + '°';
   filterAngle.setAttribute('aria-valuetext', degrees + ' degrees');
   syncSlider(filterAngle);
-  filters = forceOptics.polarizers(fixedAngle, fixedAngle + degrees * Math.PI / 180, circularOptics);
+  filters = forceOptics.dialFilters(degrees, circularOptics);
   if (typeof PhotoelasticUI !== 'undefined') {
     PhotoelasticUI.setOptics({ angleRad: degrees * Math.PI / 180, polarized: lens, circular: circularOptics });
   }
@@ -2169,6 +2168,7 @@ if (stackGame) {
     const syncDial = () => {
       const deg = Number(filterAngle.value);
       polarizerDial.style.setProperty('--dial-angle', `${deg}deg`);
+      polarizerDial.setAttribute('aria-label', `Polariser angle ${deg} degrees. Drag or tap to rotate.`);
       if (polarizerDeg) polarizerDeg.textContent = `${deg}°`;
     };
     filterAngle.addEventListener('input', syncDial);
@@ -2186,6 +2186,7 @@ if (stackGame) {
         dialDrag.moved = true;
         stage.classList.add('polarizer-turned');
       }
+      if (!dialDrag.moved) return;
       const next = Math.max(0, Math.min(90, Math.round(dialDrag.startVal + delta * .65)));
       if (next !== Number(filterAngle.value)) {
         filterAngle.value = String(next);
@@ -2196,20 +2197,29 @@ if (stackGame) {
         }
       }
     });
-    const endDial = () => {
-      if (dialDrag && !dialDrag.moved) {
-        // Quick tap toggles crossed (90°) ↔ parallel (0°) polariscope!
-        stage.classList.add('polarizer-turned');
-        const next = Number(filterAngle.value) > 45 ? 0 : 90;
-        filterAngle.value = String(next);
-        filterAngle.dispatchEvent(new Event('input', { bubbles: true }));
-        audio?.detent?.(50);
-      }
-      if (dialDrag) telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'dial_turn', meta: { dialTurns: 1 } });
-      dialDrag = null;
+    const tapDial = () => {
+      // A quarter turn repeats the crossed pair's pattern. Show the
+      // complementary orientation on tap, and let a second tap restore it.
+      const degrees = Number(filterAngle.value);
+      const next = circularOptics ? (degrees > 45 ? 0 : 90) : (degrees + 45) % 90;
+      stage.classList.add('polarizer-turned');
+      filterAngle.value = String(next);
+      filterAngle.dispatchEvent(new Event('input', { bubbles: true }));
+      audio?.detent?.(50);
     };
-    polarizerDial.addEventListener('pointerup', endDial);
-    polarizerDial.addEventListener('pointercancel', endDial);
+    const trackDial = () => telemetry?.track('signal', { level: currentPuzzle?.id || 'vault', action: 'dial_turn', meta: { dialTurns: 1 } });
+    polarizerDial.addEventListener('pointerup', () => {
+      if (!dialDrag) return;
+      if (!dialDrag.moved) tapDial();
+      dialDrag = null;
+      trackDial();
+    });
+    polarizerDial.addEventListener('pointercancel', () => { dialDrag = null; });
+    polarizerDial.addEventListener('click', ev => {
+      if (ev.detail !== 0) return; // Pointer activations were handled on release.
+      tapDial();
+      trackDial();
+    });
   }
   telemetry?.track('session_start', {
     viewport: isCompactScreen() ? 'mobile' : 'desktop',

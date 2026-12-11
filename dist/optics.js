@@ -94,6 +94,15 @@
     };
   }
 
+  // The sandbox changes analyzer separation. Blindspot rotates a crossed pair
+  // together so a change of orientation cannot light up an unloaded disc.
+  function dialFilters(degrees, circular) {
+    const angle = degrees * Math.PI / 180;
+    const fixed = 22 * Math.PI / 180;
+    return circular ? polarizers(fixed, fixed + angle, true)
+      : polarizers(angle, angle + Math.PI / 2);
+  }
+
   function transmission(q, u, channel, filters) {
     const differenceSquared = q * q + u * u;
     if (differenceSquared < .01) return filters.baseline;
@@ -194,7 +203,7 @@
     renderPolarized(pixels, size, loads.length ? computePackedStress(size, packed, 0, loads.length) : null, filters);
   }
 
-  const optics = { exposure, computePackedStress, renderPolarized, polarizers, transmission, michelLevyLUT, stressToRetardation, hertzFootprintSq };
+  const optics = { exposure, computePackedStress, renderPolarized, polarizers, dialFilters, transmission, michelLevyLUT, stressToRetardation, hertzFootprintSq };
   if (typeof module === 'object') module.exports = optics;
   else root.forceOptics = optics;
 })(globalThis);

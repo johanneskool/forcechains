@@ -1184,6 +1184,7 @@ const SCENARIOS = [
         if (!dial) return null;
         const r = dial.getBoundingClientRect();
         return {
+          start: Number(filterAngle.value), dark: filters.baseline,
           position: getComputedStyle(dial).position,
           inViewport: r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
           cx: r.left + r.width * 0.5,
@@ -1195,9 +1196,15 @@ const SCENARIOS = [
       await new Promise(r => setTimeout(r, 90));
       const hasFace = await evalJs(`Boolean(document.querySelector('#polarizer-dial .pm-stress-face'))`);
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: before.cx, y: before.cy, button: 'left', clickCount: 1 }, sessionId);
-      return { ...before, hasFace };
+      const tapped = await evalJs('({ angle: Number(filterAngle.value), baseline: filters.baseline })');
+      const restored = await evalJs(`(() => {
+        document.getElementById('polarizer-dial').click();
+        return Number(filterAngle.value);
+      })()`);
+      return { ...before, hasFace, tapped, restored };
     },
-    check: (p, r) => Boolean(p.bootStack && p.photoelasticResources >= 3 && r?.position === 'fixed' && r?.hasFace && r?.inViewport)
+    check: (p, r) => Boolean(p.bootStack && p.photoelasticResources >= 3 && r?.position === 'fixed' && r?.hasFace && r?.inViewport &&
+      r.start === 0 && r.dark < .001 && r.tapped.angle === 45 && r.tapped.baseline < .001 && r.restored === 0)
   },
   // The elastomer deformation lives behind a solver flag that reaches the shader as a
   // uniform. A uniform written to a program that is not bound looks exactly like a

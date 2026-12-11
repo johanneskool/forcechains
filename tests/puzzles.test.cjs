@@ -276,3 +276,48 @@ test('popStackUndo discards a cancelled pre-placement snapshot without shifting 
   assert.equal(exp.disks.length, initialCount);
   assert.equal(exp.undoStack(), false);
 });
+
+test('Blindspot reveals load-bearing discs while the unloaded field stays dark', () => {
+  const optics = require('../dist/optics.js');
+  const lv = scope.forcePuzzles.getLevel('blindspot');
+  const exp = create({
+    trayTop: lv.layout.top,
+    bulkRight: lv.layout.right,
+    target: 36,
+    stackGame: true,
+    puzzleId: lv.id
+  });
+  const f0 = optics.dialFilters(lv.layout.initialPolarizerDeg, false);
+  const f45 = optics.dialFilters(45, false);
+  for (let deg = 0; deg <= 90; deg++) {
+    assert.ok(optics.dialFilters(deg, false).baseline < 1e-10);
+  }
+  assert.equal(optics.dialFilters(0, true).baseline, 1);
+  assert.ok(optics.dialFilters(90, true).baseline < 1e-10);
+
+  const lumaFor = (disk, filters) => {
+    const size = 24;
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    const stress = optics.computePackedStress(size, exp.diskLoads, disk.slot * exp.maxLoads * 4, exp.loadCounts[disk.slot] || 0);
+    optics.renderPolarized(pixels, size, stress, filters);
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 128) continue;
+      sum += (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]) / 255;
+      cnt++;
+    }
+    return cnt ? sum / cnt : 0;
+  };
+  // Check real failure consequences instead of assuming particular IDs are keystones.
+  const count = exp.disks.length;
+  const revealed = exp.disks.filter(d => !d.pinned && !d.hidden && lumaFor(d, f45) - lumaFor(d, f0) >= .10);
+  let dangerous = 0;
+  for (const { id } of revealed) {
+    exp.pushStackUndo();
+    exp.remove(exp.disks.find(d => d.id === id));
+    for (let tick = 0; tick < 360; tick++) exp.step(0, tick === 359);
+    if (count - 1 - exp.disks.length >= 2) dangerous++;
+    exp.undoStack();
+  }
+  assert.ok(dangerous >= 3, `only ${dangerous} dangerous discs visibly brightened`);
+});
