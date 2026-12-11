@@ -327,6 +327,8 @@ test('LEVEL_BOUNDS in functions/api/records.js stays in parity with all puzzles 
   const m = recordsSrc.match(/const LEVEL_BOUNDS\s*=\s*(\{[\s\S]*?\n\});/);
   assert.ok(m, 'LEVEL_BOUNDS not found in functions/api/records.js');
   const bounds = vm.runInNewContext('(' + m[1] + ')');
+  assert.deepEqual(Object.keys(bounds).sort(), puzzlesMod.levels.map(l => l.id).sort(),
+    'Record bounds must match the campaign in both directions');
 
   for (const lvl of puzzlesMod.levels) {
     const b = bounds[lvl.id];

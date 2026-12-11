@@ -172,8 +172,12 @@ test('ALLOWED_LEVELS in functions/api/telemetry.js stays in parity with all puzz
   const m = src.match(/const ALLOWED_LEVELS\s*=\s*new Set\(\[([\s\S]*?)\]\);/);
   assert.ok(m, 'ALLOWED_LEVELS not found in functions/api/telemetry.js');
   const allowed = new Set([...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]));
+  const puzzleIds = new Set(puzzlesMod.levels.map(l => l.id));
   for (const lvl of puzzlesMod.levels) {
     assert.ok(allowed.has(lvl.id), `Missing ALLOWED_LEVELS entry in telemetry.js for puzzle "${lvl.id}"`);
+  }
+  for (const id of allowed) {
+    assert.ok(puzzleIds.has(id), `Stale ALLOWED_LEVELS key "${id}" not in dist/puzzles.js`);
   }
 });
 
