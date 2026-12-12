@@ -31,6 +31,13 @@ jobs:
       - name: Run unit + static verification tests
         run: node --test tests/*.test.cjs
 
+      - name: Check Blindspot pixels and dial input in Chrome
+        timeout-minutes: 2
+        env:
+          CHROME_BIN: google-chrome
+          ONLY: PhotoelasticUI Dial
+        run: node scripts/e2e-smoke.mjs
+
       - name: Version assets and stamp the deployed build
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
@@ -129,3 +136,8 @@ jobs:
         run: |
           sleep 15
           node scripts/security-audit.mjs --live
+
+      - name: Verify the deployed build, assets and records on both hosts
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 4
+        run: node scripts/verify-deploy.mjs --sha "${GITHUB_SHA::7}" --timeout 90
