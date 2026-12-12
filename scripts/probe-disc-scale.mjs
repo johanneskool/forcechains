@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { launchChromium } from './chromium.mjs';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,29 +63,6 @@ function startServer() {
       res.end(fs.readFileSync(full));
     });
     server.listen(0, '127.0.0.1', () => resolve({ server, baseUrl: `http://127.0.0.1:${server.address().port}` }));
-  });
-}
-
-function launchChromium() {
-  return new Promise((resolve, reject) => {
-    const bin = process.env.CHROME_BIN || 'chromium';
-    const gpu = process.env.PROBE_GL !== 'swiftshader';
-    const glFlags = gpu
-      ? ['--use-gl=angle', '--use-angle=gl-egl', '--enable-gpu', '--enable-webgl', '--ignore-gpu-blocklist']
-      : ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-    const child = spawn(bin, [
-      '--headless=new', '--remote-debugging-port=0', '--no-sandbox',
-      '--disable-dev-shm-usage', ...glFlags,
-      '--window-size=1280,800', 'about:blank'
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    const timer = setTimeout(() => reject(new Error('Chromium launch timeout:\n' + stderr)), 15000);
-    child.stderr.on('data', chunk => {
-      stderr += chunk.toString();
-      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) { clearTimeout(timer); resolve({ child, wsUrl: m[1] }); }
-    });
-    child.on('error', err => { clearTimeout(timer); reject(err); });
   });
 }
 
@@ -335,10 +312,11 @@ async function main() {
     server = started.server;
     baseUrl = started.baseUrl;
   }
-  const { child, wsUrl } = await launchChromium();
-  const cdp = await Cdp.connect(wsUrl);
+  let browser, cdp;
   let exitCode = 0;
   try {
+    browser = await launchChromium({ gpu: process.env.PROBE_GL !== 'swiftshader' });
+    cdp = await Cdp.connect(browser.wsUrl);
     const rows = [];
     for (const count of COUNTS) {
       const r = await measure(cdp, baseUrl, count);
@@ -359,8 +337,8 @@ async function main() {
     const top = rows[rows.length - 1];
     console.log(`\nverdict input: ${top.count} discs — worst rAF ${top.steady.max} ms, long-task total ${top.longTaskMs} ms, tap ${top.tapLatencyMs} ms, slider ${top.sliderLatencyMs} ms`);
   } finally {
-    cdp.close();
-    child.kill('SIGKILL');
+    cdp?.close();
+    await browser?.close();
     server?.close();
   }
   process.exitCode = exitCode;

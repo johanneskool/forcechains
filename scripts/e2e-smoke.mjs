@@ -11,7 +11,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { spawn } from 'node:child_process';
+import { launchChromium } from './chromium.mjs';
 import { fileURLToPath } from 'node:url';
 
 // Pure-Node PNG bright-pixel sampler (decodes IHDR + IDAT via zlib, zero CSP or npm deps!)
@@ -120,43 +120,6 @@ function startStaticServer(csp) {
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address();
       resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
-    });
-  });
-}
-
-function launchChromium() {
-  return new Promise((resolve, reject) => {
-    const bin = process.env.CHROME_BIN || 'chromium';
-    const child = spawn(bin, [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      '--no-sandbox',
-      '--disable-dev-shm-usage',
-      '--use-gl=angle',
-      '--use-angle=swiftshader-webgl',
-      '--enable-webgl',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
-      '--window-size=1280,800',
-      'about:blank'
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-    let stderr = '';
-    const timer = setTimeout(() => reject(new Error('Chromium launch timeout:\n' + stderr)), 15000);
-    child.stderr.on('data', chunk => {
-      stderr += chunk.toString();
-      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) {
-        clearTimeout(timer);
-        resolve({ child, wsUrl: m[1] });
-      }
-    });
-    child.on('error', err => { clearTimeout(timer); reject(err); });
-    child.on('exit', code => {
-      if (!stderr.includes('DevTools listening on')) {
-        clearTimeout(timer);
-        reject(new Error(`Chromium exited (${code}):\n${stderr}`));
-      }
     });
   });
 }
@@ -282,6 +245,7 @@ async function runScenario(cdp, baseUrl, spec) {
   await cdp.send('Target.closeTarget', { targetId });
   const ms = Math.round(performance.now() - t0);
   const ok = errors.length === 0 && cspErrors.length === 0
+    && (pixelStats?.brightPct ?? 0) >= (spec.minBrightPct ?? 0)
     && (pixelStats?.chromaPct ?? 0) >= (spec.minChromaPct ?? 0.5)
     && (spec.check ? spec.check(pixelStats, customResult) : true);
 
@@ -1367,22 +1331,20 @@ const SCENARIOS = [
 ];
 
 async function main() {
+  const only = process.env.ONLY || '';
+  const SCEN = SCENARIOS.filter(s => s.name.includes(only));
+  const BATCH = Number(process.env.BATCH || 4);
+  if (!SCEN.length) throw new Error('No scenarios match ONLY=' + only);
+  if (!Number.isInteger(BATCH) || BATCH < 1 || BATCH > 12) throw new Error('BATCH must be an integer from 1 to 12');
   const tStart = performance.now();
   const csp = readProdCsp();
   const { server, baseUrl } = await startStaticServer(csp);
-  let child, cdp;
+  let browser, cdp;
   try {
-    const launched = await launchChromium();
-    child = launched.child;
-    cdp = await CdpClient.connect(launched.wsUrl);
+    browser = await launchChromium();
+    cdp = await CdpClient.connect(browser.wsUrl);
 
-    // Run scenarios in parallel batches of 4 for speed!
     const results = [];
-    const ONLY = process.env.ONLY || '';
-    // Concurrency knob: the scenarios run in one process against one CDP session, so the
-    // ceiling is CPU (swiftshader WebGL), not process count. Measure before raising it.
-    const BATCH = Math.max(1, Math.min(12, Number(process.env.BATCH || 4)));
-    const SCEN = ONLY ? SCENARIOS.filter(s => s.name.includes(ONLY)) : SCENARIOS;
     for (let i = 0; i < SCEN.length; i += BATCH) {
       const batch = SCEN.slice(i, i + BATCH);
       const out = await Promise.all(batch.map(s => runScenario(cdp, baseUrl, s)));
@@ -1397,7 +1359,7 @@ async function main() {
         : r.customResult?.pngWidth ? ` | share=${r.customResult.pngWidth}x${r.customResult.pngHeight} chroma=${r.customResult.shareChromaPct}%`
         : r.customResult?.pinProbe ? ` | pin=${r.customResult.pinShown ? `shown@${r.customResult.pinLog?.[0]?.t ?? '?'}ms` : `MISS:${r.customResult.pinReason}`} body@${r.customResult.pinProbe.firstPinAt}ms d0=${r.customResult.pinProbe.disksAtStart}`
         : '';
-      console.log(`[${icon}] ${r.name.padEnd(32)} ${String(r.ms).padStart(4)}ms | chroma=${String(r.chromaPct).padStart(5)}% | err=${r.errors.length} csp=${r.cspErrors.length}${extra}`);
+      console.log(`[${icon}] ${r.name.padEnd(32)} ${String(r.ms).padStart(4)}ms | bright=${r.brightPct}% | chroma=${String(r.chromaPct).padStart(5)}% | err=${r.errors.length} csp=${r.cspErrors.length}${extra}`);
       if (!r.ok) {
         failed++;
         for (const e of [...r.errors, ...r.cspErrors]) console.log('   -> ' + e);
@@ -1411,7 +1373,7 @@ async function main() {
     if (failed > 0) process.exitCode = 1;
   } finally {
     if (cdp) cdp.close();
-    if (child) child.kill('SIGTERM');
+    await browser?.close();
     server.close();
   }
 }

@@ -7,7 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { spawn } from 'node:child_process';
+import { launchChromium } from './chromium.mjs';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,23 +52,6 @@ function startGzipServer() {
       }
     });
     server.listen(0, '127.0.0.1', () => resolve({ server, baseUrl: `http://127.0.0.1:${server.address().port}` }));
-  });
-}
-
-function launchChromium() {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.env.CHROME_BIN || 'chromium', [
-      '--headless=new', '--remote-debugging-port=0', '--no-sandbox', '--disable-dev-shm-usage',
-      '--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-webgl', '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist', '--window-size=1280,800', 'about:blank'
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    const timer = setTimeout(() => reject(new Error('Chromium timeout')), 15000);
-    child.stderr.on('data', chunk => {
-      stderr += chunk.toString();
-      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) { clearTimeout(timer); resolve({ child, wsUrl: m[1] }); }
-    });
   });
 }
 
@@ -163,9 +146,10 @@ async function measureRoute(cdp, baseUrl, route) {
 
 async function main() {
   const { server, baseUrl } = await startGzipServer();
-  const launched = await launchChromium();
-  const cdp = await Cdp.connect(launched.wsUrl);
+  let browser, cdp;
   try {
+    browser = await launchChromium();
+    cdp = await Cdp.connect(browser.wsUrl);
     const routes = [
       { name: 'Sandbox (desktop)', path: '/?discs=200' },
       { name: 'L1 Vault (desktop)', path: '/?stack=1&level=vault' },
@@ -182,8 +166,8 @@ async function main() {
       .sort((a, b) => b.size - a.size)[0];
     console.log(`Largest JS file: ${maxFile.f} (${(maxFile.size / 1024).toFixed(1)} KB)\n`);
   } finally {
-    cdp.close();
-    launched.child.kill('SIGTERM');
+    cdp?.close();
+    await browser?.close();
     server.close();
   }
 }

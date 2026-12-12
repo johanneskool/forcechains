@@ -19,7 +19,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn, spawnSync } from 'node:child_process';
+import { launchChromium } from './chromium.mjs';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -67,26 +68,6 @@ function startStaticServer() {
     server.listen(0, '127.0.0.1', () => {
       resolve({ server, baseUrl: `http://127.0.0.1:${server.address().port}` });
     });
-  });
-}
-
-function launchChromium() {
-  return new Promise((resolve, reject) => {
-    const bin = process.env.CHROME_BIN || 'chromium';
-    const child = spawn(bin, [
-      '--headless=new', '--remote-debugging-port=0', '--no-sandbox',
-      '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader-webgl',
-      '--enable-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
-      '--window-size=1280,800', 'about:blank'
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    const timer = setTimeout(() => reject(new Error('Chromium launch timeout:\n' + stderr)), 15000);
-    child.stderr.on('data', chunk => {
-      stderr += chunk.toString();
-      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) { clearTimeout(timer); resolve({ child, wsUrl: m[1] }); }
-    });
-    child.on('error', err => { clearTimeout(timer); reject(err); });
   });
 }
 
@@ -160,13 +141,14 @@ async function main() {
     local = await startStaticServer();
     BASE = local.baseUrl;
   }
-  const { child, wsUrl } = await launchChromium();
-  const cdp = await Cdp.connect(wsUrl);
+  let browser, cdp;
   let exitCode = 0;
   const bad = [];
   const note = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) { bad.push(msg); exitCode = 1; } };
 
   try {
+    browser = await launchChromium();
+    cdp = await Cdp.connect(browser.wsUrl);
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const evalJs = async expr => {
@@ -255,8 +237,8 @@ async function main() {
     }
     console.log(`screenshots: ${path.basename(firstShot)}, ${path.basename(returnShot)}, ${path.basename(shotPng)} in ${OUT}`);
   } finally {
-    cdp.close();
-    child.kill('SIGKILL');
+    cdp?.close();
+    await browser?.close();
     local?.server.close();
   }
 

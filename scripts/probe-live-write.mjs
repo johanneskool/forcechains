@@ -24,33 +24,13 @@
  *
  * Exit code is 0 only when a medal was banked.
  */
-import { spawn } from 'node:child_process';
-import fs from 'node:fs';
+import { launchChromium } from './chromium.mjs';
 
 const origin = process.argv[2] || 'http://127.0.0.1:8123';
 const attempts = Number(process.argv[3] || 3);
 const levelId = process.argv[4] || 'vault';
-const bin = process.env.CHROME_BIN || 'chromium';
-const profile = `/tmp/probe-live-write-${process.pid}`;
-
-const child = spawn(bin, [
-  '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
-  '--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle',
-  '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader', '--enable-webgl',
-  '--ignore-gpu-blocklist', '--window-size=1280,900',
-  '--disable-features=Translate,MediaRouter', 'about:blank'
-], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-const wsUrl = await new Promise((resolve, reject) => {
-  let buf = '';
-  const t = setTimeout(() => reject(new Error('launch timeout\n' + buf)), 25000);
-  child.stderr.on('data', c => {
-    buf += c.toString();
-    const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
-    if (m) { clearTimeout(t); resolve(m[1]); }
-  });
-});
-
+const browser = await launchChromium({ size: '1280,900', extra: ['--disable-features=Translate,MediaRouter'], timeout: 25000 });
+const { wsUrl } = browser;
 const ws = new WebSocket(wsUrl);
 await new Promise(r => ws.addEventListener('open', r, { once: true }));
 let id = 0;
@@ -276,6 +256,5 @@ transcript.exceptions = exceptions;
 console.log(JSON.stringify(transcript, null, 2));
 
 try { ws.close(); } catch { /* Already closed. */ }
-child.kill('SIGTERM');
-try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* Temp dir. */ }
+await browser.close();
 process.exit(transcript.medal >= 1 ? 0 : 1);

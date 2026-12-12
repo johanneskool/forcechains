@@ -18,33 +18,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { launchChromium } from './chromium.mjs';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BASE = process.argv[2] || 'https://play.jkool.dev';
 const OUT = path.resolve(__dirname, '../../artifacts');
 const VIEWPORTS = [{ w: 390, h: 844 }, { w: 360, h: 640 }];
-
-function launchChromium() {
-  return new Promise((resolve, reject) => {
-    const bin = process.env.CHROME_BIN || 'chromium';
-    const child = spawn(bin, [
-      '--headless=new', '--remote-debugging-port=0', '--no-sandbox',
-      '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader-webgl',
-      '--enable-webgl', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
-      '--window-size=1280,800', 'about:blank'
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    const timer = setTimeout(() => reject(new Error('Chromium launch timeout:\n' + stderr)), 15000);
-    child.stderr.on('data', chunk => {
-      stderr += chunk.toString();
-      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) { clearTimeout(timer); resolve({ child, wsUrl: m[1] }); }
-    });
-    child.on('error', err => { clearTimeout(timer); reject(err); });
-  });
-}
 
 class Cdp {
   constructor(ws) {
@@ -146,10 +126,11 @@ function failures(m) {
 }
 
 async function main() {
-  const { child, wsUrl } = await launchChromium();
-  const cdp = await Cdp.connect(wsUrl);
+  let browser, cdp;
   let exitCode = 0;
   try {
+    browser = await launchChromium();
+    cdp = await Cdp.connect(browser.wsUrl);
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const evalJs = async expr => {
@@ -220,8 +201,8 @@ async function main() {
     }
     process.exitCode = exitCode;
   } finally {
-    cdp.close();
-    child.kill('SIGKILL');
+    cdp?.close();
+    await browser?.close();
   }
 }
 
