@@ -173,7 +173,7 @@
     const tCount = world.triCount;
     const lut = optics.michelLevyLUT;
     const lastSample = lut.length / 4 - 1;
-    const phaseScale = (optics.stressToRetardation / 2600) * lastSample;
+    const phaseScale = (optics.stressToRetardation / 2.6 / optics.maxRetardationNm) * lastSample;
     const { baseline, cos, sin } = filters;
     const isCirc = cos * cos + sin * sin < 0.5;
 

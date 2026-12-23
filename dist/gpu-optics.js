@@ -32,7 +32,7 @@ function createGpuOptics(layer = null, maxDiscs = forceModel.maxDiscs) {
       if (magnitude >= .1) {
         float orientation = dot(stress,filters.yz) / magnitude;
         float isoclinic = dot(filters.yz, filters.yz) < .5 ? (1. - filters.x) : orientation * orientation;
-        float sampleIndex = clamp(magnitude * ${forceOptics.stressToRetardation / 2600}, 0., 1.) * 511.;
+        float sampleIndex = clamp(magnitude * ${forceOptics.stressToRetardation / forceOptics.maxRetardationNm}, 0., 1.) * 511.;
         vec3 shifted = texture2D(michelLevyLUT, vec2((sampleIndex + .5) / 512., .5)).rgb;
         intensity += (isoclinic - filters.x) * shifted;
       }
@@ -254,7 +254,8 @@ ${atlasSample}
           // Single hardware-bilinear tap into cached optical-bench FBO (zero per-pixel procedural grid ALU).
           vec2 pxShift = point * ((.075 + .36 * bevel * bevel) * discInfo.x);
           vec3 through = texture(backdropTexture, (gl_FragCoord.xy + vec2(-pxShift.x, pxShift.y)) / sceneSize).rgb;
-          vec3 glass = through * 1.12 + vec3(14., 22., 24.) / 255.;
+          // Dark glass: an unloaded disc should recede, so the chains carry the light.
+          vec3 glass = through * .62 + vec3(6., 10., 11.) / 255.;
           if (matId == 1) {
             // Subtle smoked-amber optical glass tint for stones lifted in the previous attempt.
             glass = glass * vec3(1.14, .93, .85) + vec3(24., 11., 5.) / 255.;
@@ -832,7 +833,7 @@ ${atlasSample}
         if (rawMag >= 0.1) {
           float orient = dot(vStress.zw, filters.yz) / rawMag;
           float isoc = dot(filters.yz, filters.yz) < 0.5 ? (1.0 - filters.x) : orient * orient;
-          float sIdx = clamp(mag * 0.042, 0.0, 1.0) * 511.0;
+          float sIdx = clamp(mag * 0.021, 0.0, 1.0) * 511.0;
           vec3 lut = texture(michelLevyLUT, vec2((sIdx + 0.5) / 512.0, 0.5)).rgb;
           polLight += (isoc - filters.x) * lut;
         }

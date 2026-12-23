@@ -111,14 +111,21 @@ async function ensureSchema(db) {
 const PRUNE_AFTER = '-60 days';
 const PRUNE_LIMIT = 2000;
 const PRUNE_CHANCE = 0.0025;
-async function pruneOldRows(db) {
+// A record must not expire: keep the 25 highest and 25 lowest scores of every level
+// (some levels count down), and prune only the rest.
+export const KEEP_BEST_SQL = `
+           AND id NOT IN (SELECT id FROM (
+             SELECT id, ROW_NUMBER() OVER (PARTITION BY level ORDER BY score DESC, id) AS hi,
+                        ROW_NUMBER() OVER (PARTITION BY level ORDER BY score ASC, id) AS lo
+             FROM scores) WHERE hi <= 25 OR lo <= 25)`;
+export async function pruneOldRows(db) {
   if (Math.random() >= PRUNE_CHANCE) return;
-  for (const table of ['telemetry_events', 'scores']) {
+  for (const [table, keep] of [['telemetry_events', ''], ['scores', KEEP_BEST_SQL]]) {
     try {
       await db.prepare(
         `DELETE FROM ${table} WHERE id IN (
            SELECT id FROM ${table}
-           WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)
+           WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)${keep}
            LIMIT ${PRUNE_LIMIT}
          )`
       ).bind(PRUNE_AFTER).run();

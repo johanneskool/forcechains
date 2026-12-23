@@ -106,7 +106,7 @@ function goalSentence(level, compact = false) {
   if (tier >= 3) return `${tierTargetText(level, 3)} \u2014 met.`;
   const target = tierTargetText(level, Math.max(1, Math.min(3, tier + 1)));
   if (!target) return '';
-  return compact ? `${target}.` : `Next tier: ${target}.`;
+  return compact ? `${target}.` : `Aim: ${target}.`;
 }
 
 // The two numbers a collapse needs, in the level's own unit: what the attempt
@@ -254,7 +254,9 @@ function renderLevelGoal() {
   const failed = Boolean(stackRound?.collapsed);
   const parts = [];
   // Prompt only when it carries information the goal and the verb do not.
-  if (currentPuzzle.prompt && promptAddsSomething(currentPuzzle, compact)) parts.push(currentPuzzle.prompt);
+  const introOpen = document.getElementById('intro')?.hidden === false;
+  // One thing at a time: while the introduction is open, the line only says what to do.
+  if (!introOpen && currentPuzzle.prompt && promptAddsSomething(currentPuzzle, compact)) parts.push(currentPuzzle.prompt);
   let due = false;
   // On a collapse the plaque below the board owns both numbers (what broke and
   // how far the next tier was), so this line keeps only the prompt instead of
@@ -301,11 +303,8 @@ function showStackAction(kind) {
   const nextLabel = hasNext ? (compact ? 'Next →' : `Next: ${next.title} →`) : '';
   if (kind === 'collapse') {
     stage.classList.add('is-collapsed');
-    // Exactly one primary on a failure screen: Retry carries the brass on both
-    // engines. The rigid stack disables the dock Undo here (its snapshot restore
-    // loses the fallen discs, so it re-collapses); the continuum dock stays enabled
-    // because its checkpoint undo really rewinds, but it wears the plain dock
-    // styling, so there is never a second brass control.
+    // Exactly one primary on a failure screen: Retry carries the brass. The dock Undo
+    // stays enabled in its plain styling, so there is never a second brass control.
     if (typeof syncUndoButton === 'function') syncUndoButton();
     // A collapse is a failure: say why, and offer the thing the player actually
     // wants next — another attempt. A medal badge or a "Next level" button here

@@ -1,5 +1,8 @@
 (function (root) {
-  function buildMichelLevyLUT(size = 512, maxDeltaNm = 2600) {
+  // Range of the colour table. Wide enough that a loaded disc runs through several
+  // orders of colour instead of stopping at pale yellow.
+  const maxRetardationNm = 5200;
+  function buildMichelLevyLUT(size = 512, maxDeltaNm = maxRetardationNm) {
     function x1931(w) {
       const t1 = (w - 442.0) * (w < 442.0 ? 0.0624 : 0.0374);
       const t2 = (w - 599.8) * (w < 599.8 ? 0.0264 : 0.0323);
@@ -49,8 +52,9 @@
   }
   const michelLevyLUT = buildMichelLevyLUT();
   const lastSample = michelLevyLUT.length / 4 - 1;
-  const stressToRetardation = .021 * 545 / Math.PI;
-  const phaseScale = stressToRetardation / 2600 * lastSample;
+  // Optical gain of the material: how much colour one unit of stress makes.
+  const stressToRetardation = .021 * 2.6 * 545 / Math.PI;
+  const phaseScale = stressToRetardation / maxRetardationNm * lastSample;
 
   function transmissionAt(sample, channel, baseline, contrast) {
     const index = sample | 0;
@@ -203,7 +207,7 @@
     renderPolarized(pixels, size, loads.length ? computePackedStress(size, packed, 0, loads.length) : null, filters);
   }
 
-  const optics = { exposure, computePackedStress, renderPolarized, polarizers, dialFilters, transmission, michelLevyLUT, stressToRetardation, hertzFootprintSq };
+  const optics = { exposure, computePackedStress, renderPolarized, polarizers, dialFilters, transmission, michelLevyLUT, stressToRetardation, maxRetardationNm, hertzFootprintSq };
   if (typeof module === 'object') module.exports = optics;
   else root.forceOptics = optics;
 })(globalThis);

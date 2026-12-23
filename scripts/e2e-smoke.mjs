@@ -453,8 +453,7 @@ const SCENARIOS = [
         if (st?.collapsed) { collapsed = true; break; }
       }
       // U2: a collapse must offer exactly one primary (the plaque's Retry). The dock Undo
-      // is disabled there — restoring the snapshot leaves the fallen discs culled, so the
-      // round re-collapses and the button was a dead end. Retry is the way out.
+      // stays enabled, in its plain styling.
       const aria = await evalJs(`(() => {
         const act = document.getElementById('stack-action');
         const undo = document.getElementById('undo-button');
@@ -488,7 +487,7 @@ const SCENARIOS = [
       return { threaded: setup.threaded, collapsed, beforeCount: setup.count, undoDisabled: aria?.undoDisabled, primaries: aria?.primaries, retryClicked, after };
     },
     check: (_p, r) => Boolean(r && r.threaded && r.collapsed && r.retryClicked &&
-      r.undoDisabled === true && r.primaries === 1 &&
+      r.undoDisabled === false && r.primaries === 1 &&
       r.after && !r.after.collapsed && !r.after.plaqueUp && r.after.count === r.beforeCount)
   },
   {

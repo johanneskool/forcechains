@@ -375,14 +375,11 @@ test('deploy.yml still rewrites the #build-stamp placeholder', () => {
   }
 });
 
-test('a collapse screen has exactly one primary, and the dock Undo is dead only where it lies', () => {
+test('a collapse screen has exactly one primary, and the dock Undo stays available', () => {
   // U2. Three parts, none visible in one screenshot:
   //  (1) no brass rule may style #undo-button while collapsed — the plaque's Retry is
   //      the single primary (`action-win`);
-  //  (2) the rigid stack disables Undo while collapsed, because the snapshot restore
-  //      loses the fallen discs and the round re-collapses;
-  //  (3) the continuum checkpoint really does rewind a fracture (L14 e2e), so it keeps
-  //      its own undimmed undo — the dock there is styled by `.is-continuum`.
+  //  (2) Undo stays enabled: both engines restore the state before the move.
   const css = fs.readFileSync(path.join(DIST, 'style.css'), 'utf8');
   assert.doesNotMatch(css, /\.is-collapsed[^{]*#undo-button/i,
     'no collapse rule may restyle #undo-button: Retry is the only primary');
@@ -391,8 +388,8 @@ test('a collapse screen has exactly one primary, and the dock Undo is dead only 
   const syncFn = app.slice(app.indexOf('function syncUndoButton()'), app.indexOf('function pushStackUndo()'));
   assert.match(syncFn, /stackRound\?\.collapsed\)\s*&&\s*!undoRecoversCollapse\(\)/,
     'syncUndoButton must disable Undo on a collapse the restore cannot recover');
-  assert.match(app, /function undoRecoversCollapse\(\)[\s\S]*?return currentPuzzle\?\.engine === 'continuum';/,
-    'undoRecoversCollapse must be the continuum checkpoint, not a blanket yes');
+  assert.match(app, /function undoRecoversCollapse\(\)[\s\S]*?return true;/,
+    'both engines rewind a collapse');
   const undoFn = app.slice(app.indexOf('function undoStackMove()'), app.indexOf('function canPlaceInPuzzle()'));
   assert.match(undoFn, /stackRound\?\.collapsed && !undoRecoversCollapse\(\)/,
     'undoStackMove must refuse the same collapses (the Z key and every other caller)');

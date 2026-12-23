@@ -382,10 +382,13 @@ function syncIntro() {
 board.addEventListener('pointerdown', () => {
   if (!introEl || introEl.hidden) return;
   introEl.hidden = true;
+  renderLevelGoal();
   try { localStorage.setItem(INTRO_KEY, buildId); } catch { /* Storage optional. */ }
 }, { passive: true });
 introCloseBtn?.addEventListener('click', () => {
   if (introEl) introEl.hidden = true;
+  renderLevelGoal();
+  renderLevelGoal();
   try { localStorage.setItem(INTRO_KEY, buildId); } catch { /* Storage optional. */ }
 });
 syncIntro();
@@ -540,14 +543,10 @@ function measureRescueTargetLoad() {
 }
 
 function undoRecoversCollapse() {
-  // The continuum engine checkpoints its FEM state, so Undo really does rewind a
-  // fracture. The rigid stack does not: the discs that fell while collapsing are
-  // culled again right after the snapshot restore (measured 8 dec on 7750a9b at
-  // 390x844, hard drop on the tip: Undo shows 15 of 17 discs, 14 and 12 follow, the
-  // round re-collapses at 561 ms with a different reason — "too many discs fell" —
-  // and 2 discs are left by 4 s), so the dock there is a button that looks like a way
-  // out and is not one. Only that path is disabled; Retry is the single brass control.
-  return currentPuzzle?.engine === 'continuum';
+  // Both engines rewind a collapse. The rigid snapshot holds the full solver state, so a
+  // pile that was at rest before the move comes back at rest. If it was already sliding,
+  // it slides again, and another Undo goes one move further back.
+  return true;
 }
 
 function syncUndoButton() {
